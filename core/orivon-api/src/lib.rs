@@ -52,12 +52,41 @@ fn check_auth(state: &AppState, headers: &HeaderMap, requires_write: bool) -> Re
 }
 
 async fn health() -> Json<serde_json::Value> {
+    let lan_ip = security::detect_local_lan_ip();
     Json(serde_json::json!({
         "status": "ok",
         "platform": "Orivon",
         "media_brand": "VektorLab",
-        "version": "0.1.0"
+        "version": updater::APP_VERSION,
+        "lan_endpoint": format!("http://{lan_ip}:47821")
     }))
+}
+
+/// Lightweight LAN UDP discovery responder on port 47822 so Android CEO Remote finds this PC on Wi-Fi automatically.
+pub fn spawn_lan_discovery_beacon() {
+    tokio::spawn(async move {
+        let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:47822").await else {
+            return;
+        };
+        let mut buf = [0u8; 256];
+        loop {
+            if let Ok((len, peer)) = sock.recv_from(&mut buf).await {
+                let msg = String::from_utf8_lossy(&buf[..len]);
+                if msg.trim().starts_with("ORIVON_DISCOVER") {
+                    let lan_ip = security::detect_local_lan_ip();
+                    let reply = serde_json::json!({
+                        "service": "orivon",
+                        "brand": "VektorLab",
+                        "version": updater::APP_VERSION,
+                        "endpoint": format!("http://{lan_ip}:47821"),
+                        "update_repo": updater::DEFAULT_UPDATE_REPO
+                    })
+                    .to_string();
+                    let _ = sock.send_to(reply.as_bytes(), peer).await;
+                }
+            }
+        }
+    });
 }
 
 async fn get_dashboard(
@@ -338,18 +367,68 @@ async fn issue_android_qr_ep(
     let token = security::issue_device_session(&st.db, &body.device_name, "android_ceo", body.read_only)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let tunnel = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
-    let endpoint = tunnel.remote_endpoint_url.unwrap_or_else(|| "http://127.0.0.1:47821".into());
+    let lan_ip = security::detect_local_lan_ip();
+    let endpoint = tunnel
+        .remote_endpoint_url
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| format!("http://{lan_ip}:47821"));
     let qr_payload = serde_json::json!({
         "orivon_android_pair_v": 1,
         "endpoint": endpoint,
         "token": token,
         "read_only": body.read_only,
-        "update_repo": "farrietap202/orivon"
+        "update_repo": updater::DEFAULT_UPDATE_REPO
     });
     Ok(Json(serde_json::json!({
         "token": token,
         "endpoint": endpoint,
+        "lan_ip": lan_ip,
         "qr_payload": qr_payload.to_string()
+    })))
+}
+
+async fn create_pair_pin_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let (pin, expires_at) = security::issue_pairing_pin(&st.db)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let tunnel = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
+    let lan_ip = security::detect_local_lan_ip();
+    let lan_endpoint = format!("http://{lan_ip}:47821");
+    let endpoint = tunnel
+        .remote_endpoint_url
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| lan_endpoint.clone());
+    Ok(Json(serde_json::json!({
+        "pin": pin,
+        "expires_at": expires_at,
+        "lan_ip": lan_ip,
+        "lan_endpoint": lan_endpoint,
+        "endpoint": endpoint
+    })))
+}
+
+#[derive(Deserialize)]
+struct RedeemPinReq {
+    pin: String,
+    device_name: Option<String>,
+}
+
+async fn redeem_pair_pin_ep(
+    State(st): State<Arc<AppState>>,
+    Json(body): Json<RedeemPinReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    let dev = body.device_name.as_deref().unwrap_or("Android CEO Remote");
+    let token = security::redeem_pairing_pin(&st.db, &body.pin, dev)
+        .map_err(|e| err_resp(StatusCode::UNAUTHORIZED, e.to_string()))?;
+    let lan_ip = security::detect_local_lan_ip();
+    Ok(Json(serde_json::json!({
+        "token": token,
+        "endpoint": format!("http://{lan_ip}:47821"),
+        "read_only": false,
+        "update_repo": updater::DEFAULT_UPDATE_REPO
     })))
 }
 
@@ -823,6 +902,8 @@ async fn get_gemini_images_ep(
 struct SetGeminiImageReq {
     enabled: bool,
     model: Option<String>,
+    brain_enabled: Option<bool>,
+    brain_model: Option<String>,
     api_key: Option<String>,
 }
 
@@ -832,11 +913,13 @@ async fn set_gemini_images_ep(
     Json(body): Json<SetGeminiImageReq>,
 ) -> Result<Json<gemini_images::GeminiImageConfig>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
-    gemini_images::set_config(
+    gemini_images::set_full_config(
         &st.db,
         &st.workspace_dir,
         body.enabled,
         body.model.as_deref(),
+        body.brain_enabled,
+        body.brain_model.as_deref(),
         body.api_key.as_deref(),
         "owner",
     )
@@ -863,6 +946,55 @@ async fn test_gemini_images_ep(
         &body.prompt,
         body.aspect_ratio.as_deref().unwrap_or("16:9"),
         &out_path,
+    )
+    .await;
+    Ok(Json(res))
+}
+
+async fn preview_gemini_image_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<MediaTokenQuery>,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    check_media_auth(&st, &headers, &q)?;
+    let path = st.workspace_dir.join("renders").join("gemini_test_preview.png");
+    let bytes = std::fs::read(&path).map_err(|_| err_resp(StatusCode::NOT_FOUND, "No Gemini preview image yet"))?;
+    let mime = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.starts_with(b"RIFF") {
+        "image/webp"
+    } else {
+        "image/png"
+    };
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(bytes))
+        .unwrap())
+}
+
+#[derive(Deserialize)]
+struct GeminiConsultReq {
+    agent_id: Option<String>,
+    task_kind: Option<String>,
+    prompt: String,
+    save_learning: Option<bool>,
+}
+
+async fn consult_gemini_brain_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<GeminiConsultReq>,
+) -> Result<Json<gemini_images::GeminiBrainOutcome>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let res = gemini_images::consult_gemini_brain(
+        &st.db,
+        &st.workspace_dir,
+        body.agent_id.as_deref().unwrap_or("creative_director"),
+        body.task_kind.as_deref().unwrap_or("creative_strategy"),
+        &body.prompt,
+        body.save_learning.unwrap_or(true),
     )
     .await;
     Ok(Json(res))
@@ -898,6 +1030,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/security", get(security_overview_ep))
         .route("/api/v1/security/emergency-stop", post(emergency_stop_ep))
         .route("/api/v1/security/pair-android", post(issue_android_qr_ep))
+        .route("/api/v1/security/pair-pin/create", post(create_pair_pin_ep))
+        .route("/api/v1/security/pair-pin/redeem", post(redeem_pair_pin_ep))
         .route("/api/v1/evolution", get(list_evolutions_ep).post(run_evolution_ep))
         .route("/api/v1/updates/check", get(check_updates_ep))
         .route("/api/v1/updates/config", get(get_update_config_ep).post(set_update_config_ep))
@@ -921,6 +1055,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/nodes/:id/dispatch", post(dispatch_node_ep))
         .route("/api/v1/gemini/images", get(get_gemini_images_ep).post(set_gemini_images_ep))
         .route("/api/v1/gemini/images/test", post(test_gemini_images_ep))
+        .route("/api/v1/gemini/images/preview", get(preview_gemini_image_ep))
+        .route("/api/v1/gemini/consult", post(consult_gemini_brain_ep))
         .layer(cors)
         .with_state(state)
 }

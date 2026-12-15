@@ -245,15 +245,18 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
         const sid = `learn-sheet-${l.id}`;
         if (!existingIds.has(sid)) {
           existingIds.add(sid);
+          const lTitle = l.title || l.category || 'Aprendizaje';
+          const lRule = l.rule_text || l.summary || '';
+          const lOrigin = l.origin || l.source || 'sistema';
           seeded.push({
             id: sid,
             printerId: 'printer-south',
-            title: `Memoria Aprendida: ${l.category}`,
+            title: `Memoria Aprendida: ${lTitle}`,
             author: '#36 Supervisor de Aprendizaje',
             department: 'Inteligencia y Calidad',
             createdAt: l.created_at || new Date().toISOString(),
-            summary: `Confianza: ${Math.round((l.confidence || 0) * 100)}% • ${String(l.summary || '').slice(0, 90)}`,
-            content: `CATEGORÍA: ${l.category}\nORIGEN: ${l.source}\nCONFIANZA: ${(l.confidence * 100).toFixed(1)}%\nRESUMEN: ${l.summary}\nEVIDENCIA: ${l.evidence}`,
+            summary: `Confianza: ${Math.round((l.confidence || 0) * 100)}% • ${String(lRule).slice(0, 90)}`,
+            content: `TÍTULO: ${lTitle}\nNIVEL: ${l.tier || 'memory'}\nCATEGORÍA: ${l.category}\nORIGEN: ${lOrigin}\nCONFIANZA: ${(Number(l.confidence || 0) * 100).toFixed(1)}%\nREGLA: ${lRule}\nEVIDENCIA: ${l.evidence || ''}`,
           });
         }
       });

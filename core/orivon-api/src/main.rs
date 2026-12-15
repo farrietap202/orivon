@@ -21,10 +21,21 @@ async fn main() -> anyhow::Result<()> {
         local_desktop_token,
     });
     orivon_core::autonomous_loop::spawn_autonomous_daemon(db, workspace_dir);
+    orivon_api::spawn_lan_discovery_beacon();
     let app = build_router(state);
-    let addr = "127.0.0.1:47821";
-    tracing::info!("Orivon API listening on http://{addr}");
-    let listener = TcpListener::bind(addr).await?;
+    let port = std::env::var("ORIVON_PORT").unwrap_or_else(|_| "47821".to_string());
+    let bind_all = format!("0.0.0.0:{port}");
+    let bind_local = format!("127.0.0.1:{port}");
+    let listener = match TcpListener::bind(&bind_all).await {
+        Ok(l) => {
+            tracing::info!("Orivon API listening on http://{bind_all} (LAN + localhost)");
+            l
+        }
+        Err(_) => {
+            tracing::info!("Orivon API listening on http://{bind_local}");
+            TcpListener::bind(&bind_local).await?
+        }
+    };
     axum::serve(listener, app).await?;
     Ok(())
 }

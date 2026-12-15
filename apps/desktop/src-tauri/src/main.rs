@@ -58,12 +58,17 @@ fn main() {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
             orivon_core::autonomous_loop::spawn_autonomous_daemon(db, data_dir);
-            match TcpListener::bind("127.0.0.1:47821").await {
-                Ok(listener) => {
-                    axum::serve(listener, build_router(state)).await.ok();
+            orivon_api::spawn_lan_discovery_beacon();
+            let listener = match TcpListener::bind("0.0.0.0:47821").await {
+                Ok(l) => Ok(l),
+                Err(_) => TcpListener::bind("127.0.0.1:47821").await,
+            };
+            match listener {
+                Ok(l) => {
+                    axum::serve(l, build_router(state)).await.ok();
                 }
                 Err(err) => {
-                    eprintln!("Orivon API bind skipped on 127.0.0.1:47821: {err}");
+                    eprintln!("Orivon API bind skipped on port 47821: {err}");
                 }
             }
         });

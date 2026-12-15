@@ -4,7 +4,7 @@ import {
   Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { apiGet, apiPost, mediaUrl } from './lib/api';
+import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN, mediaUrl } from './lib/api';
 import { Lang, STRINGS } from './lib/i18n';
 import { VirtualOfficeHQ } from './components/VirtualOfficeHQ';
 
@@ -56,11 +56,13 @@ export function App() {
   const [budgetInput, setBudgetInput] = useState('25');
 
   const [updateOpen, setUpdateOpen] = useState(false);
-  const [updateRepo, setUpdateRepo] = useState('farrietap202/orivon');
+  const [updateAdvancedOpen, setUpdateAdvancedOpen] = useState(false);
+  const [updateRepo, setUpdateRepo] = useState('farrietap202/orivon-releases');
   const [updateToken, setUpdateToken] = useState('');
   const [updateCheck, setUpdateCheck] = useState<any>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [pairPinBundle, setPairPinBundle] = useState<any>(null);
   const [toolsStatus, setToolsStatus] = useState<any>(null);
   const [toolsBusy, setToolsBusy] = useState(false);
   const [toolsMsg, setToolsMsg] = useState<string | null>(null);
@@ -91,10 +93,16 @@ export function App() {
   const [nodeEndpoint, setNodeEndpoint] = useState('http://192.168.1.50:47821');
   const [nodeMsg, setNodeMsg] = useState<string | null>(null);
   const [geminiCfg, setGeminiCfg] = useState<any>(null);
-  const [geminiModel, setGeminiModel] = useState('imagen-3.0-generate-002');
+  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash-image');
+  const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-2.5-flash');
   const [geminiKey, setGeminiKey] = useState('');
   const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo VektorLab');
   const [geminiMsg, setGeminiMsg] = useState<string | null>(null);
+  const [geminiPreviewNonce, setGeminiPreviewNonce] = useState<number>(0);
+  const [geminiTaskKind, setGeminiTaskKind] = useState('hook_strategy');
+  const [geminiBrainPrompt, setGeminiBrainPrompt] = useState('Propón 3 ganchos científicos virales y una regla práctica para retener la audiencia los primeros 3 segundos');
+  const [geminiBrainResult, setGeminiBrainResult] = useState<any>(null);
+  const [geminiBusy, setGeminiBusy] = useState(false);
 
   const t = STRINGS[lang];
   const tr = (es: string, en: string) => (lang === 'es' ? es : en);
@@ -144,6 +152,7 @@ export function App() {
         const gc = await apiGet<any>('/api/v1/gemini/images');
         setGeminiCfg(gc);
         if (gc?.model) setGeminiModel(gc.model);
+        if (gc?.brain_model) setGeminiBrainModel(gc.brain_model);
       }
       if (target === 'hardware') {
         setHardware(await apiGet('/api/v1/hardware'));
@@ -225,14 +234,16 @@ export function App() {
     }
   }
 
-  async function handleCheckUpdates() {
+  async function handleCheckUpdates(saveCustom = false) {
     setUpdateBusy(true);
     setUpdateMsg(null);
     try {
-      await apiPost('/api/v1/updates/config', {
-        repo: updateRepo,
-        token: updateToken.trim() ? updateToken.trim() : null,
-      });
+      if (saveCustom) {
+        await apiPost('/api/v1/updates/config', {
+          repo: updateRepo,
+          token: updateToken.trim() ? updateToken.trim() : null,
+        });
+      }
       const res = await apiGet<any>('/api/v1/updates/check?platform=auto');
       setUpdateCheck(res);
       if (res.error) setUpdateMsg(res.error);
@@ -316,10 +327,12 @@ export function App() {
           style={{ marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
           onClick={async () => {
             setUpdateOpen(true);
+            setUpdateAdvancedOpen(false);
             try {
               const cfg = await apiGet<any>('/api/v1/updates/config');
               setUpdateRepo(cfg.repo);
             } catch {}
+            handleCheckUpdates(false);
           }}
         >
           <RefreshCw size={14} /> {t.checkUpdates}
@@ -680,8 +693,10 @@ export function App() {
               <h3 style={{ marginTop: 0 }}>{tr('Repositorio de Inteligencia Continua (6 Niveles)', 'Continuous Intelligence Repository (6 Tiers)')}</h3>
               {learnings.length === 0 ? <div>{tr('Aún no hay aprendizajes registrados.', 'No recorded learnings yet.')}</div> : learnings.map((l) => (
                 <div key={l.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                  <span className="badge">{l.category}</span> <strong>{l.summary}</strong> — {l.evidence}
-                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tr('Origen:', 'Origin:')} {l.source} | {tr('Confianza:', 'Confidence:')} {l.confidence}</div>
+                  <span className="badge">{l.tier || l.category}</span> <strong>{l.title || l.category}</strong> — {l.rule_text || l.evidence}
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    {tr('Origen:', 'Origin:')} {l.origin} | {tr('Confianza:', 'Confidence:')} {Math.round((Number(l.confidence) || 0) * 100)}%
+                  </div>
                 </div>
               ))}
             </div>
@@ -691,56 +706,145 @@ export function App() {
         {page === 'models' && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>{tr('Generación de Imágenes con Gemini (Opcional — Desactivado por defecto)', 'Gemini Image Generation (Optional — Disabled by default)')}</h3>
-                <span className="badge">{geminiCfg?.enabled ? tr('ACTIVO (NUBE)', 'ACTIVE (CLOUD)') : tr('APAGADO (SOLO LOCAL)', 'OFF (LOCAL ONLY)')}</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0 }}>{tr('Centro Gemini (Imágenes + Cerebro y Aprendizaje — Opcional)', 'Gemini Hub (Images + Brain & Learning — Optional)')}</h3>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <span className="badge">{geminiCfg?.enabled ? tr('IMÁGENES: ON', 'IMAGES: ON') : tr('IMÁGENES: OFF', 'IMAGES: OFF')}</span>
+                  <span className="badge">{geminiCfg?.brain_enabled ? tr('CEREBRO: ON', 'BRAIN: ON') : tr('CEREBRO: OFF (LOCAL)', 'BRAIN: OFF (LOCAL)')}</span>
+                  <span className="badge">{tr(`Aprendizajes Gemini: ${geminiCfg?.learned_rules_count ?? 0}`, `Gemini Learnings: ${geminiCfg?.learned_rules_count ?? 0}`)}</span>
+                </div>
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>
-                {tr('Clave API en Bóveda OS:', 'API Key in OS Vault:')} <strong>{geminiCfg?.api_key_set ? tr('GUARDADA', 'SAVED') : tr('NO CONFIGURADA', 'NOT SET')}</strong> • {tr('Modelo actual:', 'Current model:')} <code>{geminiCfg?.model || geminiModel}</code>
+                {tr('Clave API en Bóveda OS:', 'API Key in OS Vault:')} <strong>{geminiCfg?.api_key_set ? tr('GUARDADA', 'SAVED') : tr('NO CONFIGURADA', 'NOT SET')}</strong> • {tr('Modelo Imagen:', 'Image Model:')} <code>{geminiCfg?.model || geminiModel}</code> • {tr('Modelo Cerebro:', 'Brain Model:')} <code>{geminiCfg?.brain_model || geminiBrainModel}</code>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                <select style={{ maxWidth: 280 }} value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
-                  <option value="imagen-3.0-generate-002">imagen-3.0-generate-002 (Imagen 3)</option>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                <select style={{ maxWidth: 240 }} value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
+                  <option value="gemini-2.5-flash-image">gemini-2.5-flash-image (Recomendado)</option>
                   <option value="gemini-2.5-flash-image-preview">gemini-2.5-flash-image-preview</option>
-                  <option value="gemini-2.0-flash-exp-image-generation">gemini-2.0-flash-exp-image-generation</option>
+                  <option value="gemini-3.1-flash-lite-image">gemini-3.1-flash-lite-image</option>
+                  <option value="imagen-4.0-generate-001">imagen-4.0-generate-001</option>
                 </select>
-                <input style={{ maxWidth: 260 }} type="password" placeholder="Gemini API Key (AIza...)" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} />
+                <select style={{ maxWidth: 200 }} value={geminiBrainModel} onChange={(e) => setGeminiBrainModel(e.target.value)}>
+                  <option value="gemini-2.5-flash">gemini-2.5-flash (Cerebro)</option>
+                  <option value="gemini-2.5-pro">gemini-2.5-pro (Avanzado)</option>
+                  <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                </select>
+                <input style={{ maxWidth: 230 }} type="password" placeholder="Gemini API Key (AIza...)" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} />
+                <button className="btn" onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/gemini/images', {
+                    enabled: geminiCfg?.enabled ?? false,
+                    model: geminiModel,
+                    brain_enabled: geminiCfg?.brain_enabled ?? false,
+                    brain_model: geminiBrainModel,
+                    api_key: geminiKey.trim() ? geminiKey.trim() : null,
+                  });
+                  setGeminiCfg(res);
+                  setGeminiKey('');
+                  setGeminiMsg(tr('Configuración y Clave Gemini guardadas en Bóveda OS', 'Gemini config & key saved in OS Vault'));
+                }}>{tr('Guardar Clave / Modelos', 'Save Key / Models')}</button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 <button className="btn btn-primary" onClick={async () => {
                   const nextEnabled = !(geminiCfg?.enabled ?? false);
                   const res = await apiPost<any>('/api/v1/gemini/images', {
                     enabled: nextEnabled,
                     model: geminiModel,
+                    brain_enabled: geminiCfg?.brain_enabled ?? false,
+                    brain_model: geminiBrainModel,
+                    api_key: geminiKey.trim() ? geminiKey.trim() : null,
+                  });
+                  setGeminiCfg(res);
+                  setGeminiKey('');
+                  setGeminiMsg(res.enabled ? tr('Gemini Imágenes ACTIVADO', 'Gemini Images ENABLED') : tr('Gemini Imágenes DESACTIVADO (modo local)', 'Gemini Images DISABLED'));
+                }}>
+                  {geminiCfg?.enabled ? tr('Desactivar Imágenes Gemini', 'Disable Gemini Images') : tr('Activar Imágenes Gemini', 'Enable Gemini Images')}
+                </button>
+                <button className="btn btn-primary" onClick={async () => {
+                  const nextBrain = !(geminiCfg?.brain_enabled ?? false);
+                  const res = await apiPost<any>('/api/v1/gemini/images', {
+                    enabled: geminiCfg?.enabled ?? false,
+                    model: geminiModel,
+                    brain_enabled: nextBrain,
+                    brain_model: geminiBrainModel,
                     api_key: geminiKey.trim() ? geminiKey.trim() : null,
                   });
                   setGeminiCfg(res);
                   setGeminiKey('');
                   setGeminiMsg(
-                    res.enabled
-                      ? tr('Generación de Imágenes Gemini ACTIVADA', 'Gemini Image Generation ENABLED')
-                      : tr('Generación de Imágenes Gemini DESACTIVADA (modo local)', 'Gemini Image Generation DISABLED (local mode)')
+                    res.brain_enabled
+                      ? tr('Gemini Cerebro ACTIVADO (guiones, estrategia y aprendizaje continuo)', 'Gemini Brain ENABLED')
+                      : tr('Gemini Cerebro APAGADO — seguirá usando sus aprendizajes guardados en modo local', 'Gemini Brain OFF — reusing saved learnings locally')
                   );
                 }}>
-                  {geminiCfg?.enabled ? tr('Desactivar Gemini', 'Disable Gemini') : tr('Activar Gemini', 'Enable Gemini')}
+                  {geminiCfg?.brain_enabled ? tr('Desactivar Cerebro Gemini', 'Disable Gemini Brain') : tr('Activar Cerebro Gemini', 'Enable Gemini Brain')}
                 </button>
-                <button className="btn" onClick={async () => {
-                  const res = await apiPost<any>('/api/v1/gemini/images', {
-                    enabled: geminiCfg?.enabled ?? false,
-                    model: geminiModel,
-                    api_key: geminiKey.trim() ? geminiKey.trim() : null,
-                  });
-                  setGeminiCfg(res);
-                  setGeminiKey('');
-                  setGeminiMsg(tr('Configuración/Clave Gemini guardada en Bóveda OS', 'Gemini config/key saved in OS Vault'));
-                }}>{tr('Guardar Clave / Modelo', 'Save Key / Model')}</button>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+
+              <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                 <input value={geminiPrompt} onChange={(e) => setGeminiPrompt(e.target.value)} />
-                <button className="btn" style={{ whiteSpace: 'nowrap' }} onClick={async () => {
-                  const res = await apiPost<any>('/api/v1/gemini/images/test', { prompt: geminiPrompt, aspect_ratio: '16:9' });
-                  setGeminiMsg(tr(`Gemini utilizado: ${res.used_gemini ? 'Sí' : 'No'} (${res.reason})`, `Used Gemini: ${res.used_gemini} (${res.reason})`));
-                }}>{tr('Probar Generación', 'Test Generation')}</button>
+                <button className="btn" disabled={geminiBusy} style={{ whiteSpace: 'nowrap' }} onClick={async () => {
+                  setGeminiBusy(true);
+                  try {
+                    const res = await apiPost<any>('/api/v1/gemini/images/test', { prompt: geminiPrompt, aspect_ratio: '16:9' });
+                    setGeminiMsg(tr(`Gemini utilizado: ${res.used_gemini ? 'Sí' : 'No'} (${res.reason})`, `Used Gemini: ${res.used_gemini} (${res.reason})`));
+                    if (res.used_gemini) setGeminiPreviewNonce(Date.now());
+                  } finally {
+                    setGeminiBusy(false);
+                  }
+                }}>{geminiBusy ? tr('Generando...', 'Generating...') : tr('Probar Imagen', 'Test Image')}</button>
               </div>
-              {geminiMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{geminiMsg}</div>}
+              {geminiMsg && <div style={{ marginBottom: 8, fontSize: 12, color: 'var(--accent)' }}>{geminiMsg}</div>}
+              {geminiPreviewNonce > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <img
+                    src={`${BASE_URL}/api/v1/gemini/images/preview?token=${LOCAL_TOKEN}&v=${geminiPreviewNonce}`}
+                    alt="Vista previa Gemini"
+                    style={{ width: '100%', maxHeight: 240, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--border)', background: '#05080f' }}
+                  />
+                </div>
+              )}
+
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  {tr('Consultar y Enseñar a Orivon (guarda reglas operativas para cuando Gemini esté apagado)', 'Consult & Teach Orivon (saves operational rules for offline use)')}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <select style={{ maxWidth: 190 }} value={geminiTaskKind} onChange={(e) => setGeminiTaskKind(e.target.value)}>
+                    <option value="hook_strategy">{tr('Estrategia de Hooks', 'Hook Strategy')}</option>
+                    <option value="script_structure">{tr('Estructura de Guion', 'Script Structure')}</option>
+                    <option value="visual_direction">{tr('Dirección Visual', 'Visual Direction')}</option>
+                    <option value="seo_growth">{tr('SEO y Crecimiento', 'SEO & Growth')}</option>
+                  </select>
+                  <input style={{ flex: 1, minWidth: 220 }} value={geminiBrainPrompt} onChange={(e) => setGeminiBrainPrompt(e.target.value)} />
+                  <button className="btn btn-primary" disabled={geminiBusy} onClick={async () => {
+                    setGeminiBusy(true);
+                    try {
+                      const res = await apiPost<any>('/api/v1/gemini/consult', {
+                        agent_id: 'creative_director',
+                        task_kind: geminiTaskKind,
+                        prompt: geminiBrainPrompt,
+                        save_learning: true,
+                      });
+                      setGeminiBrainResult(res);
+                      const gc = await apiGet<any>('/api/v1/gemini/images');
+                      setGeminiCfg(gc);
+                    } finally {
+                      setGeminiBusy(false);
+                    }
+                  }}>{tr('Consultar y Aprender', 'Consult & Learn')}</button>
+                </div>
+                {geminiBrainResult && (
+                  <div style={{ marginTop: 10, padding: 10, borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
+                    <div style={{ marginBottom: 6 }}>
+                      <span className="badge">{geminiBrainResult.provider} ({geminiBrainResult.model})</span>{' '}
+                      <span style={{ color: 'var(--accent)' }}>{geminiBrainResult.reason}</span>
+                    </div>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{geminiBrainResult.content}</pre>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-3">
@@ -931,12 +1035,36 @@ export function App() {
               {tunnelMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{tunnelMsg}</div>}
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Emparejamiento Android CEO Remote (QR)', 'Android CEO Remote Pairing (QR)')}</h3>
-              <button className="btn btn-primary" onClick={async () => {
-                const res = await apiPost<any>('/api/v1/security/pair-android', { device_name: 'Owner Android CEO', read_only: false });
-                setQrBundle(res);
-                refreshCurrent('security');
-              }}>{tr('Generar Código QR de Vinculación', 'Generate QR Pairing Token')}</button>
+              <h3 style={{ marginTop: 0 }}>{tr('Vincular Celular Android CEO Remote (Wi-Fi LAN o Túnel)', 'Pair Android CEO Remote (Wi-Fi LAN or Tunnel)')}</h3>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
+                {tr(
+                  'Conecta tu celular al mismo Wi-Fi de esta PC, genera un PIN rápido de 6 dígitos aquí y pulsa "Buscar mi PC en Wi-Fi" en la app de Android.',
+                  'Connect your phone to the same Wi-Fi, generate a 6-digit PIN here, and tap "Find PC on Wi-Fi" in Android.'
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-primary" onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/security/pair-pin/create', {});
+                  setPairPinBundle(res);
+                  refreshCurrent('security');
+                }}>{tr('Generar PIN Rápido (6 dígitos)', 'Generate Quick 6-Digit PIN')}</button>
+                <button className="btn" onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/security/pair-android', { device_name: 'Owner Android CEO', read_only: false });
+                  setQrBundle(res);
+                  refreshCurrent('security');
+                }}>{tr('Generar Código QR / JSON', 'Generate QR / JSON')}</button>
+              </div>
+              {pairPinBundle && (
+                <div style={{ marginTop: 12, padding: 12, borderRadius: 8, border: '1px solid #22d3ee', background: 'rgba(34,211,238,0.08)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('PIN de un solo uso (válido 10 minutos):', 'Single-use PIN (valid 10 minutes):')}</div>
+                  <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: 6, color: '#22d3ee', margin: '4px 0' }}>
+                    {String(pairPinBundle.pin).slice(0, 3)}-{String(pairPinBundle.pin).slice(3)}
+                  </div>
+                  <div style={{ fontSize: 12 }}>
+                    {tr('Dirección Wi-Fi de esta PC:', 'PC Wi-Fi Endpoint:')} <code>{pairPinBundle.endpoint}</code>
+                  </div>
+                </div>
+              )}
               {qrBundle && (
                 <div style={{ marginTop: 14, display: 'flex', gap: 16, alignItems: 'center' }}>
                   <div style={{ background: '#fff', padding: 10, borderRadius: 8 }}>
@@ -984,30 +1112,41 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>{tr('Actualizador Orivon (v0.1.8)', 'Orivon Auto-Updater (v0.1.8)')}</h3>
+                <h3 style={{ margin: 0 }}>{tr('Actualizador Automático Orivon (v0.1.9)', 'Orivon Auto-Updater (v0.1.9)')}</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
-              <label style={{ fontSize: 12 }}>{tr('Repositorio GitHub (usuario/repo)', 'GitHub Repository (owner/repo)')}</label>
-              <input value={updateRepo} onChange={(e) => setUpdateRepo(e.target.value)} />
-              <label style={{ fontSize: 12 }}>{tr('Token de GitHub (necesario para repositorio privado)', 'GitHub Token (required for private repo)')}</label>
-              <input type="password" placeholder="ghp_..." value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} />
-              {updateMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{updateMsg}</div>}
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                {tr('Comprobación automática oficial sin credenciales ni configuración manual.', 'Automatic official update check with zero credentials required.')}
+              </div>
+              {updateBusy && <div style={{ fontSize: 12, color: '#22d3ee' }}>{tr('Buscando nuevas versiones...', 'Checking for new versions...')}</div>}
+              {updateMsg && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>{updateMsg}</div>}
               {updateCheck && !updateCheck.error && (
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  {tr('Última versión:', 'Latest:')} <strong>v{updateCheck.latest_version}</strong> • {tr('Archivo:', 'Asset:')} {updateCheck.asset_name || 'N/A'}
-                  {updateCheck.release_notes && <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11 }}>{updateCheck.release_notes}</pre>}
+                  {tr('Versión instalada:', 'Installed:')} <strong>v{updateCheck.current_version}</strong> • {tr('Última versión:', 'Latest:')} <strong>v{updateCheck.latest_version}</strong> • {tr('Archivo:', 'Asset:')} {updateCheck.asset_name || 'N/A'}
+                  {updateCheck.release_notes && <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11, marginTop: 6 }}>{updateCheck.release_notes}</pre>}
                 </div>
               )}
-              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                <button className="btn btn-primary" disabled={updateBusy} onClick={handleCheckUpdates}>
-                  {updateBusy ? tr('Buscando...', 'Checking...') : tr('Buscar Actualizaciones', 'Check for Updates')}
-                </button>
+              <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
                 {updateCheck?.update_available && updateCheck?.download_url && (
                   <button className="btn btn-primary" disabled={updateBusy} onClick={handleInstallUpdate}>
-                    {tr('Descargar e Instalar', 'Download & Install')}
+                    {tr('Descargar e Instalar Ahora', 'Download & Install Now')}
                   </button>
                 )}
+                <button className="btn" disabled={updateBusy} onClick={() => handleCheckUpdates(updateAdvancedOpen)}>
+                  {updateBusy ? tr('Buscando...', 'Checking...') : tr('Volver a Buscar', 'Check Again')}
+                </button>
+                <button className="btn" onClick={() => setUpdateAdvancedOpen(!updateAdvancedOpen)}>
+                  {updateAdvancedOpen ? tr('Ocultar opciones avanzadas', 'Hide advanced') : tr('Opciones avanzadas', 'Advanced')}
+                </button>
               </div>
+              {updateAdvancedOpen && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                  <label style={{ fontSize: 11 }}>{tr('Canal de Releases (opcional)', 'Release Channel (optional)')}</label>
+                  <input value={updateRepo} onChange={(e) => setUpdateRepo(e.target.value)} />
+                  <label style={{ fontSize: 11 }}>{tr('Token (solo si usas un repositorio privado propio)', 'Token (only for custom private repo)')}</label>
+                  <input type="password" placeholder="ghp_..." value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} />
+                </div>
+              )}
             </div>
           </div>
         )}

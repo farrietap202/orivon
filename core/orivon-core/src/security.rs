@@ -308,3 +308,62 @@ pub fn revoke_device_session(db: &DbPool, token_hash: &str) -> Result<()> {
     record_audit(db, "owner", "revoke_session", token_hash, true, "Session revoked")?;
     Ok(())
 }
+
+/// Detects the machine's active local LAN IPv4 address without sending any external packets.
+pub fn detect_local_lan_ip() -> String {
+    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("8.8.8.8:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                let ip = addr.ip();
+                if !ip.is_loopback() && ip.is_ipv4() {
+                    return ip.to_string();
+                }
+            }
+        }
+    }
+    "127.0.0.1".into()
+}
+
+/// Generates a single-use 6-digit pairing PIN valid for 10 minutes so Android can pair on LAN in seconds.
+pub fn issue_pairing_pin(db: &DbPool) -> Result<(String, String)> {
+    use rand::Rng;
+    let num: u32 = rand::thread_rng().gen_range(100_000..=999_999);
+    let pin = format!("{num:06}");
+    let expires_at = (Utc::now() + chrono::Duration::minutes(10)).to_rfc3339();
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE company_state SET pair_pin = ?1, pair_pin_expires_at = ?2, updated_at = ?3 WHERE id = 1",
+            params![&pin, &expires_at, Utc::now().to_rfc3339()],
+        )?;
+    }
+    record_audit(db, "owner", "issue_pairing_pin", "android_lan", true, "Issued 10-minute 6-digit PIN")?;
+    Ok((pin, expires_at))
+}
+
+/// Redeems a valid, unexpired 6-digit pairing PIN and returns a full-access Android CEO device token.
+pub fn redeem_pairing_pin(db: &DbPool, pin: &str, device_name: &str) -> Result<String> {
+    let clean = pin.trim().replace(['-', ' '], "");
+    anyhow::ensure!(clean.len() == 6, "El PIN debe tener exactamente 6 dígitos");
+    let (stored_pin, expires_str): (String, String) = {
+        let conn = db.lock().unwrap();
+        conn.query_row(
+            "SELECT pair_pin, pair_pin_expires_at FROM company_state WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?
+    };
+    anyhow::ensure!(!stored_pin.is_empty() && stored_pin == clean, "PIN incorrecto o ya utilizado");
+    let exp = chrono::DateTime::parse_from_rfc3339(&expires_str)
+        .map_err(|_| anyhow::anyhow!("PIN expirado"))?;
+    anyhow::ensure!(Utc::now() <= exp.with_timezone(&Utc), "El PIN expiró; genera uno nuevo en tu PC");
+
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE company_state SET pair_pin = '', pair_pin_expires_at = '', updated_at = ?1 WHERE id = 1",
+            [Utc::now().to_rfc3339()],
+        )?;
+    }
+    issue_device_session(db, device_name, "android_ceo", false)
+}

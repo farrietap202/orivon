@@ -388,14 +388,30 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         "INSERT OR IGNORE INTO company_state (id, updated_at) VALUES (1, ?1)",
         [&now],
     )?;
-    // Safe additive migrations for self-updater & audio output
-    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_repo TEXT NOT NULL DEFAULT 'farrietap202/orivon'", []);
+    // Safe additive migrations for self-updater, audio output, Gemini Brain & LAN PIN pairing
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_repo TEXT NOT NULL DEFAULT 'farrietap202/orivon-releases'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_token TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN autonomy_enabled INTEGER NOT NULL DEFAULT 1", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN remote_endpoint_url TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_image_enabled INTEGER NOT NULL DEFAULT 0", []);
-    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_image_model TEXT NOT NULL DEFAULT 'imagen-3.0-generate-002'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_image_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash-image'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_brain_enabled INTEGER NOT NULL DEFAULT 0", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_brain_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin_expires_at TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
+
+    // Automatic migration for existing installations:
+    // 1) Replace retired Gemini image models with live gemini-2.5-flash-image
+    let _ = conn.execute(
+        "UPDATE company_state SET gemini_image_model = 'gemini-2.5-flash-image' WHERE id = 1 AND gemini_image_model IN ('imagen-3.0-generate-002', 'gemini-2.0-flash-exp-image-generation')",
+        [],
+    );
+    // 2) Switch unauthenticated private repo to zero-auth public releases channel
+    let _ = conn.execute(
+        "UPDATE company_state SET update_repo = 'farrietap202/orivon-releases' WHERE id = 1 AND update_repo = 'farrietap202/orivon' AND TRIM(update_token) = ''",
+        [],
+    );
     Ok(())
 }
 

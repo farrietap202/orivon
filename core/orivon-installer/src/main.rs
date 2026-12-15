@@ -36,6 +36,13 @@ fn main() -> Result<()> {
     println!("  Installing to: {}", install_dir.display());
     println!("==============================================");
 
+    if !no_launch {
+        // Close running Orivon instances cleanly so self-updates never fail with file-in-use lock
+        let _ = Command::new("taskkill").args(["/IM", "orivon-desktop.exe", "/F"]).status();
+        let _ = Command::new("taskkill").args(["/IM", "orivon-api.exe", "/F"]).status();
+        std::thread::sleep(std::time::Duration::from_millis(700));
+    }
+
     std::fs::create_dir_all(&install_dir)?;
     let desktop_path = install_dir.join("orivon-desktop.exe");
     let webview_dll_path = install_dir.join("WebView2Loader.dll");
@@ -71,9 +78,17 @@ fn main() -> Result<()> {
 
         let reg_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Orivon";
         let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Orivon — Autonomous AI Media OS", "/f"]).status();
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "0.1.6", "/f"]).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", env!("CARGO_PKG_VERSION"), "/f"]).status();
         let _ = Command::new("reg").args(["add", reg_key, "/v", "Publisher", "/t", "REG_SZ", "/d", "Orivon", "/f"]).status();
         let _ = Command::new("reg").args(["add", reg_key, "/v", "UninstallString", "/t", "REG_SZ", "/d", &uninstall_cmd.to_string_lossy(), "/f"]).status();
+
+        // Allow local Wi-Fi pairing from Android CEO Remote (non-fatal if non-admin)
+        let _ = Command::new("netsh")
+            .args(["advfirewall", "firewall", "add", "rule", "name=Orivon LAN API", "dir=in", "action=allow", "protocol=TCP", "localport=47821", "profile=private"])
+            .status();
+        let _ = Command::new("netsh")
+            .args(["advfirewall", "firewall", "add", "rule", "name=Orivon LAN Discovery", "dir=in", "action=allow", "protocol=UDP", "localport=47822", "profile=private"])
+            .status();
 
         println!("Installation complete. Launching Orivon...");
         let _ = Command::new(&desktop_path).current_dir(&install_dir).spawn();

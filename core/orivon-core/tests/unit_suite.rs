@@ -107,7 +107,7 @@ fn test_updater_semver_and_config_persistence() {
 
     let pool = db::open_in_memory().unwrap();
     let cfg = updater::get_update_config(&pool).unwrap();
-    assert_eq!(cfg.repo, "farrietap202/orivon");
+    assert_eq!(cfg.repo, "farrietap202/orivon-releases");
     assert_eq!(cfg.current_version, updater::APP_VERSION);
     assert!(!cfg.has_token);
 
@@ -247,19 +247,70 @@ fn test_gemini_image_disabled_by_default_and_vault() {
         &out_img,
     ));
     assert!(!off.used_gemini);
-    assert!(off.reason.contains("disabled by default"));
+    assert!(off.reason.to_lowercase().contains("desactivado") || off.reason.to_lowercase().contains("disabled"));
 
-    // Owner enables Gemini & stores API key in OS Vault
-    let updated = gemini_images::set_config(
+    // Owner enables Gemini Images & Brain & stores API key in OS Vault
+    let updated = gemini_images::set_full_config(
         &pool,
         dir.path(),
         true,
-        Some("imagen-3.0-generate-002"),
+        Some("gemini-2.5-flash-image"),
+        Some(false),
+        Some("gemini-2.5-flash"),
         Some("AIzaDemoTestKey123"),
         "owner",
     )
     .unwrap();
     assert!(updated.enabled);
+    assert!(!updated.brain_enabled);
     assert!(updated.api_key_set);
-    assert_eq!(updated.model, "imagen-3.0-generate-002");
+    assert_eq!(updated.model, "gemini-2.5-flash-image");
+
+    // Record a Gemini advisory operational learning and verify offline brain applies it when Gemini is OFF
+    let entry = learning::record_learning(
+        &pool,
+        learning::LearningTier::PromptImprovement,
+        "hook_strategy",
+        "Lección Gemini Hook",
+        "REGLA APRENDIBLE: abre con pregunta física contraintuitiva en < 3 segundos",
+        "gemini_advisory:gemini-2.5-flash",
+        "test",
+        0.9,
+        "agent:scriptwriter",
+        "ok",
+    )
+    .unwrap();
+    vector_store::index_document(&pool, "gemini_knowledge", &entry.id, &entry.rule_text).unwrap();
+    let offline_res = rt.block_on(gemini_images::consult_gemini_brain(
+        &pool,
+        dir.path(),
+        "scriptwriter",
+        "hook_strategy",
+        "pregunta física contraintuitiva para video corto",
+        false,
+    ));
+    assert!(!offline_res.used_gemini);
+    assert!(offline_res.learned_memories_applied >= 1);
+
+    // RealModelTraining from gemini origin must be blocked by policy
+    assert!(learning::record_learning(
+        &pool,
+        learning::LearningTier::RealModelTraining,
+        "weights",
+        "Blocked",
+        "nope",
+        "gemini_advisory",
+        "test",
+        0.5,
+        "ctx",
+        "out",
+    )
+    .is_err());
+
+    // Single-use 6-digit LAN pairing PIN flow
+    let (pin, _exp) = security::issue_pairing_pin(&pool).unwrap();
+    assert_eq!(pin.len(), 6);
+    let dev_token = security::redeem_pairing_pin(&pool, &pin, "Test Phone").unwrap();
+    assert!(security::validate_device_token(&pool, &dev_token, true).unwrap());
+    assert!(security::redeem_pairing_pin(&pool, &pin, "Replay Phone").is_err());
 }

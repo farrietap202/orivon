@@ -55,9 +55,10 @@ pub fn record_learning(
     context: &str,
     observed_outcome: &str,
 ) -> Result<LearningEntry> {
-    // Strictly block training local weights from Claude outputs without explicit rights
-    if tier == LearningTier::RealModelTraining && origin.to_lowercase().contains("claude") {
-        anyhow::bail!("Policy violation: Claude outputs cannot be used for real_model_training / distillation");
+    // Strictly block training local weights from Claude or Gemini outputs without explicit rights
+    let low_origin = origin.to_lowercase();
+    if tier == LearningTier::RealModelTraining && (low_origin.contains("claude") || low_origin.contains("gemini")) {
+        anyhow::bail!("Policy violation: third-party LLM outputs cannot be used for real_model_training / distillation");
     }
 
     let entry = LearningEntry {

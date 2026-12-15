@@ -8,8 +8,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
 
-pub const APP_VERSION: &str = "0.1.8";
-pub const DEFAULT_UPDATE_REPO: &str = "farrietap202/orivon";
+pub const APP_VERSION: &str = "0.1.9";
+pub const DEFAULT_UPDATE_REPO: &str = "farrietap202/orivon-releases";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateConfig {

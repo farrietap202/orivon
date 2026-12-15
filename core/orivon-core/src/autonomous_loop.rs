@@ -128,16 +128,31 @@ pub async fn run_autonomous_tick(
     let existing_count = production::list_projects(db)?.len();
     let (topic_title, pillar) = topics[existing_count % topics.len()];
 
-    let llm_res = claude::consult_claude_live(
-        db,
-        workspace_dir,
-        "strategy_director",
-        day_label,
-        "You are VektorLab Strategy Director. Propose a 1-sentence scientific hook.",
-        topic_title,
-        false,
-    )
-    .await;
+    let gem_cfg = crate::gemini_images::get_config(db, workspace_dir);
+    let llm_provider_used = if gem_cfg.brain_enabled {
+        let g = crate::gemini_images::consult_gemini_brain(
+            db,
+            workspace_dir,
+            "strategy_director",
+            "hook_strategy",
+            &format!("Propón un gancho científico irresistible y estructura visual para: {topic_title}"),
+            true,
+        )
+        .await;
+        g.provider
+    } else {
+        let llm_res = claude::consult_claude_live(
+            db,
+            workspace_dir,
+            "strategy_director",
+            day_label,
+            "You are VektorLab Strategy Director. Propose a 1-sentence scientific hook.",
+            topic_title,
+            false,
+        )
+        .await;
+        llm_res.provider
+    };
 
     let orig = vector_store::check_originality(db, topic_title, 0.92)?;
     let final_title = if orig.original {
@@ -184,7 +199,7 @@ pub async fn run_autonomous_tick(
         "ceo",
         serde_json::json!({
             "project_id": proj.id,
-            "provider": llm_res.provider,
+            "provider": llm_provider_used,
             "qa_score": qa.total_score,
             "verdict": qa.verdict
         }),
@@ -194,7 +209,7 @@ pub async fn run_autonomous_tick(
         executed: true,
         reason: "Autonomous production cycle completed".into(),
         costa_rica_phase: cadence.operational_phase,
-        llm_provider_used: llm_res.provider,
+        llm_provider_used,
         project_id: Some(proj.id),
         quality_score: Some(qa.total_score),
         verdict: Some(qa.verdict),
