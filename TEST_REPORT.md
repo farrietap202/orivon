@@ -1,14 +1,11 @@
 # TEST_REPORT.md — Verification & Evidence Ledger
 
-All checks below were executed after final source edits and directly observed in tool output.
+All checks below were executed after final source edits (`v0.1.1` — Bloque 1) and directly observed in tool output.
 
 | Check | Scope | Status | Observed Evidence |
 |---|---|---|---|
-| `cargo test --workspace --offline` | `enterprise_e2e` (1 test) + `unit_suite` (6 tests) | PASSED | 7 passed, 0 failed (`test_full_enterprise_end_to_end`, `test_dag_deadlock_detection`, `test_backup_wrong_passphrase_rejected`, `test_claude_tuesday_rollover_and_wednesday_cap`, `test_quality_fallback_reserve_after_max_regens`, `test_evolution_rollback_and_cr_weekend_guard`, `test_updater_semver_and_config_persistence`) |
-| `npm.cmd run build` | `apps/desktop` (`tsc && vite build` incl. Updater modal) | PASSED | Built `dist/assets/index-BF5x5uj3.js` (189.47 kB) in 2.77s |
-| `cargo build --release --workspace --offline` | `orivon-core`, `orivon-api`, `orivon-installer` | PASSED | Compiled `orivon-api.exe` (16,539,353 B) and `Orivon-Setup-0.1.0-x64.exe` (51,817,962 B) |
-| `cargo build --release --offline` (`src-tauri`) | Tauri 2 Desktop binary | PASSED | Compiled `orivon-desktop.exe` (33,994,787 B) |
-| Installer Extraction Verification | `Orivon-Setup-0.1.0-x64.exe --dir <tmp> --no-launch` | PASSED | Extracted `orivon-desktop.exe`, `orivon-api.exe`, `orivon.ico`, `Uninstall-Orivon.cmd` cleanly |
-| `gradle.bat assembleDebug --no-daemon --offline` | `apps/android` (incl. `Actualizar` + `FileProvider` APK install) | PASSED | 35 tasks; built `Orivon-CEO-Remote-0.1.0.apk` (16,030,869 B) |
-| Live `orivon-api.exe` Probe | `/health`, `/api/v1/dashboard`, `/api/v1/projects/produce` | PASSED | HTTP 200; 37 agents; QA `92.0/100 approved`; real `master_16x9.mp4`, `short_9x16.mp4`, `thumbnail.png`, `captions.srt` |
-| `pytest services/tests` | Python FastAPI AI/Media services | NOT RUN ON HOST | Python 3.11+ not installed on host (automated in `.github/workflows/ci.yml`) |
+| `cargo test -p orivon-core -p orivon-api --offline` | `enterprise_e2e` (1 test) + `unit_suite` (7 tests) | PASSED | 8 passed, 0 failed (`test_full_enterprise_end_to_end` + 7 unit tests incl. `test_audio_mix_zero_clipping_and_runtime_tools_probe` & `test_updater_semver_and_config_persistence`) |
+| `npm.cmd run build` | `apps/desktop` (`v0.1.1` incl. `<video>`, `<audio>`, timeline editor & tools) | PASSED | Built `dist/assets/index-D6ZsiWXQ.js` (193.19 kB) in 3.13s |
+| `cargo build --release` | `orivon-api.exe`, `orivon-desktop.exe`, `Orivon-Setup-0.1.1-x64.exe` | PASSED | `orivon-api.exe` (16,766,912 B), `orivon-desktop.exe` (34,220,543 B), `Orivon-Setup-0.1.1-x64.exe` (52,271,082 B) |
+| Installer Extraction & Live Streaming Probe | `Orivon-Setup-0.1.1-x64.exe --no-launch` + `/api/v1/projects/:id/media/*` | PASSED | Extracted cleanly; `STREAM_16_9=200` (2,039,034 B), `STREAM_AUDIO=200` (1,234,844 B), `STREAM_THUMB=200` (3,687,468 B) |
+| `gradle.bat assembleDebug --no-daemon --offline` | `apps/android` (`v0.1.1` incl. media streaming + APK updater) | PASSED | 35 tasks in 39s; `Orivon-CEO-Remote-0.1.1.apk` (15,647,909 B) |

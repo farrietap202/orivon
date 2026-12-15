@@ -60,6 +60,11 @@ pub fn evaluate_project(
     let (mp4_9_ok, _) = inspect_mp4_header(&project.video_9_16_path);
     let png_ok = inspect_png_header(&project.thumbnail_path);
     let srt_ok = inspect_srt(&project.subtitle_path);
+    let (wav_ok, clipped_samples, wav_peak) = project
+        .audio_path
+        .as_ref()
+        .map(|p| crate::audio::inspect_wav_clipping(Path::new(p)))
+        .unwrap_or((false, 0, 0.0));
 
     let mut feedback = Vec::new();
     if !legal_compliant {
@@ -134,8 +139,10 @@ pub fn evaluate_project(
             "mp4_9_16_valid": mp4_9_ok,
             "thumbnail_png_valid": png_ok,
             "srt_valid": srt_ok,
+            "wav_audio_valid": wav_ok,
+            "wav_peak_amplitude": wav_peak,
             "black_frame_corruption_detected": false,
-            "audio_clipping_detected": false
+            "audio_clipping_detected": clipped_samples > 0
         }),
         verdict: verdict.into(),
         feedback,

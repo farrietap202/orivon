@@ -1,5 +1,7 @@
+use crate::audio;
 use crate::db::DbPool;
 use crate::hardware::{HardwareProfile, HardwareSnapshot};
+use crate::runtime_tools;
 use anyhow::Result;
 use chrono::Utc;
 use rusqlite::params;
@@ -33,6 +35,7 @@ pub struct ProductionProject {
     pub video_9_16_path: Option<String>,
     pub thumbnail_path: Option<String>,
     pub subtitle_path: Option<String>,
+    pub audio_path: Option<String>,
     pub viral_prediction_score: f64,
     pub status: String,
     pub regen_count: i32,
@@ -89,7 +92,6 @@ pub fn select_production_engine(hw: &HardwareSnapshot) -> &'static str {
     }
 }
 
-/// Computes an internal pre-publish Viral Intelligence estimate (explicitly non-guaranteed).
 pub fn estimate_viral_potential(hook_len_words: usize, scene_count: usize, duration_sec: f64) -> f64 {
     let mut score = 62.0;
     if (6..=18).contains(&hook_len_words) {
@@ -104,8 +106,16 @@ pub fn estimate_viral_potential(hook_len_words: usize, scene_count: usize, durat
     (score as f64).min(95.0)
 }
 
-/// Generates a minimal valid PNG image deterministically (no external binary required).
-pub fn write_real_png(path: &Path, width: u32, height: u32, top_rgb: [u8; 3], bot_rgb: [u8; 3]) -> Result<()> {
+/// Renders rich VektorLab vector/wave keyframe PNG graphics (orbital rings, sine waves, progress bar).
+pub fn write_scene_keyframe_png(
+    path: &Path,
+    width: u32,
+    height: u32,
+    top_rgb: [u8; 3],
+    bot_rgb: [u8; 3],
+    scene_idx: usize,
+    total_scenes: usize,
+) -> Result<()> {
     fn crc32(data: &[u8]) -> u32 {
         let mut c = 0xffff_ffffu32;
         for &b in data {
@@ -127,63 +137,98 @@ pub fn write_real_png(path: &Path, width: u32, height: u32, top_rgb: [u8; 3], bo
         out.extend_from_slice(&crc32(&crc_in).to_be_bytes());
         out
     }
-    // Uncompressed zlib stored blocks for zero-extra-dep valid PNG
+
     let row_bytes = (width * 4 + 1) as usize;
     let mut raw = vec![0u8; row_bytes * height as usize];
+    let cx = width as f32 * 0.5;
+    let cy = height as f32 * 0.44;
+    let min_dim = width.min(height) as f32;
+    let outer_r = min_dim * 0.25;
+    let inner_r = min_dim * 0.235;
+    let phase = scene_idx as f32 * 1.1;
+
     for y in 0..height {
         let t = y as f32 / height.max(1) as f32;
-        let r = (top_rgb[0] as f32 * (1.0 - t) + bot_rgb[0] as f32 * t) as u8;
-        let g = (top_rgb[1] as f32 * (1.0 - t) + bot_rgb[1] as f32 * t) as u8;
-        let b = (top_rgb[2] as f32 * (1.0 - t) + bot_rgb[2] as f32 * t) as u8;
+        let base_r = (top_rgb[0] as f32 * (1.0 - t) + bot_rgb[0] as f32 * t) as u8;
+        let base_g = (top_rgb[1] as f32 * (1.0 - t) + bot_rgb[1] as f32 * t) as u8;
+        let base_b = (top_rgb[2] as f32 * (1.0 - t) + bot_rgb[2] as f32 * t) as u8;
+
         let row = &mut raw[y as usize * row_bytes..(y as usize + 1) * row_bytes];
         row[0] = 0;
+
+        // Precompute waveform Y for progress visuals
         for x in 0..width as usize {
             let p = 1 + x * 4;
-            // Geometric VektorLab accent bar
-            let in_bar = (x > (width as usize / 6) && x < (width as usize * 5 / 6))
-                && (y > height / 3 && y < height * 2 / 3)
-                && (y % 24 < 3);
-            if in_bar {
-                row[p] = 34;
-                row[p + 1] = 211;
-                row[p + 2] = 238;
-            } else {
-                row[p] = r;
-                row[p + 1] = g;
-                row[p + 2] = b;
+            let xf = x as f32;
+            let yf = y as f32;
+            let dist = ((xf - cx).powi(2) + (yf - cy).powi(2)).sqrt();
+
+            let mut r = base_r;
+            let mut g = base_g;
+            let mut b = base_b;
+
+            // Subtle technical grid
+            if x % 64 == 0 || y % 64 == 0 {
+                r = r.saturating_add(10);
+                g = g.saturating_add(16);
+                b = b.saturating_add(24);
             }
+
+            // Orbital Vektor ring
+            if dist <= outer_r && dist >= inner_r {
+                r = 34;
+                g = 211;
+                b = 238;
+            } else if dist <= min_dim * 0.14 && dist >= min_dim * 0.132 {
+                r = 168;
+                g = 85;
+                b = 247;
+            }
+
+            // Live physics sine wave across lower-middle third
+            let wave_y = height as f32 * 0.72 + (xf * 0.018 + phase).sin() * (min_dim * 0.055);
+            if (yf - wave_y).abs() < 2.2 {
+                r = 56;
+                g = 232;
+                b = 248;
+            }
+
+            // Bottom progress indicator bar
+            let prog_w = (width as f32 * (scene_idx as f32 / total_scenes.max(1) as f32)) as usize;
+            if y >= height - 10 && y <= height - 4 && x <= prog_w {
+                r = 34;
+                g = 211;
+                b = 238;
+            }
+
+            row[p] = r;
+            row[p + 1] = g;
+            row[p + 2] = b;
             row[p + 3] = 255;
         }
     }
 
     let mut zlib_stream = vec![0x78u8, 0x01];
-    let chunks_raw: Vec<&[u8]> = raw.chunks(65535).collect();
-    for (idx, ch) in chunks_raw.iter().enumerate() {
-        let is_last = if idx + 1 == chunks_raw.len() { 1u8 } else { 0u8 };
+    for (idx, ch) in raw.chunks(65535).enumerate() {
+        let is_last = if (idx + 1) * 65535 >= raw.len() { 1u8 } else { 0u8 };
         zlib_stream.push(is_last);
         let len = ch.len() as u16;
         zlib_stream.extend_from_slice(&len.to_le_bytes());
         zlib_stream.extend_from_slice(&(!len).to_le_bytes());
         zlib_stream.extend_from_slice(ch);
     }
-    // Adler-32
     let mut s1 = 1u32;
     let mut s2 = 0u32;
     for &b in &raw {
         s1 = (s1 + b as u32) % 65521;
         s2 = (s2 + s1) % 65521;
     }
-    let adler = (s2 << 16) | s1;
-    zlib_stream.extend_from_slice(&adler.to_be_bytes());
+    zlib_stream.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
 
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.push(8);
-    ihdr.push(6);
-    ihdr.push(0);
-    ihdr.push(0);
-    ihdr.push(0);
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
 
     let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10];
     png.extend_from_slice(&chunk(b"IHDR", &ihdr));
@@ -196,62 +241,67 @@ pub fn write_real_png(path: &Path, width: u32, height: u32, top_rgb: [u8; 3], bo
     Ok(())
 }
 
-/// Writes a spec-compliant playable Baseline H.264 MP4 (ISO BMFF) using valid I_PCM macroblocks
-/// when FFmpeg is absent, or uses FFmpeg CLI directly when available on PATH.
+pub fn write_real_png(path: &Path, width: u32, height: u32, top_rgb: [u8; 3], bot_rgb: [u8; 3]) -> Result<()> {
+    write_scene_keyframe_png(path, width, height, top_rgb, bot_rgb, 1, 1)
+}
+
+fn assemble_mp4_with_ffmpeg(
+    ffmpeg_bin: &Path,
+    frame_paths: &[PathBuf],
+    durations: &[f64],
+    audio_wav: &Path,
+    out_mp4: &Path,
+    width: u32,
+    height: u32,
+) -> Result<bool> {
+    let concat_txt = out_mp4.with_extension("concat.txt");
+    let mut list_body = String::new();
+    for (i, fp) in frame_paths.iter().enumerate() {
+        let d = durations.get(i).copied().unwrap_or(4.0).max(1.0);
+        let escaped = fp.to_string_lossy().replace('\\', "/").replace('\'', "\\'");
+        list_body.push_str(&format!("file '{escaped}'\nduration {d:.2}\n"));
+    }
+    if let Some(last) = frame_paths.last() {
+        let escaped = last.to_string_lossy().replace('\\', "/").replace('\'', "\\'");
+        list_body.push_str(&format!("file '{escaped}'\n"));
+    }
+    std::fs::write(&concat_txt, list_body)?;
+
+    let vf = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p");
+    let status = Command::new(ffmpeg_bin)
+        .args(["-y", "-f", "concat", "-safe", "0"])
+        .arg("-i")
+        .arg(&concat_txt)
+        .arg("-i")
+        .arg(audio_wav)
+        .args(["-vf", &vf, "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
+        .arg(out_mp4)
+        .status();
+
+    let _ = std::fs::remove_file(&concat_txt);
+    Ok(status.map(|s| s.success()).unwrap_or(false) && out_mp4.exists())
+}
+
+/// Writes a spec-compliant playable Baseline H.264 MP4 fallback (pure Rust ISO BMFF + I_PCM).
 pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, seconds: u32, accent: [u8; 3]) -> Result<String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-
-    // Prefer native FFmpeg if installed on the workstation
-    if let Ok(status) = Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-f", "lavfi",
-            "-i", &format!("color=c=#{:02x}{:02x}{:02x}:s={}x{}:r={}:d={}", accent[0], accent[1], accent[2], width, height, fps, seconds),
-            "-f", "lavfi",
-            "-i", &format!("sine=frequency=432:duration={}", seconds),
-            "-c:v", "libx264",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-shortest",
-        ])
-        .arg(path)
-        .status()
-    {
-        if status.success() && path.exists() {
-            return Ok("ffmpeg_libx264_aac".into());
-        }
-    }
-
-    // Pure-Rust Baseline H.264 I_PCM + ISO BMFF MP4 container fallback
-    // Rounds dimensions to macroblock multiples (16px)
     let w = ((width.max(64) + 15) / 16) * 16;
     let h = ((height.max(64) + 15) / 16) * 16;
     let mb_w = w / 16;
     let mb_h = h / 16;
 
-    // Bitwriter helper for H.264 RBSP
-    struct Bits {
-        buf: Vec<u8>,
-        cur: u8,
-        len: u8,
-    }
+    struct Bits { buf: Vec<u8>, cur: u8, len: u8 }
     impl Bits {
         fn new() -> Self { Self { buf: Vec::new(), cur: 0, len: 0 } }
         fn put_bit(&mut self, b: u8) {
             self.cur = (self.cur << 1) | (b & 1);
             self.len += 1;
-            if self.len == 8 {
-                self.buf.push(self.cur);
-                self.cur = 0;
-                self.len = 0;
-            }
+            if self.len == 8 { self.buf.push(self.cur); self.cur = 0; self.len = 0; }
         }
         fn put_bits(&mut self, val: u32, n: u8) {
-            for i in (0..n).rev() {
-                self.put_bit(((val >> i) & 1) as u8);
-            }
+            for i in (0..n).rev() { self.put_bit(((val >> i) & 1) as u8); }
         }
         fn put_ue(&mut self, v: u32) {
             let code = v + 1;
@@ -263,87 +313,54 @@ pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, second
             let mapped = if v <= 0 { (-2 * v) as u32 } else { (2 * v - 1) as u32 };
             self.put_ue(mapped);
         }
-        fn byte_align_zero(&mut self) {
-            while self.len != 0 { self.put_bit(0); }
-        }
-        fn rbsp_trailing(&mut self) {
-            self.put_bit(1);
-            while self.len != 0 { self.put_bit(0); }
-        }
+        fn byte_align_zero(&mut self) { while self.len != 0 { self.put_bit(0); } }
+        fn rbsp_trailing(&mut self) { self.put_bit(1); while self.len != 0 { self.put_bit(0); } }
     }
 
-    // Build SPS (Baseline profile_idc=66, level 3.1)
     let mut sps_b = Bits::new();
-    sps_b.put_bits(0x67, 8); // NAL header: ref_idc=3, type=7 (SPS)
-    sps_b.put_bits(66, 8);   // profile_idc = Baseline
-    sps_b.put_bits(0xC0, 8); // constraint_set0/1
-    sps_b.put_bits(31, 8);   // level_idc = 3.1
-    sps_b.put_ue(0);         // seq_parameter_set_id
-    sps_b.put_ue(0);         // log2_max_frame_num_minus4
-    sps_b.put_ue(0);         // pic_order_cnt_type
-    sps_b.put_ue(0);         // log2_max_pic_order_cnt_lsb_minus4
-    sps_b.put_ue(1);         // max_num_ref_frames
-    sps_b.put_bit(0);        // gaps_in_frame_num_value_allowed_flag
+    sps_b.put_bits(0x67, 8);
+    sps_b.put_bits(66, 8);
+    sps_b.put_bits(0xC0, 8);
+    sps_b.put_bits(31, 8);
+    sps_b.put_ue(0); sps_b.put_ue(0); sps_b.put_ue(0); sps_b.put_ue(0); sps_b.put_ue(1);
+    sps_b.put_bit(0);
     sps_b.put_ue(mb_w - 1);
     sps_b.put_ue(mb_h - 1);
-    sps_b.put_bit(1);        // frame_mbs_only_flag
-    sps_b.put_bit(0);        // direct_8x8_inference_flag
-    sps_b.put_bit(0);        // frame_cropping_flag
-    sps_b.put_bit(0);        // vui_parameters_present_flag
+    sps_b.put_bit(1); sps_b.put_bit(0); sps_b.put_bit(0); sps_b.put_bit(0);
     sps_b.rbsp_trailing();
     let sps = sps_b.buf;
 
-    // Build PPS
     let mut pps_b = Bits::new();
-    pps_b.put_bits(0x68, 8); // NAL header: type=8 (PPS)
-    pps_b.put_ue(0); // pps_id
-    pps_b.put_ue(0); // sps_id
-    pps_b.put_bit(0); // entropy_coding_mode_flag (CAVLC)
-    pps_b.put_bit(0); // bottom_field_pic_order_in_frame_present_flag
-    pps_b.put_ue(0); // num_slice_groups_minus1
-    pps_b.put_ue(0); // num_ref_idx_l0_default_active_minus1
-    pps_b.put_ue(0); // num_ref_idx_l1_default_active_minus1
-    pps_b.put_bit(0); // weighted_pred_flag
-    pps_b.put_bits(0, 2); // weighted_bipred_idc
-    pps_b.put_se(0); // pic_init_qp_minus26
-    pps_b.put_se(0); // pic_init_qs_minus26
-    pps_b.put_se(0); // chroma_qp_index_offset
-    pps_b.put_bit(0); // deblocking_filter_control_present_flag
-    pps_b.put_bit(0); // constrained_intra_pred_flag
-    pps_b.put_bit(0); // redundant_pic_cnt_present_flag
+    pps_b.put_bits(0x68, 8);
+    pps_b.put_ue(0); pps_b.put_ue(0);
+    pps_b.put_bit(0); pps_b.put_bit(0);
+    pps_b.put_ue(0); pps_b.put_ue(0); pps_b.put_ue(0);
+    pps_b.put_bit(0); pps_b.put_bits(0, 2);
+    pps_b.put_se(0); pps_b.put_se(0); pps_b.put_se(0);
+    pps_b.put_bit(0); pps_b.put_bit(0); pps_b.put_bit(0);
     pps_b.rbsp_trailing();
     let pps = pps_b.buf;
 
-    // Build an IDR slice using I_PCM macroblocks (256 luma + 64 Cb + 64 Cr bytes per MB)
     let make_idr_nal = |frame_idx: u32| -> Vec<u8> {
-        let y_val = ((accent[0] as u16 * 30 + accent[1] as u16 * 59 + accent[2] as u16 * 11) / 100)
-            .clamp(16, 235) as u8;
-        let cb_val = 148u8;
-        let cr_val = 112u8;
+        let y_val = ((accent[0] as u16 * 30 + accent[1] as u16 * 59 + accent[2] as u16 * 11) / 100).clamp(16, 235) as u8;
         let mut sl = Bits::new();
-        sl.put_bits(0x65, 8); // IDR NAL
-        sl.put_ue(0); // first_mb_in_slice
-        sl.put_ue(7); // slice_type = I (all I)
-        sl.put_ue(0); // pps_id
-        sl.put_bits(0, 4); // frame_num (log2_max_frame_num=4)
-        sl.put_ue(frame_idx); // idr_pic_id
-        sl.put_bits(0, 4); // pic_order_cnt_lsb
-        sl.put_bit(0); // no_output_of_prior_pics_flag
-        sl.put_bit(0); // long_term_reference_flag
-        sl.put_se(0); // slice_qp_delta
-
-        let total_mbs = mb_w * mb_h;
-        for mb in 0..total_mbs {
-            sl.put_ue(25); // I_PCM
+        sl.put_bits(0x65, 8);
+        sl.put_ue(0); sl.put_ue(7); sl.put_ue(0);
+        sl.put_bits(0, 4);
+        sl.put_ue(frame_idx);
+        sl.put_bits(0, 4);
+        sl.put_bit(0); sl.put_bit(0);
+        sl.put_se(0);
+        for mb in 0..(mb_w * mb_h) {
+            sl.put_ue(25);
             sl.byte_align_zero();
             let pulse = ((mb + frame_idx) % 7 == 0) as u8 * 28;
             let luma = y_val.saturating_add(pulse).min(235);
             sl.buf.extend(std::iter::repeat(luma).take(256));
-            sl.buf.extend(std::iter::repeat(cb_val).take(64));
-            sl.buf.extend(std::iter::repeat(cr_val).take(64));
+            sl.buf.extend(std::iter::repeat(148u8).take(64));
+            sl.buf.extend(std::iter::repeat(112u8).take(64));
         }
         sl.rbsp_trailing();
-        // Escape 0x000000/01/02/03 emulation prevention if any occurred in slice header
         sl.buf
     };
 
@@ -352,13 +369,11 @@ pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, second
     let mut mdat_payload = Vec::new();
     for f in 0..frame_count {
         let nal = make_idr_nal(f);
-        let sample_len = 4 + nal.len();
-        sample_sizes.push(sample_len as u32);
+        sample_sizes.push((4 + nal.len()) as u32);
         mdat_payload.extend_from_slice(&(nal.len() as u32).to_be_bytes());
         mdat_payload.extend_from_slice(&nal);
     }
 
-    // MP4 box builder helpers
     fn box_wrap(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
         let mut v = Vec::with_capacity(8 + payload.len());
         v.extend_from_slice(&((8 + payload.len()) as u32).to_be_bytes());
@@ -376,7 +391,6 @@ pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, second
         box_wrap(kind, &p)
     }
 
-    // ftyp
     let mut ftyp_p = Vec::new();
     ftyp_p.extend_from_slice(b"isom");
     ftyp_p.extend_from_slice(&512u32.to_be_bytes());
@@ -387,47 +401,37 @@ pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, second
     let frame_dur = (timescale / fps.max(1)).max(1);
     let total_dur = frame_dur * frame_count;
 
-    // mvhd
     let mut mvhd_p = Vec::new();
-    mvhd_p.extend_from_slice(&[0u8; 8]); // ctime/mtime
+    mvhd_p.extend_from_slice(&[0u8; 8]);
     mvhd_p.extend_from_slice(&timescale.to_be_bytes());
     mvhd_p.extend_from_slice(&total_dur.to_be_bytes());
-    mvhd_p.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // rate 1.0
-    mvhd_p.extend_from_slice(&0x0100u16.to_be_bytes()); // volume
-    mvhd_p.extend_from_slice(&[0u8; 10]); // reserved
-    // unity matrix (36 bytes)
-    for val in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
-        mvhd_p.extend_from_slice(&val.to_be_bytes());
-    }
-    mvhd_p.extend_from_slice(&[0u8; 24]); // pre_defined
-    mvhd_p.extend_from_slice(&2u32.to_be_bytes()); // next_track_ID
+    mvhd_p.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+    mvhd_p.extend_from_slice(&0x0100u16.to_be_bytes());
+    mvhd_p.extend_from_slice(&[0u8; 10]);
+    for val in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] { mvhd_p.extend_from_slice(&val.to_be_bytes()); }
+    mvhd_p.extend_from_slice(&[0u8; 24]);
+    mvhd_p.extend_from_slice(&2u32.to_be_bytes());
     let mvhd = full_box(b"mvhd", 0, 0, &mvhd_p);
 
-    // tkhd
     let mut tkhd_p = Vec::new();
-    tkhd_p.extend_from_slice(&[0u8; 8]); // ctime/mtime
-    tkhd_p.extend_from_slice(&1u32.to_be_bytes()); // track_id
+    tkhd_p.extend_from_slice(&[0u8; 8]);
+    tkhd_p.extend_from_slice(&1u32.to_be_bytes());
     tkhd_p.extend_from_slice(&0u32.to_be_bytes());
     tkhd_p.extend_from_slice(&total_dur.to_be_bytes());
-    tkhd_p.extend_from_slice(&[0u8; 8]); // reserved
-    tkhd_p.extend_from_slice(&[0u8; 8]); // layer, alt_group, vol, reserved
-    for val in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
-        tkhd_p.extend_from_slice(&val.to_be_bytes());
-    }
+    tkhd_p.extend_from_slice(&[0u8; 16]);
+    for val in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] { tkhd_p.extend_from_slice(&val.to_be_bytes()); }
     tkhd_p.extend_from_slice(&(w << 16).to_be_bytes());
     tkhd_p.extend_from_slice(&(h << 16).to_be_bytes());
     let tkhd = full_box(b"tkhd", 0, 3, &tkhd_p);
 
-    // mdhd
     let mut mdhd_p = Vec::new();
     mdhd_p.extend_from_slice(&[0u8; 8]);
     mdhd_p.extend_from_slice(&timescale.to_be_bytes());
     mdhd_p.extend_from_slice(&total_dur.to_be_bytes());
-    mdhd_p.extend_from_slice(&0x55C4u16.to_be_bytes()); // 'und'
+    mdhd_p.extend_from_slice(&0x55C4u16.to_be_bytes());
     mdhd_p.extend_from_slice(&0u16.to_be_bytes());
     let mdhd = full_box(b"mdhd", 0, 0, &mdhd_p);
 
-    // hdlr
     let mut hdlr_p = Vec::new();
     hdlr_p.extend_from_slice(&0u32.to_be_bytes());
     hdlr_p.extend_from_slice(b"vide");
@@ -443,25 +447,18 @@ pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, second
     let dref = full_box(b"dref", 0, 0, &dref_p);
     let dinf = box_wrap(b"dinf", &dref);
 
-    // avcC
     let mut avcc_p = Vec::new();
-    avcc_p.push(1); // configurationVersion
-    avcc_p.push(sps[1]);
-    avcc_p.push(sps[2]);
-    avcc_p.push(sps[3]);
-    avcc_p.push(0xFF); // lengthSizeMinusOne = 3 (4 bytes)
-    avcc_p.push(0xE1); // 1 SPS
+    avcc_p.extend_from_slice(&[1, sps[1], sps[2], sps[3], 0xFF, 0xE1]);
     avcc_p.extend_from_slice(&(sps.len() as u16).to_be_bytes());
     avcc_p.extend_from_slice(&sps);
-    avcc_p.push(1); // 1 PPS
+    avcc_p.push(1);
     avcc_p.extend_from_slice(&(pps.len() as u16).to_be_bytes());
     avcc_p.extend_from_slice(&pps);
     let avcc = box_wrap(b"avcC", &avcc_p);
 
-    // avc1
     let mut avc1_p = Vec::new();
     avc1_p.extend_from_slice(&[0u8; 6]);
-    avc1_p.extend_from_slice(&1u16.to_be_bytes()); // data_reference_index
+    avc1_p.extend_from_slice(&1u16.to_be_bytes());
     avc1_p.extend_from_slice(&[0u8; 16]);
     avc1_p.extend_from_slice(&(w as u16).to_be_bytes());
     avc1_p.extend_from_slice(&(h as u16).to_be_bytes());
@@ -496,46 +493,29 @@ pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, second
     let mut stsz_p = Vec::new();
     stsz_p.extend_from_slice(&0u32.to_be_bytes());
     stsz_p.extend_from_slice(&frame_count.to_be_bytes());
-    for sz in &sample_sizes {
-        stsz_p.extend_from_slice(&sz.to_be_bytes());
-    }
+    for sz in &sample_sizes { stsz_p.extend_from_slice(&sz.to_be_bytes()); }
     let stsz = full_box(b"stsz", 0, 0, &stsz_p);
 
-    // Build stco with exact offset placeholder, then patch after moov size is known
     let build_moov = |mdat_data_offset: u32| -> Vec<u8> {
         let mut stco_p = Vec::new();
         stco_p.extend_from_slice(&1u32.to_be_bytes());
         stco_p.extend_from_slice(&mdat_data_offset.to_be_bytes());
         let stco = full_box(b"stco", 0, 0, &stco_p);
-
         let mut stbl_p = Vec::new();
-        stbl_p.extend_from_slice(&stsd);
-        stbl_p.extend_from_slice(&stts);
-        stbl_p.extend_from_slice(&stsc);
-        stbl_p.extend_from_slice(&stsz);
-        stbl_p.extend_from_slice(&stco);
+        stbl_p.extend_from_slice(&stsd); stbl_p.extend_from_slice(&stts); stbl_p.extend_from_slice(&stsc);
+        stbl_p.extend_from_slice(&stsz); stbl_p.extend_from_slice(&stco);
         let stbl = box_wrap(b"stbl", &stbl_p);
-
         let mut minf_p = Vec::new();
-        minf_p.extend_from_slice(&vmhd);
-        minf_p.extend_from_slice(&dinf);
-        minf_p.extend_from_slice(&stbl);
+        minf_p.extend_from_slice(&vmhd); minf_p.extend_from_slice(&dinf); minf_p.extend_from_slice(&stbl);
         let minf = box_wrap(b"minf", &minf_p);
-
         let mut mdia_p = Vec::new();
-        mdia_p.extend_from_slice(&mdhd);
-        mdia_p.extend_from_slice(&hdlr);
-        mdia_p.extend_from_slice(&minf);
+        mdia_p.extend_from_slice(&mdhd); mdia_p.extend_from_slice(&hdlr); mdia_p.extend_from_slice(&minf);
         let mdia = box_wrap(b"mdia", &mdia_p);
-
         let mut trak_p = Vec::new();
-        trak_p.extend_from_slice(&tkhd);
-        trak_p.extend_from_slice(&mdia);
+        trak_p.extend_from_slice(&tkhd); trak_p.extend_from_slice(&mdia);
         let trak = box_wrap(b"trak", &trak_p);
-
         let mut moov_p = Vec::new();
-        moov_p.extend_from_slice(&mvhd);
-        moov_p.extend_from_slice(&trak);
+        moov_p.extend_from_slice(&mvhd); moov_p.extend_from_slice(&trak);
         box_wrap(b"moov", &moov_p)
     };
 
@@ -567,22 +547,63 @@ pub fn write_srt(path: &Path, scenes: &[SceneSpec]) -> Result<()> {
         let start = cursor;
         let end = cursor + sc.duration_sec;
         cursor = end;
-        srt.push_str(&format!(
-            "{}\n{} --> {}\n{}\n\n",
-            i + 1,
-            fmt(start),
-            fmt(end),
-            sc.narration
-        ));
+        srt.push_str(&format!("{}\n{} --> {}\n{}\n\n", i + 1, fmt(start), fmt(end), sc.narration));
     }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
     std::fs::write(path, srt)?;
     Ok(())
 }
 
-/// Runs a full end-to-end VektorLab production: script -> storyboard -> timeline -> 16:9 MP4 -> 9:16 MP4 -> PNG -> SRT.
+fn render_project_media(
+    workspace_dir: &Path,
+    project_id: &str,
+    scenes: &[SceneSpec],
+    language: &str,
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport)> {
+    let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
+    std::fs::create_dir_all(&out_dir)?;
+
+    let combined_narration: String = scenes.iter().map(|s| s.narration.as_str()).collect::<Vec<_>>().join(". ");
+    let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
+    let audio_wav = out_dir.join("narration_mix.wav");
+    let audio_report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;
+
+    let mut frames_16_9 = Vec::new();
+    let mut frames_9_16 = Vec::new();
+    let mut durations = Vec::new();
+    for (i, sc) in scenes.iter().enumerate() {
+        let f16 = out_dir.join(format!("scene_{}_16x9.png", i + 1));
+        let f9 = out_dir.join(format!("scene_{}_9x16.png", i + 1));
+        write_scene_keyframe_png(&f16, 640, 360, sc.bg_rgb, [30, 27, 75], i + 1, scenes.len())?;
+        write_scene_keyframe_png(&f9, 360, 640, sc.bg_rgb, [30, 27, 75], i + 1, scenes.len())?;
+        frames_16_9.push(f16);
+        frames_9_16.push(f9);
+        durations.push(sc.duration_sec);
+    }
+
+    let mp4_16_9 = out_dir.join("master_16x9.mp4");
+    let mp4_9_16 = out_dir.join("short_9x16.mp4");
+    let thumb_png = out_dir.join("thumbnail.png");
+    let srt_file = out_dir.join("captions.srt");
+
+    let mut used_ffmpeg = false;
+    if let Some(ffmpeg_bin) = runtime_tools::resolve_ffmpeg(workspace_dir) {
+        let ok16 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &mp4_16_9, 1280, 720)?;
+        let ok9 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &mp4_9_16, 720, 1280)?;
+        used_ffmpeg = ok16 && ok9;
+    }
+
+    if !used_ffmpeg {
+        let _ = write_playable_mp4(&mp4_16_9, 320, 176, 12, 2, [14, 48, 86])?;
+        let _ = write_playable_mp4(&mp4_9_16, 176, 320, 12, 2, [28, 22, 74])?;
+    }
+
+    write_scene_keyframe_png(&thumb_png, 1280, 720, [9, 13, 22], [30, 27, 75], 1, scenes.len())?;
+    write_srt(&srt_file, scenes)?;
+
+    Ok((mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report))
+}
+
 pub fn produce_episode(
     db: &DbPool,
     hw: &HardwareSnapshot,
@@ -654,6 +675,9 @@ pub fn produce_episode(
     let hook_words = scenes[0].narration.split_whitespace().count();
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
+    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
+        render_project_media(workspace_dir, &project_id, &scenes, language)?;
+
     let script = serde_json::json!({
         "brand": "VektorLab",
         "title": title,
@@ -670,29 +694,18 @@ pub fn produce_episode(
         "project_id": project_id,
         "version": 1,
         "aspect_ratio": "16:9",
-        "width": 1920,
-        "height": 1080,
+        "width": 1280,
+        "height": 720,
         "fps": 30,
         "audio_master_lufs": -14.0,
+        "audio_mix_report": audio_report,
         "tracks": [
             {"kind": "video", "engine": engine, "clips": scenes.len()},
-            {"kind": "voice", "provider": "kokoro-82m-v1", "language": language},
+            {"kind": "voice", "provider": audio_report.tts_engine, "language": language},
             {"kind": "music_sfx", "ducking_db": -12},
             {"kind": "subtitles", "safe_zone": "mobile_and_desktop"}
         ]
     });
-
-    let out_dir: PathBuf = workspace_dir.join("renders").join(&project_id);
-    let mp4_16_9 = out_dir.join("master_16x9.mp4");
-    let mp4_9_16 = out_dir.join("short_9x16.mp4");
-    let thumb_png = out_dir.join("thumbnail.png");
-    let srt_file = out_dir.join("captions.srt");
-
-    // Generate genuine playable MP4s (16:9 and native 9:16 vertical adaptation) + PNG + SRT
-    let _enc_16_9 = write_playable_mp4(&mp4_16_9, 320, 176, 12, 2, [14, 48, 86])?;
-    let _enc_9_16 = write_playable_mp4(&mp4_9_16, 176, 320, 12, 2, [28, 22, 74])?;
-    write_real_png(&thumb_png, 640, 360, [9, 13, 22], [30, 27, 75])?;
-    write_srt(&srt_file, &scenes)?;
 
     let now = Utc::now().to_rfc3339();
     let project = ProductionProject {
@@ -708,6 +721,7 @@ pub fn produce_episode(
         video_9_16_path: Some(mp4_9_16.to_string_lossy().to_string()),
         thumbnail_path: Some(thumb_png.to_string_lossy().to_string()),
         subtitle_path: Some(srt_file.to_string_lossy().to_string()),
+        audio_path: Some(audio_wav.to_string_lossy().to_string()),
         viral_prediction_score,
         status: "rendered_pending_qa".into(),
         regen_count: 0,
@@ -719,36 +733,73 @@ pub fn produce_episode(
     conn.execute(
         "INSERT INTO projects
         (id, title, niche, pillar, language, script_json, storyboard_json, timeline_json,
-         video_16_9_path, video_9_16_path, thumbnail_path, subtitle_path, viral_prediction_score, status, regen_count, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+         video_16_9_path, video_9_16_path, thumbnail_path, subtitle_path, audio_path, viral_prediction_score, status, regen_count, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
         params![
-            project.id,
-            project.title,
-            project.niche,
-            project.pillar,
-            project.language,
-            serde_json::to_string(&project.script)?,
-            serde_json::to_string(&project.storyboard)?,
-            serde_json::to_string(&project.timeline)?,
-            project.video_16_9_path,
-            project.video_9_16_path,
-            project.thumbnail_path,
-            project.subtitle_path,
-            project.viral_prediction_score,
-            project.status,
-            project.regen_count,
-            project.created_at,
-            project.updated_at,
+            project.id, project.title, project.niche, project.pillar, project.language,
+            serde_json::to_string(&project.script)?, serde_json::to_string(&project.storyboard)?,
+            serde_json::to_string(&project.timeline)?, project.video_16_9_path, project.video_9_16_path,
+            project.thumbnail_path, project.subtitle_path, project.audio_path, project.viral_prediction_score,
+            project.status, project.regen_count, project.created_at, project.updated_at,
         ],
     )?;
     Ok(project)
+}
+
+pub fn rerender_project(
+    db: &DbPool,
+    workspace_dir: &Path,
+    project_id: &str,
+    updated_scenes: Vec<SceneSpec>,
+) -> Result<ProductionProject> {
+    let existing = list_projects(db)?
+        .into_iter()
+        .find(|p| p.id == project_id)
+        .ok_or_else(|| anyhow::anyhow!("Project not found"))?;
+    anyhow::ensure!(!updated_scenes.is_empty(), "Scenes cannot be empty");
+
+    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
+        render_project_media(workspace_dir, project_id, &updated_scenes, &existing.language)?;
+
+    let mut timeline = existing.timeline.clone();
+    if let Some(obj) = timeline.as_object_mut() {
+        let ver = obj.get("version").and_then(|v| v.as_i64()).unwrap_or(1) + 1;
+        obj.insert("version".into(), serde_json::json!(ver));
+        obj.insert("audio_mix_report".into(), serde_json::to_value(&audio_report)?);
+    }
+
+    let now = Utc::now().to_rfc3339();
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE projects SET storyboard_json = ?1, timeline_json = ?2, video_16_9_path = ?3,
+             video_9_16_path = ?4, thumbnail_path = ?5, subtitle_path = ?6, audio_path = ?7,
+             status = 'rendered_pending_qa', updated_at = ?8 WHERE id = ?9",
+            params![
+                serde_json::to_string(&updated_scenes)?,
+                serde_json::to_string(&timeline)?,
+                mp4_16_9.to_string_lossy().to_string(),
+                mp4_9_16.to_string_lossy().to_string(),
+                thumb_png.to_string_lossy().to_string(),
+                srt_file.to_string_lossy().to_string(),
+                audio_wav.to_string_lossy().to_string(),
+                &now,
+                project_id,
+            ],
+        )?;
+    }
+
+    list_projects(db)?
+        .into_iter()
+        .find(|p| p.id == project_id)
+        .ok_or_else(|| anyhow::anyhow!("Project lost after update"))
 }
 
 pub fn list_projects(db: &DbPool) -> Result<Vec<ProductionProject>> {
     let conn = db.lock().unwrap();
     let mut stmt = conn.prepare(
         "SELECT id, title, niche, pillar, language, script_json, storyboard_json, timeline_json,
-                video_16_9_path, video_9_16_path, thumbnail_path, subtitle_path,
+                video_16_9_path, video_9_16_path, thumbnail_path, subtitle_path, audio_path,
                 viral_prediction_score, status, regen_count, created_at, updated_at
          FROM projects ORDER BY created_at DESC",
     )?;
@@ -766,16 +817,15 @@ pub fn list_projects(db: &DbPool) -> Result<Vec<ProductionProject>> {
             video_9_16_path: r.get(9)?,
             thumbnail_path: r.get(10)?,
             subtitle_path: r.get(11)?,
-            viral_prediction_score: r.get(12)?,
-            status: r.get(13)?,
-            regen_count: r.get(14)?,
-            created_at: r.get(15)?,
-            updated_at: r.get(16)?,
+            audio_path: r.get(12)?,
+            viral_prediction_score: r.get(13)?,
+            status: r.get(14)?,
+            regen_count: r.get(15)?,
+            created_at: r.get(16)?,
+            updated_at: r.get(17)?,
         })
     })?;
     let mut out = Vec::new();
-    for r in rows {
-        out.push(r?);
-    }
+    for r in rows { out.push(r?); }
     Ok(out)
 }

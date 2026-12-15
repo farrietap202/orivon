@@ -1,5 +1,11 @@
-const BASE_URL = 'http://127.0.0.1:47821';
-const LOCAL_TOKEN = 'orivon-local-dev-token';
+export const BASE_URL = 'http://127.0.0.1:47821';
+export const LOCAL_TOKEN = 'orivon-local-dev-token';
+
+export function mediaUrl(projectId: string, kind: 'video_16_9' | 'video_9_16' | 'thumbnail' | 'audio' | 'subtitles', cacheBust?: string | number) {
+  const q = new URLSearchParams({ token: LOCAL_TOKEN });
+  if (cacheBust !== undefined) q.set('v', String(cacheBust));
+  return `${BASE_URL}/api/v1/projects/${projectId}/media/${kind}?${q.toString()}`;
+}
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {

@@ -34,7 +34,12 @@ data class AndroidUpdateStatus(
 
 class OrivonClient(private val context: Context) {
     private val prefs = context.getSharedPreferences("orivon_remote_prefs", Context.MODE_PRIVATE)
-    val appVersion = "0.1.0"
+    val appVersion = "0.1.1"
+
+    fun buildMediaUrl(projectId: String, kind: String): String {
+        val cfg = loadPairing()
+        return "${cfg.endpoint}/api/v1/projects/$projectId/media/$kind?token=${cfg.token}"
+    }
 
     fun loadPairing(): PairingConfig {
         return PairingConfig(

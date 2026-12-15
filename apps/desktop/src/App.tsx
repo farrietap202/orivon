@@ -4,7 +4,7 @@ import {
   Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { apiGet, apiPost } from './lib/api';
+import { apiGet, apiPost, mediaUrl } from './lib/api';
 import { Lang, STRINGS } from './lib/i18n';
 
 type PageKey =
@@ -45,6 +45,12 @@ export function App() {
   const [updateCheck, setUpdateCheck] = useState<any>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [toolsStatus, setToolsStatus] = useState<any>(null);
+  const [toolsBusy, setToolsBusy] = useState(false);
+  const [toolsMsg, setToolsMsg] = useState<string | null>(null);
+  const [studioAspect, setStudioAspect] = useState<Record<string, '16:9' | '9:16'>>({});
+  const [sceneEdits, setSceneEdits] = useState<Record<string, any[]>>({});
+  const [mediaNonce, setMediaNonce] = useState<number>(1);
 
   const t = STRINGS[lang];
 
@@ -65,14 +71,21 @@ export function App() {
       setDashboard(dash);
       if (target === 'agents') setAgents(await apiGet('/api/v1/agents'));
       if (target === 'studio') {
-        setProjects(await apiGet('/api/v1/projects'));
+        const list = await apiGet<any[]>('/api/v1/projects');
+        setProjects(list);
         setQuality(await apiGet('/api/v1/quality'));
+        const map: Record<string, any[]> = {};
+        list.forEach((p) => { map[p.id] = p.storyboard || []; });
+        setSceneEdits(map);
       }
       if (target === 'calendar') setCalendar(await apiGet('/api/v1/calendar'));
       if (target === 'analytics') setAnalytics(await apiGet('/api/v1/analytics'));
       if (target === 'intelligence') setLearnings(await apiGet('/api/v1/learnings'));
       if (target === 'models') setModels(await apiGet('/api/v1/models'));
-      if (target === 'hardware') setHardware(await apiGet('/api/v1/hardware'));
+      if (target === 'hardware') {
+        setHardware(await apiGet('/api/v1/hardware'));
+        setToolsStatus(await apiGet('/api/v1/tools/status'));
+      }
       if (target === 'claude') setClaude(await apiGet('/api/v1/claude'));
       if (target === 'approvals') setApprovals(await apiGet('/api/v1/approvals'));
       if (target === 'security') setSecurity(await apiGet('/api/v1/security'));
@@ -291,22 +304,91 @@ export function App() {
               <button className="btn btn-primary" onClick={handleProduce}>{t.produceNow}</button>
             </div>
             {projects.length === 0 ? (
-              <div className="card">No productions yet. Launch an episode above to generate 16:9 MP4, 9:16 MP4, PNG thumbnail, and SRT.</div>
+              <div className="card">No productions yet. Launch an episode above to generate 16:9 MP4, 9:16 MP4, WAV audio mix, PNG thumbnail, and SRT.</div>
             ) : (
               projects.map((p) => {
                 const qa = quality.find((q) => q.project_id === p.id);
+                const aspect = studioAspect[p.id] || '16:9';
+                const videoKind = aspect === '16:9' ? 'video_16_9' : 'video_9_16';
+                const scenes = sceneEdits[p.id] || p.storyboard || [];
                 return (
                   <div key={p.id} className="card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                       <strong>{p.title}</strong>
                       <span className="badge">{p.status} • Viral Est (non-guaranteed): {p.viral_prediction_score}</span>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-                      16:9: <code>{p.video_16_9_path}</code> | 9:16: <code>{p.video_9_16_path}</code>
+
+                    <div className="grid grid-2" style={{ alignItems: 'start' }}>
+                      <div>
+                        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                          <button className={`btn ${aspect === '16:9' ? 'btn-primary' : ''}`} onClick={() => setStudioAspect({ ...studioAspect, [p.id]: '16:9' })}>
+                            Player 16:9
+                          </button>
+                          <button className={`btn ${aspect === '9:16' ? 'btn-primary' : ''}`} onClick={() => setStudioAspect({ ...studioAspect, [p.id]: '9:16' })}>
+                            Vertical 9:16
+                          </button>
+                        </div>
+                        <video
+                          key={`${p.id}-${videoKind}-${mediaNonce}`}
+                          controls
+                          style={{ width: '100%', maxHeight: 320, borderRadius: 10, background: '#05080f' }}
+                          poster={mediaUrl(p.id, 'thumbnail', mediaNonce)}
+                          src={mediaUrl(p.id, videoKind, mediaNonce)}
+                        />
+                        {p.audio_path && (
+                          <div style={{ marginTop: 8 }}>
+                            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>Master Audio Mix (TTS + -12dB Ducked Bed)</div>
+                            <audio key={`${p.id}-aud-${mediaNonce}`} controls style={{ width: '100%' }} src={mediaUrl(p.id, 'audio', mediaNonce)} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600 }}>Thumbnail Preview & Timeline Scenes ({scenes.length})</div>
+                        <img
+                          src={mediaUrl(p.id, 'thumbnail', mediaNonce)}
+                          alt="Thumbnail"
+                          style={{ width: '100%', maxHeight: 140, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }}
+                        />
+                        {scenes.map((sc: any, idx: number) => (
+                          <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <span className="badge">S{sc.index}</span>
+                            <input
+                              value={sc.narration}
+                              onChange={(e) => {
+                                const next = scenes.map((item: any, j: number) => j === idx ? { ...item, narration: e.target.value } : item);
+                                setSceneEdits({ ...sceneEdits, [p.id]: next });
+                              }}
+                            />
+                            <input
+                              type="number"
+                              style={{ width: 68 }}
+                              value={sc.duration_sec}
+                              onChange={(e) => {
+                                const next = scenes.map((item: any, j: number) => j === idx ? { ...item, duration_sec: Number(e.target.value) || 4 } : item);
+                                setSceneEdits({ ...sceneEdits, [p.id]: next });
+                              }}
+                            />
+                          </div>
+                        ))}
+                        <button className="btn btn-primary" onClick={async () => {
+                          setLoading(true);
+                          try {
+                            await apiPost(`/api/v1/projects/${p.id}/rerender`, { scenes });
+                            setMediaNonce((n) => n + 1);
+                            await refreshCurrent('studio');
+                          } catch (e: any) {
+                            setError(e.message);
+                          } finally {
+                            setLoading(false);
+                          }
+                        }}>Save Scenes & Re-Render MP4/WAV</button>
+                      </div>
                     </div>
+
                     {qa && (
-                      <div style={{ marginTop: 8, fontSize: 13 }}>
-                        Quality Intelligence: <strong>{qa.total_score}/100</strong> ({qa.verdict}) • Legal Gate: {qa.legal_passed ? 'PASS' : 'BLOCKED'}
+                      <div style={{ marginTop: 10, fontSize: 13 }}>
+                        Quality Intelligence: <strong>{qa.total_score}/100</strong> ({qa.verdict}) • Legal Gate: {qa.legal_passed ? 'PASS' : 'BLOCKED'} • Audio Clipping: {qa.technical_checks?.audio_clipping_detected ? 'DETECTED' : '0 clips'}
                       </div>
                     )}
                     <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
@@ -391,16 +473,46 @@ export function App() {
         )}
 
         {page === 'hardware' && hardware && (
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>Hardware Intelligence Engine</h3>
-            <div className="grid grid-3">
-              <div><strong>OS / Arch:</strong> {hardware.os_name} ({hardware.arch})</div>
-              <div><strong>CPU:</strong> {hardware.cpu_brand} ({hardware.logical_threads} threads)</div>
-              <div><strong>RAM:</strong> {hardware.free_ram_mb} / {hardware.total_ram_mb} MB</div>
-              <div><strong>GPU:</strong> {hardware.gpu_name} ({hardware.vram_mb} MB VRAM)</div>
-              <div><strong>Dynamic Profile:</strong> <span className="badge">{hardware.profile}</span></div>
-              <div><strong>Benchmark Score:</strong> {hardware.benchmark_score.toFixed(1)}</div>
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Hardware Intelligence Engine</h3>
+              <div className="grid grid-3">
+                <div><strong>OS / Arch:</strong> {hardware.os_name} ({hardware.arch})</div>
+                <div><strong>CPU:</strong> {hardware.cpu_brand} ({hardware.logical_threads} threads)</div>
+                <div><strong>RAM:</strong> {hardware.free_ram_mb} / {hardware.total_ram_mb} MB</div>
+                <div><strong>GPU:</strong> {hardware.gpu_name} ({hardware.vram_mb} MB VRAM)</div>
+                <div><strong>Dynamic Profile:</strong> <span className="badge">{hardware.profile}</span></div>
+                <div><strong>Benchmark Score:</strong> {hardware.benchmark_score.toFixed(1)}</div>
+              </div>
             </div>
+            {toolsStatus && (
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>Runtime Audiovisual & AI Tools</h3>
+                <div className="grid grid-3" style={{ marginBottom: 12 }}>
+                  <div><strong>FFmpeg:</strong> {toolsStatus.ffmpeg_path || 'Not installed (using Rust H.264 fallback)'}</div>
+                  <div><strong>FFprobe:</strong> {toolsStatus.ffprobe_path || 'Not installed'}</div>
+                  <div><strong>Ollama:</strong> {toolsStatus.ollama_available ? 'Installed' : 'Not detected'}</div>
+                  <div><strong>Blender:</strong> {toolsStatus.blender_available ? 'Installed' : 'Not detected'}</div>
+                  <div><strong>Python:</strong> {toolsStatus.python_available ? 'Installed' : 'Not detected'}</div>
+                </div>
+                <button className="btn btn-primary" disabled={toolsBusy} onClick={async () => {
+                  setToolsBusy(true);
+                  setToolsMsg(null);
+                  try {
+                    const res = await apiPost<any>('/api/v1/tools/install-ffmpeg', {});
+                    setToolsMsg(res.message);
+                    setToolsStatus(res.tools);
+                  } catch (e: any) {
+                    setToolsMsg(e.message);
+                  } finally {
+                    setToolsBusy(false);
+                  }
+                }}>
+                  {toolsBusy ? 'Installing FFmpeg Portable...' : 'Instalar FFmpeg Portable (1-Click)'}
+                </button>
+                {toolsMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{toolsMsg}</div>}
+              </div>
+            )}
           </div>
         )}
 
@@ -498,7 +610,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.0)</h3>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.1)</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>

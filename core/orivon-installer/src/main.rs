@@ -31,7 +31,7 @@ fn main() -> Result<()> {
     };
 
     println!("==============================================");
-    println!("  ORIVON Setup v0.1.0 (Autonomous AI Media OS)");
+    println!("  ORIVON Setup v0.1.1 (Autonomous AI Media OS)");
     println!("  Installing to: {}", install_dir.display());
     println!("==============================================");
 
@@ -69,7 +69,7 @@ fn main() -> Result<()> {
 
         let reg_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Orivon";
         let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Orivon — Autonomous AI Media OS", "/f"]).status();
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "0.1.0", "/f"]).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "0.1.1", "/f"]).status();
         let _ = Command::new("reg").args(["add", reg_key, "/v", "Publisher", "/t", "REG_SZ", "/d", "Orivon", "/f"]).status();
         let _ = Command::new("reg").args(["add", reg_key, "/v", "UninstallString", "/t", "REG_SZ", "/d", &uninstall_cmd.to_string_lossy(), "/f"]).status();
 

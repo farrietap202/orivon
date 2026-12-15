@@ -1,13 +1,15 @@
 use axum::{
+    body::Body,
     extract::{Path as AxumPath, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, StatusCode},
+    response::Response,
     routing::{get, post},
     Json, Router,
 };
 use chrono::Utc;
 use orivon_core::{
     agents, analytics, claude, db::DbPool, evolution, hardware, human_review, learning, models,
-    nodes, orchestrator, production, quality, scheduler, security, social, updater,
+    nodes, orchestrator, production, quality, runtime_tools, scheduler, security, social, updater,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -436,6 +438,93 @@ async fn install_update_ep(
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
 }
 
+#[derive(Deserialize)]
+struct MediaTokenQuery {
+    token: Option<String>,
+}
+
+fn check_media_auth(state: &AppState, headers: &HeaderMap, q: &MediaTokenQuery) -> Result<(), (StatusCode, Json<ApiError>)> {
+    if headers.contains_key("authorization") {
+        return check_auth(state, headers, false);
+    }
+    if let Some(ref tok) = q.token {
+        if tok == &state.local_desktop_token || matches!(security::validate_device_token(&state.db, tok, false), Ok(true)) {
+            return Ok(());
+        }
+    }
+    Err(err_resp(StatusCode::UNAUTHORIZED, "Missing Bearer or ?token= auth"))
+}
+
+async fn stream_project_media_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath((id, kind)): AxumPath<(String, String)>,
+    Query(q): Query<MediaTokenQuery>,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    check_media_auth(&st, &headers, &q)?;
+    let proj = production::list_projects(&st.db)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Project not found"))?;
+
+    let (path_opt, content_type) = match kind.as_str() {
+        "video_16_9" => (proj.video_16_9_path, "video/mp4"),
+        "video_9_16" => (proj.video_9_16_path, "video/mp4"),
+        "thumbnail" => (proj.thumbnail_path, "image/png"),
+        "audio" => (proj.audio_path, "audio/wav"),
+        "subtitles" => (proj.subtitle_path, "text/plain; charset=utf-8"),
+        _ => return Err(err_resp(StatusCode::BAD_REQUEST, "Unknown media kind")),
+    };
+    let path = path_opt.ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Media artifact not generated"))?;
+    let bytes = std::fs::read(&path).map_err(|e| err_resp(StatusCode::NOT_FOUND, e.to_string()))?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .body(Body::from(bytes))
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct RerenderReq {
+    scenes: Vec<production::SceneSpec>,
+}
+
+async fn rerender_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<RerenderReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let proj = production::rerender_project(&st.db, &st.workspace_dir, &id, body.scenes)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
+}
+
+async fn tools_status_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<runtime_tools::RuntimeToolsStatus>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(runtime_tools::detect_runtime_tools(&st.workspace_dir)))
+}
+
+async fn install_ffmpeg_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let msg = runtime_tools::install_portable_ffmpeg(&st.workspace_dir)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let status = runtime_tools::detect_runtime_tools(&st.workspace_dir);
+    Ok(Json(serde_json::json!({"message": msg, "tools": status})))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -450,6 +539,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/models", get(list_models_ep))
         .route("/api/v1/projects", get(list_projects_ep))
         .route("/api/v1/projects/produce", post(produce_ep))
+        .route("/api/v1/projects/:id/media/:kind", get(stream_project_media_ep))
+        .route("/api/v1/projects/:id/rerender", post(rerender_ep))
+        .route("/api/v1/tools/status", get(tools_status_ep))
+        .route("/api/v1/tools/install-ffmpeg", post(install_ffmpeg_ep))
         .route("/api/v1/quality", get(list_quality_ep))
         .route("/api/v1/reviews/human", get(list_human_reviews_ep).post(submit_human_review_ep))
         .route("/api/v1/calendar", get(get_calendar_ep))

@@ -1,5 +1,7 @@
 package com.orivon.remote
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.orivon.remote.data.AndroidUpdateStatus
@@ -163,12 +166,27 @@ fun OrivonRemoteApp(client: OrivonClient) {
                     }
                 }
                 1 -> {
+                    val ctx = LocalContext.current
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(projects) { p ->
+                            val pid = p.optString("id")
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text(p.optString("title"), fontWeight = FontWeight.Bold)
                                     Text("Status: ${p.optString("status")} • Est: ${p.optDouble("viral_prediction_score")}")
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(onClick = {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video_16_9"))))
+                                        }) { Text("16:9") }
+                                        OutlinedButton(onClick = {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video_9_16"))))
+                                        }) { Text("9:16") }
+                                        OutlinedButton(onClick = {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "audio"))))
+                                        }) { Text("Audio") }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
                                     OutlinedTextField(
                                         value = reviewNote,
                                         onValueChange = { reviewNote = it },

@@ -372,9 +372,10 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         "INSERT OR IGNORE INTO company_state (id, updated_at) VALUES (1, ?1)",
         [&now],
     )?;
-    // Safe additive migrations for self-updater configuration
+    // Safe additive migrations for self-updater & audio output
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_repo TEXT NOT NULL DEFAULT 'farrietap202/orivon'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_token TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
     Ok(())
 }
 

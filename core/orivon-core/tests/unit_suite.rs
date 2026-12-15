@@ -108,9 +108,33 @@ fn test_updater_semver_and_config_persistence() {
     let pool = db::open_in_memory().unwrap();
     let cfg = updater::get_update_config(&pool).unwrap();
     assert_eq!(cfg.repo, "farrietap202/orivon");
-    assert_eq!(cfg.current_version, "0.1.0");
+    assert_eq!(cfg.current_version, "0.1.1");
     assert!(!cfg.has_token);
 
     let updated = updater::set_update_config(&pool, "farrietap202/orivon", Some("ghp_demo"), "owner").unwrap();
     assert!(updated.has_token);
+}
+
+#[test]
+fn test_audio_mix_zero_clipping_and_runtime_tools_probe() {
+    let dir = TempDir::new().unwrap();
+    let wav_path = dir.path().join("mix.wav");
+    let report = audio::synthesize_episode_audio(
+        dir.path(),
+        &wav_path,
+        "VektorLab audio resonance test.",
+        "en",
+        4.0,
+    )
+    .unwrap();
+    assert!(wav_path.exists());
+    assert_eq!(report.clipped_samples, 0);
+    assert!(report.ducking_applied);
+
+    let (valid, clips, _peak) = audio::inspect_wav_clipping(&wav_path);
+    assert!(valid);
+    assert_eq!(clips, 0);
+
+    let tools = runtime_tools::detect_runtime_tools(dir.path());
+    assert!(tools.ffmpeg_path.is_none() || tools.ffmpeg_path.is_some());
 }

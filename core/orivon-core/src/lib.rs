@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod analytics;
+pub mod audio;
 pub mod claude;
 pub mod db;
 pub mod evolution;
@@ -12,6 +13,7 @@ pub mod nodes;
 pub mod orchestrator;
 pub mod production;
 pub mod quality;
+pub mod runtime_tools;
 pub mod scheduler;
 pub mod security;
 pub mod social;
