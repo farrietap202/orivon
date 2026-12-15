@@ -1,6 +1,7 @@
 # Secrets & Credentials
 .env
 .env.*
+local.properties
 *.pem
 *.key
 *.p12

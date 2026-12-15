@@ -7,18 +7,20 @@ on:
         description: "Release tag (e.g. v0.1.0)"
         required: true
 
+permissions:
+  contents: write
+
 jobs:
-  tauri-release:
+  macos-release:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: macos-latest
-            target: x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
+          - target: aarch64-apple-darwin
+            suffix: macos-apple-silicon
+          - target: x86_64-apple-darwin
+            suffix: macos-intel
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,14 +29,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - uses: tauri-apps/tauri-action@v0
+      - name: Install Desktop Frontend Dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build Tauri macOS DMG
+        working-directory: apps/desktop
+        run: npx tauri build --target ${{ matrix.target }} --bundles dmg
+      - name: Upload DMG to Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: apps/desktop
-          args: --target ${{ matrix.target }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DMG=$(find apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg -name "*.dmg" | head -n 1)
+          OUT="Orivon-${{ inputs.tag }}-${{ matrix.suffix }}.dmg"
+          cp "$DMG" "$OUT"
+          gh release upload "${{ inputs.tag }}" "$OUT" --clobber --repo "${{ github.repository }}"
 
-  android-release:
+  android-aab-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +52,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Build Android APK & AAB
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - name: Build Android AAB
         working-directory: apps/android
-        run: gradle assembleRelease bundleRelease --no-daemon
+        run: gradle bundleRelease --no-daemon
+      - name: Upload AAB to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AAB=$(find apps/android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          OUT="Orivon-CEO-Remote-${{ inputs.tag }}.aab"
+          cp "$AAB" "$OUT"
+          gh release upload "${{ inputs.tag }}" "$OUT" --clobber --repo "${{ github.repository }}"
