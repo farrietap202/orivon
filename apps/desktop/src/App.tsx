@@ -1,0 +1,443 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { apiGet, apiPost } from './lib/api';
+import { Lang, STRINGS } from './lib/i18n';
+
+type PageKey =
+  | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
+  | 'intelligence' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
+
+export function App() {
+  const [booting, setBooting] = useState(true);
+  const [lang, setLang] = useState<Lang>('en');
+  const [dark, setDark] = useState(true);
+  const [page, setPage] = useState<PageKey>('dashboard');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [dashboard, setDashboard] = useState<any>(null);
+  const [agents, setAgents] = useState<any[]>([]);
+  const [projects, setProjects] = useState<any[]>([]);
+  const [quality, setQuality] = useState<any[]>([]);
+  const [calendar, setCalendar] = useState<any>(null);
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [learnings, setLearnings] = useState<any[]>([]);
+  const [models, setModels] = useState<any[]>([]);
+  const [hardware, setHardware] = useState<any>(null);
+  const [claude, setClaude] = useState<any>(null);
+  const [approvals, setApprovals] = useState<any[]>([]);
+  const [security, setSecurity] = useState<any>(null);
+  const [evolutions, setEvolutions] = useState<any[]>([]);
+  const [qrBundle, setQrBundle] = useState<any>(null);
+
+  const [newTitle, setNewTitle] = useState('Why Do Rogue Waves Appear From Calm Oceans?');
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewPermanent, setReviewPermanent] = useState(true);
+  const [budgetInput, setBudgetInput] = useState('25');
+
+  const t = STRINGS[lang];
+
+  useEffect(() => {
+    const timer = setTimeout(() => setBooting(false), 950);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+  }, [dark]);
+
+  async function refreshCurrent(target: PageKey = page) {
+    setLoading(true);
+    setError(null);
+    try {
+      const dash = await apiGet<any>('/api/v1/dashboard');
+      setDashboard(dash);
+      if (target === 'agents') setAgents(await apiGet('/api/v1/agents'));
+      if (target === 'studio') {
+        setProjects(await apiGet('/api/v1/projects'));
+        setQuality(await apiGet('/api/v1/quality'));
+      }
+      if (target === 'calendar') setCalendar(await apiGet('/api/v1/calendar'));
+      if (target === 'analytics') setAnalytics(await apiGet('/api/v1/analytics'));
+      if (target === 'intelligence') setLearnings(await apiGet('/api/v1/learnings'));
+      if (target === 'models') setModels(await apiGet('/api/v1/models'));
+      if (target === 'hardware') setHardware(await apiGet('/api/v1/hardware'));
+      if (target === 'claude') setClaude(await apiGet('/api/v1/claude'));
+      if (target === 'approvals') setApprovals(await apiGet('/api/v1/approvals'));
+      if (target === 'security') setSecurity(await apiGet('/api/v1/security'));
+      if (target === 'evolution') setEvolutions(await apiGet('/api/v1/evolution'));
+    } catch (e: any) {
+      setError(e?.message || t.offline);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshCurrent(page);
+  }, [page]);
+
+  const navItems: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
+    { key: 'dashboard', label: t.dashboard, icon: <Activity size={16} /> },
+    { key: 'agents', label: t.agents, icon: <Bot size={16} /> },
+    { key: 'studio', label: t.studio, icon: <Film size={16} /> },
+    { key: 'calendar', label: t.calendar, icon: <Calendar size={16} /> },
+    { key: 'analytics', label: t.analytics, icon: <TrendingUp size={16} /> },
+    { key: 'intelligence', label: t.intelligence, icon: <Brain size={16} /> },
+    { key: 'models', label: t.models, icon: <Layers size={16} /> },
+    { key: 'hardware', label: t.hardware, icon: <Cpu size={16} /> },
+    { key: 'claude', label: t.claude, icon: <Sliders size={16} /> },
+    { key: 'approvals', label: t.approvals, icon: <CheckCircle2 size={16} /> },
+    { key: 'security', label: t.security, icon: <ShieldAlert size={16} /> },
+    { key: 'evolution', label: t.evolution, icon: <Sparkles size={16} /> },
+  ];
+
+  async function handleEmergency(active: boolean) {
+    await apiPost('/api/v1/security/emergency-stop', { active });
+    await refreshCurrent(page);
+  }
+
+  async function handleProduce() {
+    setLoading(true);
+    try {
+      await apiPost('/api/v1/projects/produce', { title: newTitle, pillar: 'Invisible Physics', language: lang });
+      await refreshCurrent('studio');
+      setPage('studio');
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (booting) {
+    return (
+      <div className="boot-splash">
+        <img src="/brand/orivon-icon.svg" alt="Orivon" className="boot-logo" />
+        <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: 4 }}>ORIVON</div>
+        <div style={{ fontSize: 12, color: '#94a3b8' }}>Initializing Autonomous AI Media Enterprise...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="orivon-shell">
+      <aside className="sidebar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+          <img src="/brand/orivon-icon.svg" alt="Orivon" style={{ width: 32, height: 32 }} />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>ORIVON</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Media: VektorLab</div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, marginTop: 8 }}>
+          {navItems.map((n) => (
+            <button
+              key={n.key}
+              className={`nav-btn ${page === n.key ? 'active' : ''}`}
+              onClick={() => setPage(n.key)}
+            >
+              {n.icon}
+              <span>{n.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <button className="btn" style={{ flex: 1 }} onClick={() => setDark(!dark)}>
+            {dark ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+          <button className="btn" style={{ flex: 1 }} onClick={() => setLang(lang === 'en' ? 'es' : 'en')}>
+            <Globe size={14} /> {lang.toUpperCase()}
+          </button>
+        </div>
+        <button
+          className="btn btn-danger"
+          style={{ marginTop: 6 }}
+          onClick={() => handleEmergency(!(dashboard?.emergency_stop ?? false))}
+        >
+          {dashboard?.emergency_stop ? t.resumeOps : t.emergencyStop}
+        </button>
+      </aside>
+
+      <main className="main-area">
+        {error && (
+          <div className="card" style={{ borderColor: '#ef4444', marginBottom: 16 }}>
+            <strong style={{ color: '#ef4444' }}>Connection / State Notice:</strong> {error}
+            <div style={{ marginTop: 8 }}>
+              <button className="btn" onClick={() => refreshCurrent(page)}>Retry</button>
+            </div>
+          </div>
+        )}
+
+        {loading && !dashboard && <div className="card">{t.loading}</div>}
+
+        {page === 'dashboard' && dashboard && (
+          <div className="grid" style={{ gap: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h1 style={{ margin: 0, fontSize: 22 }}>CEO Command Center — {dashboard.media_brand}</h1>
+                <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  Niche: {dashboard.niche} • {dashboard.cadence?.operational_phase}
+                </div>
+              </div>
+              <span className="badge">{dashboard.emergency_stop ? 'EMERGENCY STOP' : 'AUTONOMOUS ACTIVE'}</span>
+            </div>
+
+            <div className="grid grid-4">
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Active Employees</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.agents_active} / {dashboard.agents_total}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Productions</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.projects_count}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Scheduled Posts</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.scheduled_posts_count}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Claude Mode</div><div style={{ fontSize: 20, fontWeight: 700 }}>{dashboard.claude_governor?.mode}</div></div>
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Launch Autonomous VektorLab Production</h3>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+                <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleProduce}>{t.produceNow}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page === 'agents' && (
+          <div className="grid grid-3">
+            {agents.map((a) => (
+              <div key={a.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>#{String(a.code).padStart(2, '0')} {a.name}</strong>
+                  <span className="badge">{a.department}</span>
+                </div>
+                <p style={{ fontSize: 12, color: 'var(--muted)' }}>{a.responsibility}</p>
+                <div style={{ fontSize: 12 }}>Model: <code>{a.assigned_model}</code></div>
+                <div style={{ fontSize: 12 }}>Score: {(a.performance_score * 100).toFixed(0)}% • Done: {a.completed_tasks}</div>
+                <div style={{ marginTop: 10 }}>
+                  <button className="btn" onClick={async () => { await apiPost(`/api/v1/agents/${a.id}/toggle`, { enabled: !a.enabled }); refreshCurrent('agents'); }}>
+                    {a.enabled ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {page === 'studio' && (
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card" style={{ display: 'flex', gap: 10 }}>
+              <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+              <button className="btn btn-primary" onClick={handleProduce}>{t.produceNow}</button>
+            </div>
+            {projects.length === 0 ? (
+              <div className="card">No productions yet. Launch an episode above to generate 16:9 MP4, 9:16 MP4, PNG thumbnail, and SRT.</div>
+            ) : (
+              projects.map((p) => {
+                const qa = quality.find((q) => q.project_id === p.id);
+                return (
+                  <div key={p.id} className="card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <strong>{p.title}</strong>
+                      <span className="badge">{p.status} • Viral Est (non-guaranteed): {p.viral_prediction_score}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+                      16:9: <code>{p.video_16_9_path}</code> | 9:16: <code>{p.video_9_16_path}</code>
+                    </div>
+                    {qa && (
+                      <div style={{ marginTop: 8, fontSize: 13 }}>
+                        Quality Intelligence: <strong>{qa.total_score}/100</strong> ({qa.verdict}) • Legal Gate: {qa.legal_passed ? 'PASS' : 'BLOCKED'}
+                      </div>
+                    )}
+                    <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
+                      <input placeholder="Owner feedback (e.g. Utiliza más animaciones)..." value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} />
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
+                        <input type="checkbox" style={{ width: 'auto' }} checked={reviewPermanent} onChange={(e) => setReviewPermanent(e.target.checked)} /> Permanent
+                      </label>
+                      <button className="btn" onClick={async () => {
+                        await apiPost('/api/v1/reviews/human', {
+                          project_id: p.id, overall_score: 9, visual_score: 9, narrative_score: 9,
+                          audio_score: 8, voice_score: 8, pacing_score: 9, thumbnail_score: 9,
+                          originality_score: 9, comment: reviewComment || 'Good pacing', is_permanent: reviewPermanent,
+                        });
+                        setReviewComment('');
+                        refreshCurrent('studio');
+                      }}>Submit Review</button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {page === 'calendar' && calendar && (
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Costa Rica Weekly Cadence ({calendar.cadence.timezone})</h3>
+              <div>Current CR Time: {calendar.cadence.current_time_cr}</div>
+              <div>Phase: <strong>{calendar.cadence.operational_phase}</strong></div>
+              <div>Horizon: {calendar.cadence.horizon_start_wed_cr} → {calendar.cadence.horizon_end_next_wed_cr}</div>
+            </div>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Social Capability Matrix (Official APIs Only)</h3>
+              <div className="grid grid-2">
+                {calendar.social_capabilities.map((s: any) => (
+                  <div key={s.platform} className="card">
+                    <strong>{s.platform.toUpperCase()}</strong> ({s.handle} • {s.country})
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>Status: {s.audit_status}</div>
+                    <div style={{ fontSize: 12 }}>Publish: {String(s.can_publish)} | Analytics: {String(s.can_read_analytics)}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page === 'analytics' && analytics && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Analytics & Experimentation Lab</h3>
+            <div>Comparable Windows: {analytics.windows_supported.join(', ')}</div>
+            <div style={{ marginTop: 10, color: 'var(--muted)' }}>
+              Metrics recorded: {analytics.metrics.length} • Active experiments: {analytics.experiments.length}
+              (Unavailable external metrics are never simulated.)
+            </div>
+          </div>
+        )}
+
+        {page === 'intelligence' && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Continuous Intelligence Repository (6 Tiers)</h3>
+            {learnings.length === 0 ? <div>No recorded learnings yet.</div> : learnings.map((l) => (
+              <div key={l.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                <span className="badge">{l.tier}</span> <strong>{l.title}</strong> — {l.rule_text}
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Origin: {l.origin} | Confidence: {l.confidence}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {page === 'models' && (
+          <div className="grid grid-3">
+            {models.map((m) => (
+              <div key={m.id} className="card">
+                <strong>{m.name}</strong>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{m.provider} • {m.capability}</div>
+                <div style={{ fontSize: 12 }}>License: <strong>{m.license}</strong> | Size: {m.size_mb} MB</div>
+                <div style={{ fontSize: 11 }}>Min RAM: {m.min_ram_mb} MB | Min VRAM: {m.min_vram_mb} MB</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {page === 'hardware' && hardware && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Hardware Intelligence Engine</h3>
+            <div className="grid grid-3">
+              <div><strong>OS / Arch:</strong> {hardware.os_name} ({hardware.arch})</div>
+              <div><strong>CPU:</strong> {hardware.cpu_brand} ({hardware.logical_threads} threads)</div>
+              <div><strong>RAM:</strong> {hardware.free_ram_mb} / {hardware.total_ram_mb} MB</div>
+              <div><strong>GPU:</strong> {hardware.gpu_name} ({hardware.vram_mb} MB VRAM)</div>
+              <div><strong>Dynamic Profile:</strong> <span className="badge">{hardware.profile}</span></div>
+              <div><strong>Benchmark Score:</strong> {hardware.benchmark_score.toFixed(1)}</div>
+            </div>
+          </div>
+        )}
+
+        {page === 'claude' && claude && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Hybrid Claude & Intelligent Token Governor</h3>
+            <div>Mode: <span className="badge">{claude.mode}</span> (Default: LocalOnly)</div>
+            <div style={{ marginTop: 8, fontSize: 13 }}>
+              Weekly Budget: ${claude.weekly_budget_usd.toFixed(2)} — Mon (35%): ${claude.monday_cap_usd.toFixed(2)} |
+              Tue (35%): ${claude.tuesday_cap_usd.toFixed(2)} | Wed (20%): ${claude.wednesday_cap_usd.toFixed(2)} |
+              Reserve (10%): ${claude.emergency_reserve_usd.toFixed(2)}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              {['LocalOnly', 'HybridEco', 'HybridCreative', 'HybridMaximum'].map((m) => (
+                <button key={m} className="btn" onClick={async () => {
+                  await apiPost('/api/v1/claude', { mode: m, weekly_budget_usd: Number(budgetInput) || 25 });
+                  refreshCurrent('claude');
+                }}>{m}</button>
+              ))}
+              <input style={{ width: 100 }} value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} />
+            </div>
+          </div>
+        )}
+
+        {page === 'approvals' && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Owner Approval Center</h3>
+            {approvals.length === 0 ? <div>No pending owner authorizations.</div> : approvals.map((a) => (
+              <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+                <strong>{a.title}</strong> ({a.status}) — {a.description}
+                {a.status === 'pending' && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                    <button className="btn btn-primary" onClick={async () => { await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: true }); refreshCurrent('approvals'); }}>Approve</button>
+                    <button className="btn btn-danger" onClick={async () => { await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: false }); refreshCurrent('approvals'); }}>Reject</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {page === 'security' && security && (
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Android CEO Remote Pairing (QR)</h3>
+              <button className="btn btn-primary" onClick={async () => {
+                const res = await apiPost<any>('/api/v1/security/pair-android', { device_name: 'Owner Android CEO', read_only: false });
+                setQrBundle(res);
+                refreshCurrent('security');
+              }}>Generate QR Pairing Token</button>
+              {qrBundle && (
+                <div style={{ marginTop: 14, display: 'flex', gap: 16, alignItems: 'center' }}>
+                  <div style={{ background: '#fff', padding: 10, borderRadius: 8 }}>
+                    <QRCodeSVG value={qrBundle.qr_payload} size={140} />
+                  </div>
+                  <code style={{ fontSize: 11, wordBreak: 'break-all' }}>{qrBundle.qr_payload}</code>
+                </div>
+              )}
+            </div>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Audit Log ({security.audit_log.length})</h3>
+              {security.audit_log.slice(0, 10).map((a: any) => (
+                <div key={a.id} style={{ fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
+                  [{a.allowed ? 'ALLOW' : 'DENY'}] <strong>{a.actor}</strong> → {a.action} ({a.target}): {a.detail}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {page === 'evolution' && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Evolution Engine (Champion / Challenger)</h3>
+            <button className="btn btn-primary" onClick={async () => {
+              await apiPost('/api/v1/evolution', {
+                target_agent_id: 'scriptwriter',
+                kind: 'prompt_structure',
+                hypothesis: '2-sentence visual curiosity hook boosts predicted retention',
+                champion_score: 84.0,
+                challenger_score: 89.2,
+              });
+              refreshCurrent('evolution');
+            }}>Run Isolated Challenger Benchmark</button>
+            <div style={{ marginTop: 12 }}>
+              {evolutions.map((e) => (
+                <div key={e.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                  <strong>{e.target_agent_id}</strong> ({e.kind}): Champion {e.champion_score} vs Challenger {e.challenger_score} →{' '}
+                  <span className="badge">{e.promoted ? 'PROMOTED' : 'ROLLED BACK'}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

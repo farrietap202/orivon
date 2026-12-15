@@ -1,0 +1,33 @@
+pub mod agents;
+pub mod analytics;
+pub mod claude;
+pub mod db;
+pub mod evolution;
+pub mod hardware;
+pub mod human_review;
+pub mod learning;
+pub mod local_llm;
+pub mod models;
+pub mod nodes;
+pub mod orchestrator;
+pub mod production;
+pub mod quality;
+pub mod scheduler;
+pub mod security;
+pub mod social;
+
+use anyhow::Result;
+use db::DbPool;
+use std::path::Path;
+
+/// Initializes SQLite WAL database and seeds all default enterprise catalogs
+/// (37 agents, model catalog, VektorLab brand memory, social capability matrix).
+pub fn bootstrap_enterprise(db_path: &Path) -> Result<DbPool> {
+    let pool = db::open_database(db_path)?;
+    agents::seed_37_agents(&pool)?;
+    models::seed_default_models(&pool)?;
+    production::seed_vektorlab_brand_memory(&pool)?;
+    social::seed_social_matrix(&pool)?;
+    let _ = orchestrator::recover_interrupted_tasks(&pool)?;
+    Ok(pool)
+}

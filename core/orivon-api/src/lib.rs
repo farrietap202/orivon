@@ -1,0 +1,401 @@
+use axum::{
+    extract::{Path as AxumPath, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::Utc;
+use orivon_core::{
+    agents, analytics, claude, db::DbPool, evolution, hardware, human_review, learning, models,
+    nodes, orchestrator, production, quality, scheduler, security, social,
+};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tower_http::cors::{Any, CorsLayer};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: DbPool,
+    pub workspace_dir: PathBuf,
+    pub local_desktop_token: String,
+}
+
+#[derive(Serialize)]
+pub struct ApiError {
+    pub error: String,
+}
+
+fn err_resp(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<ApiError>) {
+    (code, Json(ApiError { error: msg.into() }))
+}
+
+fn check_auth(state: &AppState, headers: &HeaderMap, requires_write: bool) -> Result<(), (StatusCode, Json<ApiError>)> {
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let token = auth.strip_prefix("Bearer ").unwrap_or("");
+    if token.is_empty() {
+        return Err(err_resp(StatusCode::UNAUTHORIZED, "Missing Bearer token"));
+    }
+    if token == state.local_desktop_token {
+        return Ok(());
+    }
+    match security::validate_device_token(&state.db, token, requires_write) {
+        Ok(true) => Ok(()),
+        _ => Err(err_resp(StatusCode::FORBIDDEN, "Invalid, revoked, or read-only token")),
+    }
+}
+
+async fn health() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "platform": "Orivon",
+        "media_brand": "VektorLab",
+        "version": "0.1.0"
+    }))
+}
+
+async fn get_dashboard(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let agents_list = agents::list_agents(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let projects = production::list_projects(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let tasks = orchestrator::list_tasks(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let cadence = scheduler::get_costa_rica_cadence(Utc::now());
+    let emergency_stop = security::is_emergency_stop(&st.db).unwrap_or(false);
+    let gov = claude::get_governor_status(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let posts = scheduler::list_scheduled_posts(&st.db).unwrap_or_default();
+
+    Ok(Json(serde_json::json!({
+        "platform_brand": "Orivon",
+        "media_brand": "VektorLab",
+        "niche": "Visual Science & Hidden Phenomena",
+        "emergency_stop": emergency_stop,
+        "agents_total": agents_list.len(),
+        "agents_active": agents_list.iter().filter(|a| a.enabled).count(),
+        "projects_count": projects.len(),
+        "tasks_count": tasks.len(),
+        "scheduled_posts_count": posts.len(),
+        "cadence": cadence,
+        "claude_governor": gov
+    })))
+}
+
+async fn list_agents_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<agents::AgentCard>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    agents::list_agents(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct ToggleAgentReq { enabled: bool }
+
+async fn toggle_agent_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<ToggleAgentReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    agents::set_agent_enabled(&st.db, &id, body.enabled).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
+async fn detect_hardware_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<hardware::HardwareSnapshot>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    hardware::detect_hardware(Some(&st.db)).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_models_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<models::ModelRecord>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    models::list_models(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct ProduceReq {
+    title: String,
+    pillar: Option<String>,
+    language: Option<String>,
+}
+
+async fn produce_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ProduceReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if security::is_emergency_stop(&st.db).unwrap_or(false) {
+        return Err(err_resp(StatusCode::CONFLICT, "Global Emergency Stop is active"));
+    }
+    let hw = hardware::detect_hardware(Some(&st.db)).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let proj = production::produce_episode(
+        &st.db,
+        &hw,
+        &st.workspace_dir,
+        &body.title,
+        body.pillar.as_deref().unwrap_or("Invisible Physics"),
+        body.language.as_deref().unwrap_or("en"),
+    )
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
+}
+
+async fn list_projects_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<production::ProductionProject>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    production::list_projects(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_quality_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<quality::QualityReview>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    quality::list_quality_reviews(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn submit_human_review_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<human_review::HumanReviewInput>,
+) -> Result<Json<human_review::HumanReviewRecord>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    human_review::submit_human_review(&st.db, body).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_human_reviews_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<human_review::HumanReviewRecord>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    human_review::list_human_reviews(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn get_calendar_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let cadence = scheduler::get_costa_rica_cadence(Utc::now());
+    let posts = scheduler::list_scheduled_posts(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let social_caps = social::list_social_capabilities(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "cadence": cadence,
+        "scheduled_posts": posts,
+        "social_capabilities": social_caps,
+        "onboarding": social::generate_vektorlab_onboarding()
+    })))
+}
+
+#[derive(Deserialize)]
+struct SchedulePostReq { project_id: String, platform: String }
+
+async fn schedule_post_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<SchedulePostReq>,
+) -> Result<Json<scheduler::ScheduledPost>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let projects = production::list_projects(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let proj = projects.into_iter().find(|p| p.id == body.project_id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Project not found"))?;
+    let draft = social::export_publish_draft_bundle(&st.workspace_dir, &proj, &body.platform)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    scheduler::schedule_post(&st.db, &proj.id, &body.platform, Utc::now() + chrono::Duration::hours(24), "Scheduled_Release", Some(draft))
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::CONFLICT, e.to_string()))
+}
+
+async fn get_analytics_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let metrics = analytics::list_metrics(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let experiments = analytics::list_experiments(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "windows_supported": analytics::COMPARABLE_WINDOWS,
+        "metrics": metrics,
+        "experiments": experiments
+    })))
+}
+
+async fn list_learnings_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<learning::LearningEntry>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    learning::list_learnings(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn get_claude_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<claude::TokenGovernorStatus>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    claude::get_governor_status(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct SetClaudeReq { mode: String, weekly_budget_usd: Option<f64> }
+
+async fn set_claude_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<SetClaudeReq>,
+) -> Result<Json<claude::TokenGovernorStatus>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    claude::set_claude_mode(&st.db, claude::ClaudeMode::from_str(&body.mode), "owner")
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Some(b) = body.weekly_budget_usd {
+        claude::set_weekly_budget(&st.db, b, "owner")
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    }
+    claude::get_governor_status(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_approvals_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let conn = st.db.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, title, description, requested_by_agent, amount_usd, status, created_at FROM approvals ORDER BY created_at DESC",
+    ).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let rows = stmt.query_map([], |r| {
+        Ok(serde_json::json!({
+            "id": r.get::<_, String>(0)?,
+            "kind": r.get::<_, String>(1)?,
+            "title": r.get::<_, String>(2)?,
+            "description": r.get::<_, String>(3)?,
+            "requested_by_agent": r.get::<_, String>(4)?,
+            "amount_usd": r.get::<_, Option<f64>>(5)?,
+            "status": r.get::<_, String>(6)?,
+            "created_at": r.get::<_, String>(7)?
+        }))
+    }).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut out = Vec::new();
+    for r in rows { out.push(r.map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?); }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct ResolveApprovalReq { approved: bool, note: Option<String> }
+
+async fn resolve_approval_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<ResolveApprovalReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let status = if body.approved { "approved" } else { "rejected" };
+    {
+        let conn = st.db.lock().unwrap();
+        conn.execute(
+            "UPDATE approvals SET status = ?1, resolution_note = ?2, resolved_at = ?3 WHERE id = ?4",
+            rusqlite::params![status, body.note.as_deref().unwrap_or(""), Utc::now().to_rfc3339(), id],
+        ).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    let _ = security::record_audit(&st.db, "owner", "resolve_approval", &id, true, status);
+    Ok(Json(serde_json::json!({"ok": true, "status": status})))
+}
+
+async fn security_overview_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let emergency_stop = security::is_emergency_stop(&st.db).unwrap_or(false);
+    let audit = security::list_audit_log(&st.db, 50).unwrap_or_default();
+    let sessions = security::list_device_sessions(&st.db).unwrap_or_default();
+    let compute_nodes = nodes::list_nodes(&st.db).unwrap_or_default();
+    Ok(Json(serde_json::json!({
+        "emergency_stop": emergency_stop,
+        "audit_log": audit,
+        "device_sessions": sessions,
+        "compute_nodes": compute_nodes
+    })))
+}
+
+#[derive(Deserialize)]
+struct EmergencyReq { active: bool }
+
+async fn emergency_stop_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<EmergencyReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let warnings = security::set_emergency_stop(&st.db, body.active, "owner")
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({"emergency_stop": body.active, "external_warnings": warnings})))
+}
+
+#[derive(Deserialize)]
+struct IssueQrReq { device_name: String, read_only: bool }
+
+async fn issue_android_qr_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<IssueQrReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let token = security::issue_device_session(&st.db, &body.device_name, "android_ceo", body.read_only)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let qr_payload = serde_json::json!({
+        "orivon_android_pair_v": 1,
+        "endpoint": "http://127.0.0.1:47821",
+        "token": token,
+        "read_only": body.read_only
+    });
+    Ok(Json(serde_json::json!({
+        "token": token,
+        "qr_payload": qr_payload.to_string()
+    })))
+}
+
+async fn list_evolutions_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<evolution::EvolutionCandidate>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    evolution::list_evolutions(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct RunEvolutionReq {
+    target_agent_id: String,
+    kind: String,
+    hypothesis: String,
+    champion_score: f64,
+    challenger_score: f64,
+}
+
+async fn run_evolution_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<RunEvolutionReq>,
+) -> Result<Json<evolution::EvolutionCandidate>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    evolution::evaluate_challenger(
+        &st.db,
+        &body.target_agent_id,
+        &body.kind,
+        &body.hypothesis,
+        body.champion_score,
+        body.challenger_score,
+        serde_json::json!({"source": "owner_triggered_challenger"}),
+    )
+    .map(Json)
+    .map_err(|e| err_resp(StatusCode::FORBIDDEN, e.to_string()))
+}
+
+pub fn build_router(state: Arc<AppState>) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/v1/dashboard", get(get_dashboard))
+        .route("/api/v1/agents", get(list_agents_ep))
+        .route("/api/v1/agents/:id/toggle", post(toggle_agent_ep))
+        .route("/api/v1/hardware", get(detect_hardware_ep))
+        .route("/api/v1/models", get(list_models_ep))
+        .route("/api/v1/projects", get(list_projects_ep))
+        .route("/api/v1/projects/produce", post(produce_ep))
+        .route("/api/v1/quality", get(list_quality_ep))
+        .route("/api/v1/reviews/human", get(list_human_reviews_ep).post(submit_human_review_ep))
+        .route("/api/v1/calendar", get(get_calendar_ep))
+        .route("/api/v1/calendar/schedule", post(schedule_post_ep))
+        .route("/api/v1/analytics", get(get_analytics_ep))
+        .route("/api/v1/learnings", get(list_learnings_ep))
+        .route("/api/v1/claude", get(get_claude_ep).post(set_claude_ep))
+        .route("/api/v1/approvals", get(list_approvals_ep))
+        .route("/api/v1/approvals/:id/resolve", post(resolve_approval_ep))
+        .route("/api/v1/security", get(security_overview_ep))
+        .route("/api/v1/security/emergency-stop", post(emergency_stop_ep))
+        .route("/api/v1/security/pair-android", post(issue_android_qr_ep))
+        .route("/api/v1/evolution", get(list_evolutions_ep).post(run_evolution_ep))
+        .layer(cors)
+        .with_state(state)
+}

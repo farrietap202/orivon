@@ -1,0 +1,419 @@
+use aes_gcm::{
+    aead::{Aead, KeyInit},
+    Aes256Gcm, Nonce,
+};
+use anyhow::{Context, Result};
+use rand::RngCore;
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+pub type DbPool = Arc<Mutex<Connection>>;
+
+const MIGRATION_001: &str = r#"
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS company_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    platform_brand TEXT NOT NULL DEFAULT 'Orivon',
+    media_brand TEXT NOT NULL DEFAULT 'VektorLab',
+    niche TEXT NOT NULL DEFAULT 'Visual Science & Hidden Phenomena',
+    timezone TEXT NOT NULL DEFAULT 'America/Costa_Rica',
+    emergency_stop INTEGER NOT NULL DEFAULT 0,
+    claude_mode TEXT NOT NULL DEFAULT 'LocalOnly',
+    power_mode TEXT NOT NULL DEFAULT 'Balanced',
+    quality_threshold INTEGER NOT NULL DEFAULT 85,
+    weekly_claude_budget_usd REAL NOT NULL DEFAULT 25.0,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agents (
+    id TEXT PRIMARY KEY,
+    code INTEGER NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    department TEXT NOT NULL,
+    responsibility TEXT NOT NULL,
+    assigned_model TEXT NOT NULL,
+    allowed_tools_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'idle',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    pending_tasks INTEGER NOT NULL DEFAULT 0,
+    completed_tasks INTEGER NOT NULL DEFAULT 0,
+    resource_usage_score REAL NOT NULL DEFAULT 0.0,
+    performance_score REAL NOT NULL DEFAULT 0.90,
+    evaluations_json TEXT NOT NULL DEFAULT '[]',
+    decision_history_json TEXT NOT NULL DEFAULT '[]',
+    dependencies_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    assigned_agent_id TEXT NOT NULL,
+    project_id TEXT,
+    title TEXT NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 50,
+    dependencies_json TEXT NOT NULL DEFAULT '[]',
+    timeout_seconds INTEGER NOT NULL DEFAULT 300,
+    budget_usd_cents INTEGER NOT NULL DEFAULT 0,
+    input_payload_json TEXT NOT NULL DEFAULT '{}',
+    expected_output TEXT NOT NULL,
+    acceptance_criteria_json TEXT NOT NULL DEFAULT '[]',
+    output_payload_json TEXT,
+    max_retries INTEGER NOT NULL DEFAULT 3,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    idempotency_key TEXT UNIQUE,
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(assigned_agent_id) REFERENCES agents(id)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    source_agent TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hardware_snapshots (
+    id TEXT PRIMARY KEY,
+    os_name TEXT NOT NULL,
+    arch TEXT NOT NULL,
+    cpu_brand TEXT NOT NULL,
+    physical_cores INTEGER NOT NULL,
+    logical_threads INTEGER NOT NULL,
+    total_ram_mb INTEGER NOT NULL,
+    free_ram_mb INTEGER NOT NULL,
+    gpu_name TEXT NOT NULL,
+    vram_mb INTEGER NOT NULL,
+    unified_memory INTEGER NOT NULL,
+    backends_json TEXT NOT NULL,
+    storage_free_gb REAL NOT NULL,
+    temp_celsius REAL,
+    on_battery INTEGER NOT NULL,
+    benchmark_score REAL NOT NULL,
+    profile TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS models (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    family TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    capability TEXT NOT NULL,
+    size_mb INTEGER NOT NULL,
+    min_ram_mb INTEGER NOT NULL,
+    min_vram_mb INTEGER NOT NULL,
+    license TEXT NOT NULL,
+    commercial_allowed INTEGER NOT NULL,
+    sha256_expected TEXT NOT NULL,
+    local_path TEXT,
+    status TEXT NOT NULL DEFAULT 'available',
+    benchmark_tps REAL NOT NULL DEFAULT 0.0,
+    version TEXT NOT NULL DEFAULT '1.0.0',
+    previous_version TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    niche TEXT NOT NULL,
+    pillar TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT 'en',
+    script_json TEXT NOT NULL,
+    storyboard_json TEXT NOT NULL,
+    timeline_json TEXT NOT NULL,
+    video_16_9_path TEXT,
+    video_9_16_path TEXT,
+    thumbnail_path TEXT,
+    subtitle_path TEXT,
+    viral_prediction_score REAL NOT NULL DEFAULT 0.0,
+    status TEXT NOT NULL DEFAULT 'draft',
+    regen_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quality_reviews (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    evaluator_agent_id TEXT NOT NULL,
+    visual_score REAL NOT NULL,
+    originality_score REAL NOT NULL,
+    narrative_score REAL NOT NULL,
+    hook_score REAL NOT NULL,
+    audio_score REAL NOT NULL,
+    editing_score REAL NOT NULL,
+    brand_score REAL NOT NULL,
+    platform_score REAL NOT NULL,
+    subtitle_score REAL NOT NULL,
+    total_score REAL NOT NULL,
+    legal_passed INTEGER NOT NULL,
+    technical_checks_json TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    feedback_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS human_reviews (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    overall_score INTEGER NOT NULL,
+    visual_score INTEGER NOT NULL,
+    narrative_score INTEGER NOT NULL,
+    audio_score INTEGER NOT NULL,
+    voice_score INTEGER NOT NULL,
+    pacing_score INTEGER NOT NULL,
+    thumbnail_score INTEGER NOT NULL,
+    originality_score INTEGER NOT NULL,
+    comment TEXT NOT NULL,
+    parsed_preferences_json TEXT NOT NULL,
+    is_permanent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS brand_memory (
+    id TEXT PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_accounts (
+    platform TEXT PRIMARY KEY,
+    handle TEXT NOT NULL,
+    country TEXT NOT NULL DEFAULT 'CR',
+    connected INTEGER NOT NULL DEFAULT 0,
+    authorized INTEGER NOT NULL DEFAULT 0,
+    can_publish INTEGER NOT NULL DEFAULT 0,
+    can_schedule INTEGER NOT NULL DEFAULT 0,
+    can_read_comments INTEGER NOT NULL DEFAULT 0,
+    can_reply_comments INTEGER NOT NULL DEFAULT 0,
+    can_read_analytics INTEGER NOT NULL DEFAULT 0,
+    pending_permissions_json TEXT NOT NULL DEFAULT '[]',
+    audit_status TEXT NOT NULL DEFAULT 'pending_owner_setup',
+    rate_limit_note TEXT NOT NULL DEFAULT 'official_api_required',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scheduled_posts (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    scheduled_at_utc TEXT NOT NULL,
+    scheduled_at_cr TEXT NOT NULL,
+    timezone_target TEXT NOT NULL DEFAULT 'America/Costa_Rica',
+    day_role TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft_ready',
+    external_post_id TEXT,
+    draft_bundle_path TEXT,
+    idempotency_key TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS metrics_windows (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    window_label TEXT NOT NULL,
+    views INTEGER,
+    impressions INTEGER,
+    ctr REAL,
+    avg_retention REAL,
+    watch_time_seconds INTEGER,
+    likes INTEGER,
+    comments INTEGER,
+    shares INTEGER,
+    saves INTEGER,
+    follower_delta INTEGER,
+    data_quality TEXT NOT NULL,
+    collected_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiments (
+    id TEXT PRIMARY KEY,
+    hypothesis TEXT NOT NULL,
+    variable TEXT NOT NULL,
+    control_json TEXT NOT NULL,
+    variant_json TEXT NOT NULL,
+    explore_ratio REAL NOT NULL DEFAULT 0.2,
+    status TEXT NOT NULL DEFAULT 'running',
+    result_summary TEXT,
+    confidence REAL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS learnings (
+    id TEXT PRIMARY KEY,
+    tier TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    rule_text TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    context TEXT NOT NULL,
+    observed_outcome TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS token_ledger (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    project_id TEXT,
+    day_of_week TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,
+    is_estimated INTEGER NOT NULL DEFAULT 1,
+    cache_hit INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    requested_by_agent TEXT NOT NULL,
+    amount_usd REAL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    resolution_note TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    allowed INTEGER NOT NULL,
+    detail TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS devices_sessions (
+    token_hash TEXT PRIMARY KEY,
+    device_name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    read_only INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS compute_nodes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    os_arch TEXT NOT NULL,
+    benchmark_score REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'paired',
+    shared_secret_hash TEXT NOT NULL,
+    last_heartbeat TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evolution_candidates (
+    id TEXT PRIMARY KEY,
+    target_agent_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    hypothesis TEXT NOT NULL,
+    champion_score REAL NOT NULL,
+    challenger_score REAL NOT NULL,
+    promoted INTEGER NOT NULL DEFAULT 0,
+    rolled_back INTEGER NOT NULL DEFAULT 0,
+    diff_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"#;
+
+pub fn open_database(path: &Path) -> Result<DbPool> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let conn = Connection::open(path).context("failed to open SQLite database")?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = 5000;",
+    )?;
+    run_migrations(&conn)?;
+    Ok(Arc::new(Mutex::new(conn)))
+}
+
+pub fn open_in_memory() -> Result<DbPool> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    run_migrations(&conn)?;
+    Ok(Arc::new(Mutex::new(conn)))
+}
+
+fn run_migrations(conn: &Connection) -> Result<()> {
+    conn.execute_batch(MIGRATION_001)?;
+    let now = chrono::Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
+        [&now],
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO company_state (id, updated_at) VALUES (1, ?1)",
+        [&now],
+    )?;
+    Ok(())
+}
+
+/// Derives a 256-bit key from passphrase and exports an AES-256-GCM encrypted backup blob.
+pub fn export_encrypted_backup(db_path: &Path, out_path: &Path, passphrase: &str) -> Result<usize> {
+    let plain = std::fs::read(db_path).context("reading database for encrypted backup")?;
+    let mut hasher = Sha256::new();
+    hasher.update(passphrase.as_bytes());
+    let key_bytes = hasher.finalize();
+
+    let cipher = Aes256Gcm::new_from_slice(&key_bytes).expect("32-byte key");
+    let mut nonce_bytes = [0u8; 12];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(nonce, plain.as_ref())
+        .map_err(|e| anyhow::anyhow!("encryption failure: {e:?}"))?;
+
+    let mut payload = Vec::with_capacity(12 + ciphertext.len());
+    payload.extend_from_slice(&nonce_bytes);
+    payload.extend_from_slice(&ciphertext);
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(out_path, &payload)?;
+    Ok(payload.len())
+}
+
+pub fn restore_encrypted_backup(backup_path: &Path, dest_path: &Path, passphrase: &str) -> Result<usize> {
+    let blob = std::fs::read(backup_path).context("reading encrypted backup")?;
+    anyhow::ensure!(blob.len() > 12, "invalid backup blob");
+    let mut hasher = Sha256::new();
+    hasher.update(passphrase.as_bytes());
+    let key_bytes = hasher.finalize();
+    let cipher = Aes256Gcm::new_from_slice(&key_bytes).expect("32-byte key");
+    let nonce = Nonce::from_slice(&blob[..12]);
+    let plain = cipher
+        .decrypt(nonce, &blob[12..])
+        .map_err(|e| anyhow::anyhow!("decryption failure: {e:?}"))?;
+    if let Some(parent) = dest_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(dest_path, &plain)?;
+    Ok(plain.len())
+}

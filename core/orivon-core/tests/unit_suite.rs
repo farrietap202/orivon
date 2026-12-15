@@ -1,0 +1,99 @@
+use chrono::{TimeZone, Utc};
+use orivon_core::*;
+use tempfile::TempDir;
+
+#[test]
+fn test_dag_deadlock_detection() {
+    let pool = db::open_in_memory().unwrap();
+    agents::seed_37_agents(&pool).unwrap();
+    let base = |id: &str, deps: Vec<&str>| orchestrator::TaskContract {
+        schema_version: "1.0.0".into(),
+        task_id: id.into(),
+        assigned_agent_id: "ceo".into(),
+        project_id: None,
+        title: id.into(),
+        priority: 50,
+        dependencies: deps.into_iter().map(String::from).collect(),
+        timeout_seconds: 60,
+        budget_usd_cents: 0,
+        input_payload: serde_json::json!({}),
+        expected_output: "ok".into(),
+        acceptance_criteria: vec![],
+        output_payload: None,
+        max_retries: 2,
+        retry_count: 0,
+        status: "pending".into(),
+        idempotency_key: None,
+        error_message: None,
+        created_at: String::new(),
+        updated_at: String::new(),
+    };
+    orchestrator::create_task(&pool, base("a", vec!["b"])).unwrap();
+    orchestrator::create_task(&pool, base("b", vec!["a"])).unwrap();
+    assert!(orchestrator::next_runnable_tasks(&pool).is_err());
+}
+
+#[test]
+fn test_backup_wrong_passphrase_rejected() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("test.db");
+    let _pool = bootstrap_enterprise(&db_path).unwrap();
+    let enc = dir.path().join("b.enc");
+    let out = dir.path().join("r.db");
+    db::export_encrypted_backup(&db_path, &enc, "RightPass123").unwrap();
+    assert!(db::restore_encrypted_backup(&enc, &out, "WrongPass999").is_err());
+}
+
+#[test]
+fn test_claude_tuesday_rollover_and_wednesday_cap() {
+    let pool = db::open_in_memory().unwrap();
+    agents::seed_37_agents(&pool).unwrap();
+    claude::set_claude_mode(&pool, claude::ClaudeMode::HybridCreative, "owner").unwrap();
+    claude::set_weekly_budget(&pool, 20.0, "owner").unwrap();
+    // 0 spent on Monday ($7 cap), so Tuesday gets $7 + $7 = $14 effective cap
+    let ok = claude::authorize_claude_consultation(&pool, "scriptwriter", "Tue", 100_000, 100_000, false).unwrap();
+    assert!(ok.allowed_external);
+}
+
+#[test]
+fn test_quality_fallback_reserve_after_max_regens() {
+    let dir = TempDir::new().unwrap();
+    let pool = db::open_in_memory().unwrap();
+    agents::seed_37_agents(&pool).unwrap();
+    let mut proj = production::produce_episode(
+        &pool,
+        &hardware::detect_hardware(None).unwrap(),
+        dir.path(),
+        "Broken Media Test",
+        "Invisible Physics",
+        "en",
+    )
+    .unwrap();
+    // Break MP4 path & simulate 2 prior regenerations -> triggers reserve fallback
+    proj.video_16_9_path = Some(dir.path().join("missing.mp4").to_string_lossy().to_string());
+    proj.regen_count = 2;
+    let qa = quality::evaluate_project(&pool, &proj, true, 85.0).unwrap();
+    assert_eq!(qa.verdict, "fallback_reserve");
+}
+
+#[test]
+fn test_evolution_rollback_and_cr_weekend_guard() {
+    let pool = db::open_in_memory().unwrap();
+    agents::seed_37_agents(&pool).unwrap();
+    let evo = evolution::evaluate_challenger(
+        &pool,
+        "hook_specialist",
+        "prompt_structure",
+        "Negligible gain",
+        85.0,
+        85.4,
+        serde_json::json!({}),
+    )
+    .unwrap();
+    assert!(!evo.promoted);
+    assert!(evo.rolled_back);
+
+    let sun_utc = Utc.with_ymd_and_hms(2026, 12, 20, 18, 0, 0).unwrap();
+    let cad = scheduler::get_costa_rica_cadence(sun_utc);
+    assert!(!cad.heavy_production_allowed);
+}
