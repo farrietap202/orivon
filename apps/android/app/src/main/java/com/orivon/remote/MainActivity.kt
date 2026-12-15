@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,10 +14,14 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.orivon.remote.data.AndroidUpdateStatus
 import com.orivon.remote.data.OrivonClient
 import kotlinx.coroutines.launch
@@ -265,7 +270,50 @@ fun OrivonRemoteApp(client: OrivonClient) {
                     }
                 }
                 3 -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    var tick by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            delay(550L)
+                            tick = (tick + 1) % 1000
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text("Virtual Office HQ (37 Employees)", fontWeight = FontWeight.Bold)
+                                    Text("Ultra-low-power live floor map", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                                    Spacer(Modifier.height(8.dp))
+                                    Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
+                                        drawRect(Color(0xFF090D16))
+                                        val rw = size.width / 3f - 10f
+                                        val rh = size.height / 2f - 10f
+                                        val roomColors = listOf(
+                                            Color(0xFF06B6D4), Color(0xFF8B5CF6), Color(0xFFEC4899),
+                                            Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF3B82F6)
+                                        )
+                                        for (r in 0 until 6) {
+                                            val col = r % 3
+                                            val row = r / 3
+                                            val rx = 6f + col * (rw + 7f)
+                                            val ry = 6f + row * (rh + 7f)
+                                            drawRoundRect(
+                                                color = Color(0xFF131A26),
+                                                topLeft = Offset(rx, ry),
+                                                size = Size(rw, rh),
+                                                cornerRadius = CornerRadius(12f, 12f)
+                                            )
+                                            val count = if (r == 3) 9 else if (r == 5) 8 else 5
+                                            for (i in 0 until count) {
+                                                val ax = rx + 18f + (i % 4) * ((rw - 28f) / 4f)
+                                                val ay = ry + 24f + (i / 4) * 24f + (if ((tick + i) % 5 == 0) -3f else 0f)
+                                                drawCircle(roomColors[r], radius = 6f, center = Offset(ax, ay))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         items(agents) { ag ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {

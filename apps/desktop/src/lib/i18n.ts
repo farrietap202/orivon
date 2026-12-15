@@ -2,6 +2,7 @@ export type Lang = 'en' | 'es';
 
 export const STRINGS: Record<Lang, Record<string, string>> = {
   en: {
+    office: 'Virtual HQ (Live)',
     dashboard: 'CEO Dashboard',
     agents: 'Agent Center (37)',
     studio: 'Production Studio',
@@ -16,12 +17,13 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     evolution: 'Evolution Center',
     emergencyStop: 'GLOBAL EMERGENCY STOP',
     resumeOps: 'Resume Operations',
-    checkUpdates: 'Updates (v0.1.3)',
+    checkUpdates: 'Updates (v0.1.4)',
     produceNow: 'Produce VektorLab Episode',
     loading: 'Connecting to Orivon Core...',
     offline: 'Orivon Core API offline on 127.0.0.1:47821. Start `orivon-api` or launch desktop binary.',
   },
   es: {
+    office: 'Oficina HQ (En Vivo)',
     dashboard: 'Panel CEO',
     agents: 'Centro de Agentes (37)',
     studio: 'Estudio de Producción',
@@ -36,7 +38,7 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     evolution: 'Centro de Evolución',
     emergencyStop: 'PARADA DE EMERGENCIA GLOBAL',
     resumeOps: 'Reanudar Operaciones',
-    checkUpdates: 'Actualizar (v0.1.3)',
+    checkUpdates: 'Actualizar (v0.1.4)',
     produceNow: 'Producir Episodio VektorLab',
     loading: 'Conectando con Orivon Core...',
     offline: 'API de Orivon Core desconectada en 127.0.0.1:47821. Inicia `orivon-api`.',

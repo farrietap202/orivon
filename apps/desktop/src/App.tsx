@@ -1,21 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
-  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiGet, apiPost, mediaUrl } from './lib/api';
 import { Lang, STRINGS } from './lib/i18n';
+import { VirtualOfficeHQ } from './components/VirtualOfficeHQ';
 
 type PageKey =
-  | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
+  | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
   | 'intelligence' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 export function App() {
   const [booting, setBooting] = useState(true);
   const [lang, setLang] = useState<Lang>('en');
   const [dark, setDark] = useState(true);
-  const [page, setPage] = useState<PageKey>('dashboard');
+  const [page, setPage] = useState<PageKey>('office');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +92,10 @@ export function App() {
     try {
       const dash = await apiGet<any>('/api/v1/dashboard');
       setDashboard(dash);
+      if (target === 'office') {
+        setAgents(await apiGet('/api/v1/agents'));
+        setProjects(await apiGet('/api/v1/projects'));
+      }
       if (target === 'dashboard') setAutonomy(await apiGet('/api/v1/autonomy/status'));
       if (target === 'agents') setAgents(await apiGet('/api/v1/agents'));
       if (target === 'studio') {
@@ -134,6 +139,7 @@ export function App() {
   }, [page]);
 
   const navItems: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
+    { key: 'office', label: t.office, icon: <Building2 size={16} /> },
     { key: 'dashboard', label: t.dashboard, icon: <Activity size={16} /> },
     { key: 'agents', label: t.agents, icon: <Bot size={16} /> },
     { key: 'studio', label: t.studio, icon: <Film size={16} /> },
@@ -278,6 +284,19 @@ export function App() {
         )}
 
         {loading && !dashboard && <div className="card">{t.loading}</div>}
+
+        {page === 'office' && (
+          <VirtualOfficeHQ
+            agents={agents}
+            dashboard={dashboard}
+            projects={projects}
+            lang={lang}
+            onToggleAgent={async (id, enabled) => {
+              await apiPost(`/api/v1/agents/${id}/toggle`, { enabled });
+              await refreshCurrent('office');
+            }}
+          />
+        )}
 
         {page === 'dashboard' && dashboard && (
           <div className="grid" style={{ gap: 18 }}>
@@ -813,7 +832,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.3)</h3>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.4)</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>
