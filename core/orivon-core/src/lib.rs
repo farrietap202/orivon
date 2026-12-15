@@ -1,6 +1,7 @@
 pub mod agents;
 pub mod analytics;
 pub mod audio;
+pub mod autonomous_loop;
 pub mod claude;
 pub mod db;
 pub mod evolution;
@@ -18,6 +19,8 @@ pub mod scheduler;
 pub mod security;
 pub mod social;
 pub mod updater;
+pub mod vault;
+pub mod vector_store;
 
 use anyhow::Result;
 use db::DbPool;

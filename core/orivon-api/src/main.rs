@@ -16,10 +16,11 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "orivon-local-dev-token".to_string());
 
     let state = Arc::new(AppState {
-        db,
-        workspace_dir,
+        db: db.clone(),
+        workspace_dir: workspace_dir.clone(),
         local_desktop_token,
     });
+    orivon_core::autonomous_loop::spawn_autonomous_daemon(db, workspace_dir);
     let app = build_router(state);
     let addr = "127.0.0.1:47821";
     tracing::info!("Orivon API listening on http://{addr}");

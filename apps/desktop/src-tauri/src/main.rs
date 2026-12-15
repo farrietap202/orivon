@@ -22,14 +22,15 @@ fn main() {
     let db = orivon_core::bootstrap_enterprise(&db_path).expect("bootstrap Orivon DB");
 
     let state = Arc::new(AppState {
-        db,
-        workspace_dir: data_dir,
+        db: db.clone(),
+        workspace_dir: data_dir.clone(),
         local_desktop_token: "orivon-local-dev-token".into(),
     });
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
+            orivon_core::autonomous_loop::spawn_autonomous_daemon(db, data_dir);
             let listener = TcpListener::bind("127.0.0.1:47821")
                 .await
                 .expect("bind 127.0.0.1:47821");

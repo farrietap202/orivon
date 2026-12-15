@@ -337,6 +337,15 @@ CREATE TABLE IF NOT EXISTS evolution_candidates (
     diff_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS vector_documents (
+    id TEXT PRIMARY KEY,
+    namespace TEXT NOT NULL,
+    ref_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 "#;
 
 pub fn open_database(path: &Path) -> Result<DbPool> {
@@ -375,6 +384,7 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     // Safe additive migrations for self-updater & audio output
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_repo TEXT NOT NULL DEFAULT 'farrietap202/orivon'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_token TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN autonomy_enabled INTEGER NOT NULL DEFAULT 1", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
     Ok(())
 }

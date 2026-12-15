@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
 
-pub const APP_VERSION: &str = "0.1.1";
+pub const APP_VERSION: &str = "0.1.2";
 pub const DEFAULT_UPDATE_REPO: &str = "farrietap202/orivon";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

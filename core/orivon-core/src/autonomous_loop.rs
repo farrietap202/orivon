@@ -1,0 +1,206 @@
+use crate::claude;
+use crate::db::DbPool;
+use crate::hardware;
+use crate::orchestrator;
+use crate::production;
+use crate::quality;
+use crate::scheduler;
+use crate::security;
+use crate::social;
+use crate::vector_store;
+use anyhow::Result;
+use chrono::{Datelike, Utc, Weekday};
+use chrono_tz::America::Costa_Rica;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutonomyTickReport {
+    pub executed: bool,
+    pub reason: String,
+    pub costa_rica_phase: String,
+    pub llm_provider_used: String,
+    pub project_id: Option<String>,
+    pub quality_score: Option<f64>,
+    pub verdict: Option<String>,
+    pub scheduled_platform: Option<String>,
+    pub originality_max_sim: Option<f32>,
+}
+
+pub fn is_autonomy_enabled(db: &DbPool) -> bool {
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT autonomy_enabled FROM company_state WHERE id = 1", [], |r| r.get::<_, i32>(0))
+        .map(|v| v != 0)
+        .unwrap_or(true)
+}
+
+pub fn set_autonomy_enabled(db: &DbPool, enabled: bool, actor: &str) -> Result<()> {
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE company_state SET autonomy_enabled = ?1, updated_at = ?2 WHERE id = 1",
+            rusqlite::params![enabled as i32, Utc::now().to_rfc3339()],
+        )?;
+    }
+    security::record_audit(
+        db,
+        actor,
+        "set_autonomy",
+        "daemon",
+        true,
+        if enabled { "Autonomy enabled" } else { "Autonomy paused" },
+    )?;
+    Ok(())
+}
+
+/// Runs one full autonomous multi-agent enterprise cycle:
+/// Strategy/LLM (Local Ollama/llama.cpp or Hybrid Claude) -> Vector Originality Gate -> Production -> Quality -> Scheduling.
+pub async fn run_autonomous_tick(
+    db: &DbPool,
+    workspace_dir: &std::path::Path,
+    force_production: bool,
+) -> Result<AutonomyTickReport> {
+    let cadence = scheduler::get_costa_rica_cadence(Utc::now());
+    if security::is_emergency_stop(db).unwrap_or(false) {
+        return Ok(AutonomyTickReport {
+            executed: false,
+            reason: "Blocked: Global Emergency Stop is active".into(),
+            costa_rica_phase: cadence.operational_phase,
+            llm_provider_used: "none".into(),
+            project_id: None,
+            quality_score: None,
+            verdict: None,
+            scheduled_platform: None,
+            originality_max_sim: None,
+        });
+    }
+
+    if !force_production && !is_autonomy_enabled(db) {
+        return Ok(AutonomyTickReport {
+            executed: false,
+            reason: "Autonomy daemon is paused by owner".into(),
+            costa_rica_phase: cadence.operational_phase,
+            llm_provider_used: "none".into(),
+            project_id: None,
+            quality_score: None,
+            verdict: None,
+            scheduled_platform: None,
+            originality_max_sim: None,
+        });
+    }
+
+    if !force_production && !cadence.heavy_production_allowed {
+        orchestrator::publish_event(
+            db,
+            "autonomy.passive_monitor",
+            "coo",
+            serde_json::json!({"phase": cadence.operational_phase}),
+        )?;
+        return Ok(AutonomyTickReport {
+            executed: false,
+            reason: format!("Passive window ({}) — no heavy production started without owner override", cadence.operational_phase),
+            costa_rica_phase: cadence.operational_phase,
+            llm_provider_used: "none".into(),
+            project_id: None,
+            quality_score: None,
+            verdict: None,
+            scheduled_platform: None,
+            originality_max_sim: None,
+        });
+    }
+
+    let cr_wd = Utc::now().with_timezone(&Costa_Rica).weekday();
+    let day_label = match cr_wd {
+        Weekday::Mon => "Mon",
+        Weekday::Tue => "Tue",
+        Weekday::Wed => "Wed",
+        _ => "Thu..Sun",
+    };
+
+    let topics = [
+        ("Why Time Flows Slightly Slower at Sea Level", "Invisible Physics"),
+        ("How Honeybees Calculate Shortest Flight Paths", "Pattern Decoders"),
+        ("Why Ice Is Slippery Even Below Freezing", "Micro-Simulations"),
+        ("How Rogue Waves Steal Energy From Neighboring Swells", "Invisible Physics"),
+        ("Why Lightning Strikes Upward From Skyscrapers", "Invisible Physics"),
+    ];
+    let existing_count = production::list_projects(db)?.len();
+    let (topic_title, pillar) = topics[existing_count % topics.len()];
+
+    let llm_res = claude::consult_claude_live(
+        db,
+        workspace_dir,
+        "strategy_director",
+        day_label,
+        "You are VektorLab Strategy Director. Propose a 1-sentence scientific hook.",
+        topic_title,
+        false,
+    )
+    .await;
+
+    let orig = vector_store::check_originality(db, topic_title, 0.92)?;
+    let final_title = if orig.original {
+        topic_title.to_string()
+    } else {
+        format!("{topic_title} (Edition #{})", existing_count + 1)
+    };
+
+    let hw = hardware::detect_hardware(Some(db))?;
+    let proj = production::produce_episode(db, &hw, workspace_dir, &final_title, pillar, "en")?;
+    let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
+
+    let qa = quality::evaluate_project(db, &proj, true, 85.0)?;
+    let mut sched_plat = None;
+    if qa.verdict == "approved" {
+        let draft = social::export_publish_draft_bundle(workspace_dir, &proj, "youtube")?;
+        if scheduler::schedule_post(
+            db,
+            &proj.id,
+            "youtube",
+            Utc::now() + chrono::Duration::hours(24),
+            day_label,
+            Some(draft),
+        )
+        .is_ok()
+        {
+            sched_plat = Some("youtube".into());
+        }
+    }
+
+    orchestrator::publish_event(
+        db,
+        "autonomy.cycle_completed",
+        "ceo",
+        serde_json::json!({
+            "project_id": proj.id,
+            "provider": llm_res.provider,
+            "qa_score": qa.total_score,
+            "verdict": qa.verdict
+        }),
+    )?;
+
+    Ok(AutonomyTickReport {
+        executed: true,
+        reason: "Autonomous production cycle completed".into(),
+        costa_rica_phase: cadence.operational_phase,
+        llm_provider_used: llm_res.provider,
+        project_id: Some(proj.id),
+        quality_score: Some(qa.total_score),
+        verdict: Some(qa.verdict),
+        scheduled_platform: sched_plat,
+        originality_max_sim: Some(orig.max_similarity),
+    })
+}
+
+pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(900));
+        // Skip immediate startup tick so booting stays instantaneous
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let _ = run_autonomous_tick(&db, &workspace_dir, false).await;
+        }
+    });
+}

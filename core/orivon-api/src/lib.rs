@@ -8,8 +8,9 @@ use axum::{
 };
 use chrono::Utc;
 use orivon_core::{
-    agents, analytics, claude, db::DbPool, evolution, hardware, human_review, learning, models,
-    nodes, orchestrator, production, quality, runtime_tools, scheduler, security, social, updater,
+    agents, analytics, autonomous_loop, claude, db::DbPool, evolution, hardware, human_review,
+    learning, models, nodes, orchestrator, production, quality, runtime_tools, scheduler,
+    security, social, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -525,6 +526,123 @@ async fn install_ffmpeg_ep(
     Ok(Json(serde_json::json!({"message": msg, "tools": status})))
 }
 
+async fn autonomy_status_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let enabled = autonomous_loop::is_autonomy_enabled(&st.db);
+    let cadence = scheduler::get_costa_rica_cadence(Utc::now());
+    Ok(Json(serde_json::json!({
+        "autonomy_enabled": enabled,
+        "cadence": cadence
+    })))
+}
+
+#[derive(Deserialize)]
+struct AutonomyToggleReq {
+    enabled: bool,
+}
+
+async fn autonomy_toggle_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<AutonomyToggleReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    autonomous_loop::set_autonomy_enabled(&st.db, body.enabled, "owner")
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({"autonomy_enabled": body.enabled})))
+}
+
+#[derive(Deserialize)]
+struct AutonomyTickReq {
+    force_production: Option<bool>,
+}
+
+async fn autonomy_tick_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<AutonomyTickReq>,
+) -> Result<Json<autonomous_loop::AutonomyTickReport>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    autonomous_loop::run_autonomous_tick(&st.db, &st.workspace_dir, body.force_production.unwrap_or(false))
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct VectorSearchQuery {
+    q: String,
+    namespace: Option<String>,
+}
+
+async fn vector_search_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<VectorSearchQuery>,
+) -> Result<Json<Vec<vector_store::VectorMatch>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    vector_store::search_similar(&st.db, query.namespace.as_deref(), &query.q, 8)
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn vault_status_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(serde_json::json!({
+        "anthropic_api_key_set": vault::has_secret(&st.workspace_dir, "anthropic_api_key"),
+        "github_update_token_set": vault::has_secret(&st.workspace_dir, "github_update_token")
+    })))
+}
+
+#[derive(Deserialize)]
+struct VaultSecretReq {
+    key_name: String,
+    value: String,
+}
+
+async fn vault_set_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<VaultSecretReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let backend = vault::store_secret(&st.workspace_dir, &body.key_name, &body.value)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = security::record_audit(&st.db, "owner", "vault_store_secret", &body.key_name, true, &backend);
+    Ok(Json(serde_json::json!({"ok": true, "backend": backend})))
+}
+
+#[derive(Deserialize)]
+struct ClaudeConsultReq {
+    agent_id: Option<String>,
+    prompt: String,
+}
+
+async fn claude_consult_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ClaudeConsultReq>,
+) -> Result<Json<claude::LiveConsultResponse>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let res = claude::consult_claude_live(
+        &st.db,
+        &st.workspace_dir,
+        body.agent_id.as_deref().unwrap_or("ceo"),
+        "Mon",
+        "You are an Orivon executive/creative advisor. Respond concisely.",
+        &body.prompt,
+        false,
+    )
+    .await;
+    Ok(Json(res))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -559,6 +677,13 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/updates/check", get(check_updates_ep))
         .route("/api/v1/updates/config", get(get_update_config_ep).post(set_update_config_ep))
         .route("/api/v1/updates/install", post(install_update_ep))
+        .route("/api/v1/autonomy/status", get(autonomy_status_ep))
+        .route("/api/v1/autonomy/toggle", post(autonomy_toggle_ep))
+        .route("/api/v1/autonomy/tick", post(autonomy_tick_ep))
+        .route("/api/v1/vectors/search", get(vector_search_ep))
+        .route("/api/v1/vault/status", get(vault_status_ep))
+        .route("/api/v1/vault/secret", post(vault_set_ep))
+        .route("/api/v1/claude/consult", post(claude_consult_ep))
         .layer(cors)
         .with_state(state)
 }

@@ -51,6 +51,14 @@ export function App() {
   const [studioAspect, setStudioAspect] = useState<Record<string, '16:9' | '9:16'>>({});
   const [sceneEdits, setSceneEdits] = useState<Record<string, any[]>>({});
   const [mediaNonce, setMediaNonce] = useState<number>(1);
+  const [autonomy, setAutonomy] = useState<any>(null);
+  const [autonomyMsg, setAutonomyMsg] = useState<string | null>(null);
+  const [vectorQuery, setVectorQuery] = useState('');
+  const [vectorHits, setVectorHits] = useState<any[]>([]);
+  const [vaultStatus, setVaultStatus] = useState<any>(null);
+  const [claudeKeyInput, setClaudeKeyInput] = useState('');
+  const [consultPrompt, setConsultPrompt] = useState('Suggest a 1-sentence scientific video hook about acoustic levitation.');
+  const [consultResult, setConsultResult] = useState<any>(null);
 
   const t = STRINGS[lang];
 
@@ -69,6 +77,7 @@ export function App() {
     try {
       const dash = await apiGet<any>('/api/v1/dashboard');
       setDashboard(dash);
+      if (target === 'dashboard') setAutonomy(await apiGet('/api/v1/autonomy/status'));
       if (target === 'agents') setAgents(await apiGet('/api/v1/agents'));
       if (target === 'studio') {
         const list = await apiGet<any[]>('/api/v1/projects');
@@ -86,7 +95,10 @@ export function App() {
         setHardware(await apiGet('/api/v1/hardware'));
         setToolsStatus(await apiGet('/api/v1/tools/status'));
       }
-      if (target === 'claude') setClaude(await apiGet('/api/v1/claude'));
+      if (target === 'claude') {
+        setClaude(await apiGet('/api/v1/claude'));
+        setVaultStatus(await apiGet('/api/v1/vault/status'));
+      }
       if (target === 'approvals') setApprovals(await apiGet('/api/v1/approvals'));
       if (target === 'security') setSecurity(await apiGet('/api/v1/security'));
       if (target === 'evolution') setEvolutions(await apiGet('/api/v1/evolution'));
@@ -273,6 +285,35 @@ export function App() {
                 <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleProduce}>{t.produceNow}</button>
               </div>
             </div>
+
+            {autonomy && (
+              <div className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h3 style={{ margin: 0 }}>Autonomous Operation Loop (Mon–Wed CR)</h3>
+                  <span className="badge">{autonomy.autonomy_enabled ? 'DAEMON ACTIVE' : 'PAUSED'}</span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+                  {autonomy.cadence?.operational_phase} • Heavy Production Window: {String(autonomy.cadence?.heavy_production_allowed)}
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                  <button className="btn" onClick={async () => {
+                    await apiPost('/api/v1/autonomy/toggle', { enabled: !autonomy.autonomy_enabled });
+                    refreshCurrent('dashboard');
+                  }}>{autonomy.autonomy_enabled ? 'Pause Daemon' : 'Enable Daemon'}</button>
+                  <button className="btn btn-primary" onClick={async () => {
+                    setAutonomyMsg('Running autonomous multi-agent cycle...');
+                    try {
+                      const res = await apiPost<any>('/api/v1/autonomy/tick', { force_production: true });
+                      setAutonomyMsg(`Cycle executed via ${res.llm_provider_used} → Project ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`);
+                      refreshCurrent('dashboard');
+                    } catch (e: any) {
+                      setAutonomyMsg(e.message);
+                    }
+                  }}>Ejecutar Ciclo Autónomo Ahora</button>
+                </div>
+                {autonomyMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{autonomyMsg}</div>}
+              </div>
+            )}
           </div>
         )}
 
@@ -448,14 +489,31 @@ export function App() {
         )}
 
         {page === 'intelligence' && (
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>Continuous Intelligence Repository (6 Tiers)</h3>
-            {learnings.length === 0 ? <div>No recorded learnings yet.</div> : learnings.map((l) => (
-              <div key={l.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                <span className="badge">{l.tier}</span> <strong>{l.title}</strong> — {l.rule_text}
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Origin: {l.origin} | Confidence: {l.confidence}</div>
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Semantic Vector Search (Local 128-Dim Embeddings)</h3>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input placeholder="Search scripts, hooks, or concepts..." value={vectorQuery} onChange={(e) => setVectorQuery(e.target.value)} />
+                <button className="btn btn-primary" onClick={async () => {
+                  const hits = await apiGet<any[]>(`/api/v1/vectors/search?q=${encodeURIComponent(vectorQuery)}`);
+                  setVectorHits(hits);
+                }}>Search</button>
               </div>
-            ))}
+              {vectorHits.map((h) => (
+                <div key={h.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 12 }}>
+                  <span className="badge">{(h.similarity * 100).toFixed(1)}% match</span> <strong>[{h.namespace}] {h.ref_id}</strong> — {h.text.slice(0, 180)}
+                </div>
+              ))}
+            </div>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Continuous Intelligence Repository (6 Tiers)</h3>
+              {learnings.length === 0 ? <div>No recorded learnings yet.</div> : learnings.map((l) => (
+                <div key={l.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                  <span className="badge">{l.tier}</span> <strong>{l.title}</strong> — {l.rule_text}
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Origin: {l.origin} | Confidence: {l.confidence}</div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -517,22 +575,57 @@ export function App() {
         )}
 
         {page === 'claude' && claude && (
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>Hybrid Claude & Intelligent Token Governor</h3>
-            <div>Mode: <span className="badge">{claude.mode}</span> (Default: LocalOnly)</div>
-            <div style={{ marginTop: 8, fontSize: 13 }}>
-              Weekly Budget: ${claude.weekly_budget_usd.toFixed(2)} — Mon (35%): ${claude.monday_cap_usd.toFixed(2)} |
-              Tue (35%): ${claude.tuesday_cap_usd.toFixed(2)} | Wed (20%): ${claude.wednesday_cap_usd.toFixed(2)} |
-              Reserve (10%): ${claude.emergency_reserve_usd.toFixed(2)}
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Hybrid Claude & Intelligent Token Governor</h3>
+              <div>Mode: <span className="badge">{claude.mode}</span> (Default: LocalOnly)</div>
+              <div style={{ marginTop: 8, fontSize: 13 }}>
+                Weekly Budget: ${claude.weekly_budget_usd.toFixed(2)} — Mon (35%): ${claude.monday_cap_usd.toFixed(2)} |
+                Tue (35%): ${claude.tuesday_cap_usd.toFixed(2)} | Wed (20%): ${claude.wednesday_cap_usd.toFixed(2)} |
+                Reserve (10%): ${claude.emergency_reserve_usd.toFixed(2)}
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                {['LocalOnly', 'HybridEco', 'HybridCreative', 'HybridMaximum'].map((m) => (
+                  <button key={m} className="btn" onClick={async () => {
+                    await apiPost('/api/v1/claude', { mode: m, weekly_budget_usd: Number(budgetInput) || 25 });
+                    refreshCurrent('claude');
+                  }}>{m}</button>
+                ))}
+                <input style={{ width: 100 }} value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} />
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-              {['LocalOnly', 'HybridEco', 'HybridCreative', 'HybridMaximum'].map((m) => (
-                <button key={m} className="btn" onClick={async () => {
-                  await apiPost('/api/v1/claude', { mode: m, weekly_budget_usd: Number(budgetInput) || 25 });
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>OS Credential Vault (DPAPI / Keychain)</h3>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
+                Anthropic API Key stored: <strong>{vaultStatus?.anthropic_api_key_set ? 'YES (Encrypted in OS Vault)' : 'NOT SET'}</strong>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input type="password" placeholder="sk-ant-api03-..." value={claudeKeyInput} onChange={(e) => setClaudeKeyInput(e.target.value)} />
+                <button className="btn btn-primary" onClick={async () => {
+                  if (!claudeKeyInput.trim()) return;
+                  await apiPost('/api/v1/vault/secret', { key_name: 'anthropic_api_key', value: claudeKeyInput.trim() });
+                  setClaudeKeyInput('');
                   refreshCurrent('claude');
-                }}>{m}</button>
-              ))}
-              <input style={{ width: 100 }} value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} />
+                }}>Save to OS Vault</button>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Test Live Hybrid Consultation (Auto-Fallback to Local AI)</h3>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input value={consultPrompt} onChange={(e) => setConsultPrompt(e.target.value)} />
+                <button className="btn btn-primary" onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/claude/consult', { agent_id: 'ceo', prompt: consultPrompt });
+                  setConsultResult(res);
+                }}>Consult</button>
+              </div>
+              {consultResult && (
+                <div style={{ marginTop: 10, fontSize: 12 }}>
+                  <span className="badge">{consultResult.provider}</span> {consultResult.fallback_reason ? `(${consultResult.fallback_reason})` : ''}
+                  <pre style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{consultResult.content}</pre>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -610,7 +703,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.1)</h3>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.2)</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>

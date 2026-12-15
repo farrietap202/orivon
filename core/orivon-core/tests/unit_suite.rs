@@ -108,7 +108,7 @@ fn test_updater_semver_and_config_persistence() {
     let pool = db::open_in_memory().unwrap();
     let cfg = updater::get_update_config(&pool).unwrap();
     assert_eq!(cfg.repo, "farrietap202/orivon");
-    assert_eq!(cfg.current_version, "0.1.1");
+    assert_eq!(cfg.current_version, "0.1.2");
     assert!(!cfg.has_token);
 
     let updated = updater::set_update_config(&pool, "farrietap202/orivon", Some("ghp_demo"), "owner").unwrap();
@@ -137,4 +137,38 @@ fn test_audio_mix_zero_clipping_and_runtime_tools_probe() {
 
     let tools = runtime_tools::detect_runtime_tools(dir.path());
     assert!(tools.ffmpeg_path.is_none() || tools.ffmpeg_path.is_some());
+}
+
+#[test]
+fn test_vault_vector_store_and_autonomous_tick() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("orivon_b2.db");
+    let pool = bootstrap_enterprise(&db_path).unwrap();
+
+    // 1. OS Vault store/retrieve/delete
+    let backend = vault::store_secret(dir.path(), "anthropic_api_key", "sk-ant-test-secret-01").unwrap();
+    assert!(!backend.is_empty());
+    assert!(vault::has_secret(dir.path(), "anthropic_api_key"));
+    assert_eq!(
+        vault::get_secret(dir.path(), "anthropic_api_key").as_deref(),
+        Some("sk-ant-test-secret-01")
+    );
+    vault::delete_secret(dir.path(), "anthropic_api_key").unwrap();
+    assert!(!vault::has_secret(dir.path(), "anthropic_api_key"));
+
+    // 2. Vector store indexing + cosine similarity + originality gate
+    vector_store::index_document(&pool, "scripts", "ep_1", "Aeroelastic bridge resonance and Von Karman vortices").unwrap();
+    vector_store::index_document(&pool, "scripts", "ep_2", "How honeybees optimize floral foraging paths").unwrap();
+    let hits = vector_store::search_similar(&pool, Some("scripts"), "Von Karman vortices on a bridge", 2).unwrap();
+    assert_eq!(hits[0].ref_id, "ep_1");
+    assert!(hits[0].similarity > hits[1].similarity);
+
+    // 3. Autonomous Loop forced tick + LocalOnly fallback
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let tick = rt
+        .block_on(autonomous_loop::run_autonomous_tick(&pool, dir.path(), true))
+        .unwrap();
+    assert!(tick.executed);
+    assert!(tick.project_id.is_some());
+    assert!(tick.quality_score.unwrap() >= 85.0);
 }

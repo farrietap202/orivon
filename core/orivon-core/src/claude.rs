@@ -1,11 +1,14 @@
 use crate::db::DbPool;
+use crate::local_llm;
 use crate::security;
+use crate::vault;
 use anyhow::Result;
 use chrono::{Datelike, Utc, Weekday};
 use chrono_tz::America::Costa_Rica;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,4 +284,121 @@ pub fn authorize_claude_consultation(
         reason: "Authorized within Token Governor window".into(),
         estimated_cost_usd: est_cost,
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveConsultResponse {
+    pub provider: String,
+    pub used_claude: bool,
+    pub fallback_reason: Option<String>,
+    pub content: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+}
+
+/// Live hybrid consultation: checks Governor & OS Vault `anthropic_api_key`, invokes official
+/// Anthropic Messages API with prompt caching, and falls back transparently to Local LLM.
+pub async fn consult_claude_live(
+    db: &DbPool,
+    workspace_dir: &Path,
+    agent_id: &str,
+    day_label: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    emergency_override: bool,
+) -> LiveConsultResponse {
+    let est_in = (system_prompt.len() + user_prompt.len()) as i64 / 4 + 32;
+    let est_out = 400i64;
+    let gov = authorize_claude_consultation(db, agent_id, day_label, est_in, est_out, emergency_override)
+        .unwrap_or(ClaudeConsultationOutcome {
+            allowed_external: false,
+            fallback_to_local: true,
+            reason: "Governor unavailable".into(),
+            estimated_cost_usd: 0.0,
+        });
+
+    if !gov.allowed_external {
+        let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", system_prompt, user_prompt).await;
+        return LiveConsultResponse {
+            provider: local.provider,
+            used_claude: false,
+            fallback_reason: Some(gov.reason),
+            content: local.content,
+            input_tokens: est_in,
+            output_tokens: 0,
+        };
+    }
+
+    let Some(api_key) = vault::get_secret(workspace_dir, "anthropic_api_key") else {
+        let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", system_prompt, user_prompt).await;
+        return LiveConsultResponse {
+            provider: local.provider,
+            used_claude: false,
+            fallback_reason: Some("anthropic_api_key not set in OS Vault; fell back to local AI".into()),
+            content: local.content,
+            input_tokens: est_in,
+            output_tokens: 0,
+        };
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    let payload = serde_json::json!({
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 512,
+        "system": [{
+            "type": "text",
+            "text": system_prompt,
+            "cache_control": {"type": "ephemeral"}
+        }],
+        "messages": [{"role": "user", "content": user_prompt}]
+    });
+
+    match client
+        .post("https://api.anthropic.com/v1/messages")
+        .header("x-api-key", api_key.trim())
+        .header("anthropic-version", "2023-06-01")
+        .json(&payload)
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                let txt = json.pointer("/content/0/text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let real_in = json.pointer("/usage/input_tokens").and_then(|v| v.as_i64()).unwrap_or(est_in);
+                let real_out = json.pointer("/usage/output_tokens").and_then(|v| v.as_i64()).unwrap_or(est_out);
+                let cache_hit = json.pointer("/usage/cache_read_input_tokens").and_then(|v| v.as_i64()).unwrap_or(0) > 0;
+                let real_cost = estimate_request_cost_usd(real_in, real_out, cache_hit);
+                if let Ok(conn) = db.lock() {
+                    let _ = conn.execute(
+                        "INSERT INTO token_ledger (id, provider, agent_id, day_of_week, input_tokens, output_tokens, cost_usd, is_estimated, cache_hit, created_at)
+                         VALUES (?1,'claude',?2,?3,?4,?5,?6,0,?7,?8)",
+                        params![Uuid::new_v4().to_string(), agent_id, day_label, real_in, real_out, real_cost, cache_hit as i32, Utc::now().to_rfc3339()],
+                    );
+                }
+                return LiveConsultResponse {
+                    provider: "anthropic_claude_official".into(),
+                    used_claude: true,
+                    fallback_reason: None,
+                    content: txt,
+                    input_tokens: real_in,
+                    output_tokens: real_out,
+                };
+            }
+        }
+        _ => {}
+    }
+
+    let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", system_prompt, user_prompt).await;
+    LiveConsultResponse {
+        provider: local.provider,
+        used_claude: false,
+        fallback_reason: Some("Anthropic API request failed or offline; fell back to local AI".into()),
+        content: local.content,
+        input_tokens: est_in,
+        output_tokens: 0,
+    }
 }

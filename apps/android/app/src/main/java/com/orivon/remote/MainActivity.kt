@@ -162,6 +162,20 @@ fun OrivonRemoteApp(client: OrivonClient) {
                                     Text("Actualizar App")
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        val res = client.postJson("/api/v1/autonomy/tick", JSONObject().put("force_production", true))
+                                        statusMsg = "Autonomy (${res.optString("llm_provider_used")}): ${res.optString("verdict")}"
+                                        refresh()
+                                    } catch (e: Exception) {
+                                        statusMsg = e.message ?: "Autonomy error"
+                                    }
+                                }
+                            }) {
+                                Text("Ejecutar Ciclo Autónomo")
+                            }
                         }
                     }
                 }
