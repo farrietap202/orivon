@@ -4,3 +4,4 @@
 - **Platform Brand**: Orivon
 - **Media Brand**: PrismaOculto (*Ciencia Visual y Fenómenos Ocultos*)
 - **Repository**: `https://github.com/farrietap202/orivon` (private)
+- **Release Pipeline**: Single `VERSION` source + tag-triggered workflow that publishes Windows, macOS (Apple Silicon + Intel) and Android together to `farrietap202/orivon-releases` (see `docs/RELEASING.md`). Desktop updater verifies `SHA256SUMS.txt`.

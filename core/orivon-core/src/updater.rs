@@ -8,7 +8,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
 
-pub const APP_VERSION: &str = "0.2.2";
+/// Comes from the workspace version, which `scripts/bump-version.mjs` keeps equal to the root VERSION file.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_UPDATE_REPO: &str = "farrietap202/orivon-releases";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -288,6 +289,26 @@ pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult
     }
 }
 
+/// For a public asset URL `https://github.com/{owner}/{repo}/releases/download/{tag}/{name}`
+/// returns the URL of `SHA256SUMS.txt` in the same release.
+pub fn sibling_checksums_url(download_url: &str) -> Option<String> {
+    if !download_url.starts_with("https://github.com/") || !download_url.contains("/releases/download/") {
+        return None;
+    }
+    let (base, _name) = download_url.rsplit_once('/')?;
+    Some(format!("{base}/SHA256SUMS.txt"))
+}
+
+/// Parses `sha256sum` output (`<hex>  <name>` or `<hex> *<name>`) and returns the hash for `asset_name`.
+pub fn expected_sha256_from_sums(sums: &str, asset_name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        (name == asset_name && hash.len() == 64).then(|| hash.to_lowercase())
+    })
+}
+
 pub async fn download_and_install_update(
     db: &DbPool,
     workspace_dir: &Path,
@@ -347,6 +368,28 @@ pub async fn download_and_install_update(
     hasher.update(&bytes);
     let sha256 = hex::encode(hasher.finalize());
 
+    // Every release published by .github/workflows/release.yml carries SHA256SUMS.txt next to
+    // the assets. Refuse to save or launch an installer whose hash does not match it.
+    let mut checksum_verified = false;
+    if let Some(sums_url) = sibling_checksums_url(download_url) {
+        let sums_client = reqwest::Client::builder()
+            .user_agent("Orivon-Updater")
+            .timeout(std::time::Duration::from_secs(30))
+            .build()?;
+        if let Ok(resp) = sums_client.get(&sums_url).send().await {
+            if resp.status().is_success() {
+                let sums = resp.text().await.unwrap_or_default();
+                if let Some(expected) = expected_sha256_from_sums(&sums, &safe_name) {
+                    anyhow::ensure!(
+                        expected.eq_ignore_ascii_case(&sha256),
+                        "Checksum mismatch for {safe_name}: expected {expected}, got {sha256}. Update discarded."
+                    );
+                    checksum_verified = true;
+                }
+            }
+        }
+    }
+
     let updates_dir = workspace_dir.join("updates");
     std::fs::create_dir_all(&updates_dir)?;
     let out_path = updates_dir.join(&safe_name);
@@ -369,7 +412,7 @@ pub async fn download_and_install_update(
         "download_update",
         &safe_name,
         true,
-        &format!("SHA256={sha256} launched={launched}"),
+        &format!("SHA256={sha256} verified={checksum_verified} launched={launched}"),
     )?;
 
     Ok(UpdateDownloadResult {

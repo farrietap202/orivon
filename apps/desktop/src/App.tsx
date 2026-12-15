@@ -1725,7 +1725,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>{tr('Actualizador Automático Orivon (v0.2.2)', 'Orivon Auto-Updater (v0.2.2)')}</h3>
+                <h3 style={{ margin: 0 }}>{tr(`Actualizador Automático Orivon (v${__APP_VERSION__})`, `Orivon Auto-Updater (v${__APP_VERSION__})`)}</h3>
                 <button className="btn" disabled={updateInstallBusy} onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>

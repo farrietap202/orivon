@@ -1,6 +1,7 @@
 package com.orivon.remote.data
 
 import android.content.Context
+import com.orivon.remote.BuildConfig
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -41,7 +42,7 @@ data class AndroidUpdateStatus(
 
 class OrivonClient(private val context: Context) {
     private val prefs = context.getSharedPreferences("orivon_remote_prefs", Context.MODE_PRIVATE)
-    val appVersion = "0.2.2"
+    val appVersion: String = BuildConfig.VERSION_NAME
     val defaultUpdateRepo = "farrietap202/orivon-releases"
     @Volatile var lastActiveRoute: String = ""
 

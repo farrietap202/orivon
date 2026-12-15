@@ -14,3 +14,7 @@
 
 ## ADR-004: Local-Only Default & Official APIs Only
 - **Decision**: Claude integration defaults to `LocalOnly` (disabled). Social adapters use official OAuth/REST contracts only and emit ready-to-publish draft bundles whenever credentials or platform audits are pending.
+
+## ADR-005: Synchronized Multiplatform Releases
+- **Context**: Windows `.exe` and Android `.apk` were built and uploaded by hand to `farrietap202/orivon-releases`; macOS DMGs never reached it, and the version lived in 9 places.
+- **Decision**: Root `VERSION` is the single source (`scripts/bump-version.mjs`). A tag push runs one workflow that builds Windows, macOS (Apple Silicon + Intel) and Android in parallel and publishes all assets in one release only if every build succeeds. Android keeps the existing signing key so installed apps keep updating. See `docs/RELEASING.md`.

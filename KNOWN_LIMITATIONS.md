@@ -12,3 +12,5 @@
    - Local desktop processes cannot execute while the machine is powered off. Thursday–Sunday scheduled posts must be pre-uploaded to native platform scheduling queues on Wednesday or routed through an explicitly authorized remote relay (e.g., Cloudflare Worker/Tunnel).
 4. **Legal Trademark Clearance**:
    - Preliminary web/GitHub searches found no conflicting open-source AI video OS named "Orivon" or channel named "VektorLab", which is not a formal legal trademark search.
+5. **macOS Notarization**:
+   - DMGs are ad-hoc signed but not notarized (no Apple Developer account yet). First launch requires right-click → Open or `xattr -cr /Applications/Orivon.app`.

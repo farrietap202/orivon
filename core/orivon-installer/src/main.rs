@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 static DESKTOP_EXE: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/target/release/orivon-desktop.exe");
-static WEBVIEW2_DLL: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/target/release/WebView2Loader.dll");
+// Empty when the desktop exe links the WebView2 loader statically (MSVC builds); see build.rs.
+static WEBVIEW2_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/WebView2Loader.dll"));
 static API_EXE: &[u8] = include_bytes!("../../../target/release/orivon-api.exe");
 static ICON_ICO: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/icons/icon.ico");
 
@@ -58,7 +59,9 @@ fn main() -> Result<()> {
     let icon_path = install_dir.join("orivon.ico");
 
     std::fs::write(&desktop_path, DESKTOP_EXE)?;
-    std::fs::write(&webview_dll_path, WEBVIEW2_DLL)?;
+    if !WEBVIEW2_DLL.is_empty() {
+        std::fs::write(&webview_dll_path, WEBVIEW2_DLL)?;
+    }
     std::fs::write(&api_path, API_EXE)?;
     std::fs::write(&icon_path, ICON_ICO)?;
 

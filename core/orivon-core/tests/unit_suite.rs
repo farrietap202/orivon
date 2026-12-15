@@ -314,3 +314,42 @@ fn test_gemini_image_disabled_by_default_and_vault() {
     assert!(security::validate_device_token(&pool, &dev_token, true).unwrap());
     assert!(security::redeem_pairing_pin(&pool, &pin, "Replay Phone").is_err());
 }
+
+#[test]
+fn test_release_assets_and_checksums_match_unified_workflow() {
+    // Asset names produced by .github/workflows/release.yml
+    let v = updater::APP_VERSION;
+    let base = format!("https://github.com/farrietap202/orivon-releases/releases/download/v{v}");
+    let names = [
+        format!("Orivon-Setup-{v}-x64.exe"),
+        format!("Orivon-{v}-macos-apple-silicon.dmg"),
+        format!("Orivon-{v}-macos-intel.dmg"),
+        format!("Orivon-CEO-Remote-{v}.aab"),
+        format!("Orivon-CEO-Remote-{v}.apk"),
+        "SHA256SUMS.txt".to_string(),
+        "latest.json".to_string(),
+    ];
+    let assets: Vec<serde_json::Value> = names
+        .iter()
+        .map(|n| serde_json::json!({"name": n, "browser_download_url": format!("{base}/{n}")}))
+        .collect();
+
+    let pick = |p: &str| updater::select_asset_for_platform(&assets, p, false).0.unwrap();
+    assert_eq!(pick("windows"), names[0]);
+    assert_eq!(pick("macos-arm64"), names[1]);
+    assert_eq!(pick("macos-x64"), names[2]);
+    assert_eq!(pick("android"), names[4], "Android must get the installable APK, not the AAB");
+
+    let url = format!("{base}/{}", names[0]);
+    assert_eq!(
+        updater::sibling_checksums_url(&url).unwrap(),
+        format!("{base}/SHA256SUMS.txt")
+    );
+    assert!(updater::sibling_checksums_url("https://api.github.com/repos/x/y/releases/assets/1").is_none());
+
+    let h = "a".repeat(64);
+    let sums = format!("{h}  {}\n{}  *{}\n", names[0], "b".repeat(64), names[4]);
+    assert_eq!(updater::expected_sha256_from_sums(&sums, &names[0]).unwrap(), h);
+    assert_eq!(updater::expected_sha256_from_sums(&sums, &names[4]).unwrap(), "b".repeat(64));
+    assert!(updater::expected_sha256_from_sums(&sums, "other.exe").is_none());
+}
