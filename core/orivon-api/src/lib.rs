@@ -56,7 +56,7 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
         "platform": "Orivon",
-        "media_brand": "VektorLab",
+        "media_brand": "PrismaOculto",
         "version": updater::APP_VERSION,
         "lan_endpoint": format!("http://{lan_ip}:47821")
     }))
@@ -76,7 +76,7 @@ pub fn spawn_lan_discovery_beacon() {
                     let lan_ip = security::detect_local_lan_ip();
                     let reply = serde_json::json!({
                         "service": "orivon",
-                        "brand": "VektorLab",
+                        "brand": "PrismaOculto",
                         "version": updater::APP_VERSION,
                         "endpoint": format!("http://{lan_ip}:47821"),
                         "update_repo": updater::DEFAULT_UPDATE_REPO
@@ -104,7 +104,7 @@ async fn get_dashboard(
 
     Ok(Json(serde_json::json!({
         "platform_brand": "Orivon",
-        "media_brand": "VektorLab",
+        "media_brand": "PrismaOculto",
         "niche": "Visual Science & Hidden Phenomena",
         "emergency_stop": emergency_stop,
         "agents_total": agents_list.len(),
@@ -176,7 +176,7 @@ async fn produce_ep(
         let _ = gemini_images::generate_image_if_enabled(
             &st.db,
             &st.workspace_dir,
-            &format!("VektorLab science visual thumbnail: {}", body.title),
+            &format!("PrismaOculto science visual thumbnail: {}", body.title),
             "16:9",
             std::path::Path::new(thumb),
         )
@@ -368,13 +368,14 @@ async fn issue_android_qr_ep(
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let tunnel = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
     let lan_ip = security::detect_local_lan_ip();
-    let endpoint = tunnel
-        .remote_endpoint_url
-        .filter(|u| !u.trim().is_empty())
-        .unwrap_or_else(|| format!("http://{lan_ip}:47821"));
+    let lan_endpoint = format!("http://{lan_ip}:47821");
+    let remote_endpoint = tunnel.remote_endpoint_url.filter(|u| !u.trim().is_empty());
+    let endpoint = remote_endpoint.clone().unwrap_or_else(|| lan_endpoint.clone());
     let qr_payload = serde_json::json!({
-        "orivon_android_pair_v": 1,
+        "orivon_android_pair_v": 2,
         "endpoint": endpoint,
+        "lan_endpoint": lan_endpoint,
+        "remote_endpoint": remote_endpoint.clone().unwrap_or_default(),
         "token": token,
         "read_only": body.read_only,
         "update_repo": updater::DEFAULT_UPDATE_REPO
@@ -382,6 +383,8 @@ async fn issue_android_qr_ep(
     Ok(Json(serde_json::json!({
         "token": token,
         "endpoint": endpoint,
+        "lan_endpoint": lan_endpoint,
+        "remote_endpoint": remote_endpoint,
         "lan_ip": lan_ip,
         "qr_payload": qr_payload.to_string()
     })))
@@ -397,15 +400,15 @@ async fn create_pair_pin_ep(
     let tunnel = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
     let lan_ip = security::detect_local_lan_ip();
     let lan_endpoint = format!("http://{lan_ip}:47821");
-    let endpoint = tunnel
-        .remote_endpoint_url
-        .filter(|u| !u.trim().is_empty())
-        .unwrap_or_else(|| lan_endpoint.clone());
+    let remote_endpoint = tunnel.remote_endpoint_url.filter(|u| !u.trim().is_empty());
+    let endpoint = remote_endpoint.clone().unwrap_or_else(|| lan_endpoint.clone());
     Ok(Json(serde_json::json!({
         "pin": pin,
         "expires_at": expires_at,
         "lan_ip": lan_ip,
         "lan_endpoint": lan_endpoint,
+        "remote_endpoint": remote_endpoint,
+        "tunnel_running": tunnel.tunnel_running,
         "endpoint": endpoint
     })))
 }
@@ -424,9 +427,14 @@ async fn redeem_pair_pin_ep(
     let token = security::redeem_pairing_pin(&st.db, &body.pin, dev)
         .map_err(|e| err_resp(StatusCode::UNAUTHORIZED, e.to_string()))?;
     let lan_ip = security::detect_local_lan_ip();
+    let lan_endpoint = format!("http://{lan_ip}:47821");
+    let tunnel = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
+    let remote_endpoint = tunnel.remote_endpoint_url.filter(|u| !u.trim().is_empty());
     Ok(Json(serde_json::json!({
         "token": token,
-        "endpoint": format!("http://{lan_ip}:47821"),
+        "endpoint": lan_endpoint,
+        "lan_endpoint": lan_endpoint,
+        "remote_endpoint": remote_endpoint.unwrap_or_default(),
         "read_only": false,
         "update_repo": updater::DEFAULT_UPDATE_REPO
     })))
@@ -959,7 +967,9 @@ async fn preview_gemini_image_ep(
     check_media_auth(&st, &headers, &q)?;
     let path = st.workspace_dir.join("renders").join("gemini_test_preview.png");
     let bytes = std::fs::read(&path).map_err(|_| err_resp(StatusCode::NOT_FOUND, "No Gemini preview image yet"))?;
-    let mime = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+    let mime = if bytes.starts_with(b"<svg") || bytes.starts_with(b"<?xml") {
+        "image/svg+xml"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         "image/jpeg"
     } else if bytes.starts_with(b"RIFF") {
         "image/webp"
@@ -980,6 +990,27 @@ struct GeminiConsultReq {
     task_kind: Option<String>,
     prompt: String,
     save_learning: Option<bool>,
+}
+
+async fn start_tunnel_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<remote_tunnel::TunnelStatus>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    remote_tunnel::start_quick_tunnel(&st.db, &st.workspace_dir)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))
+}
+
+async fn stop_tunnel_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<remote_tunnel::TunnelStatus>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    remote_tunnel::stop_quick_tunnel(&st.db)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir)))
 }
 
 async fn consult_gemini_brain_ep(
@@ -1050,6 +1081,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/social/triage", post(social_triage_ep))
         .route("/api/v1/tunnel/status", get(tunnel_status_ep))
         .route("/api/v1/tunnel/config", post(tunnel_config_ep))
+        .route("/api/v1/tunnel/start", post(start_tunnel_ep))
+        .route("/api/v1/tunnel/stop", post(stop_tunnel_ep))
         .route("/api/v1/nodes", get(list_nodes_ep))
         .route("/api/v1/nodes/pair", post(pair_node_ep))
         .route("/api/v1/nodes/:id/dispatch", post(dispatch_node_ep))

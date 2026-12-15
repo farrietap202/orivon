@@ -21,6 +21,7 @@ interface Props {
   learnings?: any[];
   autonomy?: any;
   lang: 'en' | 'es';
+  isVisible?: boolean;
   busyAction?: boolean;
   onToggleAgent: (id: string, enabled: boolean) => Promise<void>;
   onRunAutonomyNow?: () => Promise<void>;
@@ -170,6 +171,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
   learnings = [],
   autonomy,
   lang,
+  isVisible = true,
   busyAction = false,
   onToggleAgent,
   onRunAutonomyNow,
@@ -236,7 +238,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
             createdAt: p.created_at || new Date().toISOString(),
             summary: `Nicho: ${p.niche} | Potencial viral estimado: ${Math.round(p.viral_prediction_score || 0)}% | Estado: ${p.status}`,
             content:
-              `PROYECTO: ${p.title}\nID: ${p.id}\nMARCA: VektorLab\nPILAR: ${p.pillar}\nPOTENCIAL PREDICTIVO INTERNO: ${p.viral_prediction_score}%\n\nGUION Y ESCENAS:\n${bodyLines || JSON.stringify(p.script, null, 2)}`,
+              `PROYECTO: ${p.title}\nID: ${p.id}\nMARCA: PrismaOculto\nPILAR: ${p.pillar}\nPOTENCIAL PREDICTIVO INTERNO: ${p.viral_prediction_score}%\n\nGUION Y ESCENAS:\n${bodyLines || JSON.stringify(p.script, null, 2)}`,
           });
         }
       });
@@ -265,12 +267,12 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
         seeded.push({
           id: 'brief-daily-0',
           printerId: 'printer-north',
-          title: 'Acta Operativa Semanal — Orivon / VektorLab',
+          title: 'Acta Operativa Semanal — Orivon / PrismaOculto',
           author: '#01 CEO & #02 COO',
           department: 'Dirección Ejecutiva',
           createdAt: new Date().toISOString(),
           summary: `${dashboard.agents_active}/${dashboard.agents_total} agentes activos • Zona: America/Costa_Rica`,
-          content: `ACTA EJECUTIVA ORIVON\nMarca Audiovisual: VektorLab (${dashboard.niche})\nAgentes Activos: ${dashboard.agents_active}/${dashboard.agents_total}\nProyectos: ${dashboard.projects_count}\nPublicaciones Programadas: ${dashboard.scheduled_posts_count}\nVentana Costa Rica: ${dashboard?.cadence?.operational_phase || 'Activa'}`,
+          content: `ACTA EJECUTIVA ORIVON\nMarca Audiovisual: PrismaOculto (${dashboard.niche})\nAgentes Activos: ${dashboard.agents_active}/${dashboard.agents_total}\nProyectos: ${dashboard.projects_count}\nPublicaciones Programadas: ${dashboard.scheduled_posts_count}\nVentana Costa Rica: ${dashboard?.cadence?.operational_phase || 'Activa'}`,
         });
       }
 
@@ -559,15 +561,56 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
     staticBgRef.current = off;
   }, [deskSlots, lang]);
 
-  // Low-CPU 2D animation loop (15 or 30 FPS, pauses when tab hidden)
+  // Keep logical background progression alive while user visits other tabs (zero canvas draw cost!)
   useEffect(() => {
+    if (isVisible || paused || emergency) return;
+    const id = window.setInterval(() => {
+      const sim = simRef.current;
+      const lines = lang === 'es' ? DIALOGUES_ES : DIALOGUES_EN;
+      for (let i = 0; i < sim.length; i++) {
+        const a = sim[i];
+        if (!a.data.enabled) continue;
+        if (a.state === 'working') {
+          a.timer -= 15;
+          if (a.timer <= 0) {
+            const pool = lines[a.data.department] || ['Working...'];
+            const phrase = pool[Math.floor(Math.random() * pool.length)];
+            a.activityDetailEs = `En escritorio: ${phrase}`;
+            a.activityDetailEn = `At desk: ${phrase}`;
+            a.timer = 45 + Math.floor(Math.random() * 55);
+          }
+        } else if (a.state === 'walking_to_peer' || a.state === 'walking_to_printer' || a.state === 'walking_home') {
+          a.x = a.targetX;
+          a.y = a.targetY;
+          if (a.state === 'walking_home') {
+            a.state = 'working';
+            a.timer = 50;
+          } else {
+            a.state = 'walking_home';
+            a.targetX = a.homeX;
+            a.targetY = a.homeY;
+          }
+        } else {
+          a.state = 'walking_home';
+          a.targetX = a.homeX;
+          a.targetY = a.homeY;
+          a.bubble = null;
+        }
+      }
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [isVisible, paused, emergency, lang]);
+
+  // Low-CPU 2D animation loop (15 or 30 FPS, pauses when tab hidden or on another view)
+  useEffect(() => {
+    if (!isVisible) return;
     let rafId = 0;
     let lastDraw = 0;
     let tickCount = 0;
 
     const frame = (now: number) => {
       rafId = requestAnimationFrame(frame);
-      if (document.hidden || paused) return;
+      if (document.hidden || paused || !isVisible) return;
       const intervalMs = 1000 / fpsMode;
       if (now - lastDraw < intervalMs) return;
       lastDraw = now;
@@ -673,7 +716,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
               a.timer = fpsMode === 15 ? 24 : 48;
               const pid = a.targetPrinterId || 'printer-north';
               printFlashRef.current[pid] = 28;
-              const topic = projects[0]?.title || 'VektorLab Visual Science';
+              const topic = projects[0]?.title || 'PrismaOculto Visual Science';
               const sheetTitle =
                 lang === 'es'
                   ? `Reporte #${String(a.data.code).padStart(2, '0')} (${a.data.name})`
@@ -931,11 +974,11 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
       ctx.fillStyle = '#22d3ee';
       ctx.font = 'bold 11.5px Inter, sans-serif';
       const activeCount = sim.filter((s) => s.data.enabled).length;
-      const latestProj = projects[0]?.title || (lang === 'es' ? 'VektorLab Listo para Operar' : 'VektorLab Ready');
+      const latestProj = projects[0]?.title || (lang === 'es' ? 'PrismaOculto Listo para Operar' : 'PrismaOculto Ready');
       const bannerTxt =
         lang === 'es'
-          ? `VEKTORLAB SALA ÚNICA EN VIVO  •  ${activeCount}/37 Empleados Activos  •  Hojas impresas: ${printedSheets.length}  •  Último: ${latestProj}  •  ${emergency ? 'PARADA DE EMERGENCIA' : 'OPERACIÓN LISTA'}`
-          : `VEKTORLAB LIVE OPEN FLOOR  •  ${activeCount}/37 Agents Online  •  Printed Sheets: ${printedSheets.length}  •  Latest: ${latestProj}  •  ${emergency ? 'EMERGENCY STOP' : 'READY'}`;
+          ? `PRISMAOCULTO SALA ÚNICA EN VIVO  •  ${activeCount}/37 Empleados Activos  •  Hojas impresas: ${printedSheets.length}  •  Último: ${latestProj}  •  ${emergency ? 'PARADA DE EMERGENCIA' : 'OPERACIÓN LISTA'}`
+          : `PRISMAOCULTO LIVE OPEN FLOOR  •  ${activeCount}/37 Agents Online  •  Printed Sheets: ${printedSheets.length}  •  Latest: ${latestProj}  •  ${emergency ? 'EMERGENCY STOP' : 'READY'}`;
       ctx.fillText(bannerTxt.slice(0, 125), 34, CANVAS_H - 31);
 
       // Speech bubbles rendered on top
@@ -959,7 +1002,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [fpsMode, paused, emergency, lang, projects, selectedId, hoveredId, activePrinterId, activeBinId, printedSheets.length]);
+  }, [isVisible, fpsMode, paused, emergency, lang, projects, selectedId, hoveredId, activePrinterId, activeBinId, printedSheets.length]);
 
   function getCanvasCoords(e: React.MouseEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current;

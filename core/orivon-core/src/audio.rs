@@ -104,8 +104,10 @@ fn try_native_os_tts(narration: &str, language: &str, out_wav: &Path) -> Option<
             out_wav.to_string_lossy().replace('\'', "''"),
             clean_text
         );
-        if let Ok(st) = Command::new("powershell")
+        if let Ok(st) = crate::hardware::quiet_cmd("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
         {
             if st.success() && out_wav.exists() {

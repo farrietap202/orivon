@@ -9,8 +9,8 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const DEFAULT_GEMINI_IMAGE_MODEL: &str = "gemini-2.5-flash-image";
-pub const DEFAULT_GEMINI_BRAIN_MODEL: &str = "gemini-2.5-flash";
+pub const DEFAULT_GEMINI_IMAGE_MODEL: &str = "gemini-3.1-flash-lite-image";
+pub const DEFAULT_GEMINI_BRAIN_MODEL: &str = "gemini-3.8-flash";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeminiImageConfig {
@@ -354,9 +354,8 @@ pub async fn generate_image_if_enabled(
 
     let mut candidates = vec![
         cfg.model.clone(),
-        "gemini-2.5-flash-image".into(),
-        "gemini-2.5-flash-image-preview".into(),
         "gemini-3.1-flash-lite-image".into(),
+        "gemini-2.5-flash-image".into(),
         "imagen-4.0-generate-001".into(),
     ];
     let mut seen = std::collections::HashSet::new();
@@ -364,6 +363,7 @@ pub async fn generate_image_if_enabled(
 
     let mut last_err = String::new();
     let mut saw_not_found = false;
+    let mut saw_quota = false;
 
     for cand in &candidates {
         match try_image_model(&client, api_key.trim(), cand, prompt, aspect_ratio).await {
@@ -380,7 +380,6 @@ pub async fn generate_image_if_enabled(
                         reason: format!("Error escribiendo imagen: {e}"),
                     };
                 }
-                // Persist working model automatically if fallback succeeded
                 if cand != &cfg.model {
                     let _ = set_full_config(
                         db,
@@ -415,7 +414,10 @@ pub async fn generate_image_if_enabled(
                     saw_not_found = true;
                     continue;
                 }
-                // Auth (401/403) or rate-limit (429): stop cascading on same key unless 404
+                if code == 429 {
+                    saw_quota = true;
+                    continue;
+                }
                 if code == 401 || code == 403 {
                     break;
                 }
@@ -423,8 +425,8 @@ pub async fn generate_image_if_enabled(
         }
     }
 
-    // Dynamic discovery via /v1beta/models if presets returned 404
-    if saw_not_found {
+    // Dynamic discovery via /v1beta/models if presets returned 404 or 429
+    if saw_not_found || saw_quota {
         let discovered = discover_gemini_models(&client, api_key.trim(), true).await;
         for cand in discovered.into_iter().filter(|m| !seen.contains(m)).take(3) {
             if let Ok(bytes) = try_image_model(&client, api_key.trim(), &cand, prompt, aspect_ratio).await {
@@ -449,6 +451,56 @@ pub async fn generate_image_if_enabled(
                         bytes_written: bytes.len(),
                         reason: format!("Imagen generada con éxito vía modelo descubierto ({cand})"),
                     };
+                }
+            }
+        }
+    }
+
+    // Free-Tier graceful fallback: when native raster image models return 429 quota exceeded,
+    // ask Gemini 3.8 Flash (text tier) to craft a crisp 1280x720 SVG scientific illustration.
+    if saw_quota || saw_not_found {
+        let svg_prompt = format!(
+            "Crea una ilustración científica vectorial SVG profesional en formato 16:9 (viewBox=\"0 0 1280 720\") con fondo oscuro cinematográfico (#090D16), gradientes vibrantes cian/violeta/ámbar y detalles geométricos limpios para el canal PrismaOculto sobre: {prompt}. Devuelve ÚNICAMENTE el código XML empezando por <svg y terminando en </svg>, sin bloques markdown."
+        );
+        let text_models = [cfg.brain_model.as_str(), "gemini-3.8-flash", "gemini-3.8-pro"];
+        for tm in text_models {
+            let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{tm}:generateContent");
+            let body = serde_json::json!({
+                "contents": [{"parts": [{"text": svg_prompt}]}],
+                "generationConfig": {"temperature": 0.5, "maxOutputTokens": 2400}
+            });
+            if let Ok(resp) = client.post(&url).header("x-goog-api-key", api_key.trim()).json(&body).send().await {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<serde_json::Value>().await {
+                        let txt = json
+                            .pointer("/candidates/0/content/parts")
+                            .and_then(|v| v.as_array())
+                            .map(|arr| arr.iter().filter_map(|p| p.get("text").and_then(|t| t.as_str())).collect::<Vec<_>>().join(""))
+                            .unwrap_or_default();
+                        if let (Some(s), Some(e)) = (txt.find("<svg"), txt.rfind("</svg>")) {
+                            let svg = &txt[s..e + 6];
+                            if let Some(parent) = out_path.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            if std::fs::write(out_path, svg.as_bytes()).is_ok() {
+                                let _ = security::record_audit(
+                                    db,
+                                    "image_generator",
+                                    "gemini_svg_fallback",
+                                    tm,
+                                    true,
+                                    &format!("SVG {} bytes (Free Tier image quota 429)", svg.len()),
+                                );
+                                return GeminiImageOutcome {
+                                    used_gemini: true,
+                                    model: format!("{tm} (SVG Vectorial)"),
+                                    output_path: Some(out_path.to_string_lossy().to_string()),
+                                    bytes_written: svg.len(),
+                                    reason: format!("Cuota gratuita (429) en imágenes rasterizadas — Gemini {tm} generó ilustración vectorial SVG real"),
+                                };
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -509,7 +561,7 @@ pub async fn consult_gemini_brain(
         let local = local_llm::generate_local_reasoning(
             "ollama",
             "qwen2.5:7b",
-            &format!("Eres el agente {agent_id} de Orivon/VektorLab. Aplica las reglas aprendidas previamente.{context_block}"),
+            &format!("Eres el agente {agent_id} de Orivon/PrismaOculto. Aplica las reglas aprendidas previamente.{context_block}"),
             prompt,
         )
         .await;
@@ -545,21 +597,26 @@ pub async fn consult_gemini_brain(
 
     let mut candidates = vec![
         cfg.brain_model.clone(),
+        "gemini-3.8-flash".into(),
+        "gemini-3.8-pro".into(),
         "gemini-2.5-flash".into(),
-        "gemini-2.5-pro".into(),
-        "gemini-2.0-flash".into(),
     ];
     let mut seen = std::collections::HashSet::new();
     candidates.retain(|m| !m.trim().is_empty() && seen.insert(m.clone()));
 
     let sys_instruction = format!(
-        "Eres consultor experto para el agente '{agent_id}' de la empresa audiovisual autónoma VektorLab (Orivon). \
+        "Eres consultor experto para el agente '{agent_id}' de la empresa audiovisual autónoma PrismaOculto (Orivon). \
          Tarea: {task_kind}. Responde en español, de forma directa y accionable. \
          Al final incluye una línea empezando por 'REGLA APRENDIBLE:' con 1 principio concreto reutilizable en futuras producciones locales."
     );
 
+    // If initial presets fail with 404, dynamically discover active text models from user's API key
+    let mut tried_discovery = false;
+    let mut idx = 0usize;
     let mut last_err = String::new();
-    for cand in &candidates {
+    while idx < candidates.len() {
+        let cand = candidates[idx].clone();
+        idx += 1;
         let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{cand}:generateContent");
         let body = serde_json::json!({
             "systemInstruction": {"parts": [{"text": sys_instruction}]},
@@ -587,6 +644,15 @@ pub async fn consult_gemini_brain(
             if code == 401 || code == 403 {
                 break;
             }
+            if code == 404 && !tried_discovery && idx == candidates.len() {
+                tried_discovery = true;
+                let discovered = discover_gemini_models(&client, api_key.trim(), false).await;
+                for d in discovered {
+                    if seen.insert(d.clone()) {
+                        candidates.push(d);
+                    }
+                }
+            }
             continue;
         }
         let Ok(json) = serde_json::from_str::<serde_json::Value>(&text_raw) else {
@@ -606,6 +672,20 @@ pub async fn consult_gemini_brain(
         if answer.trim().is_empty() {
             last_err = format!("Respuesta vacía desde {cand}");
             continue;
+        }
+
+        // Persist working brain model automatically so next calls succeed on first try
+        if cand != cfg.brain_model {
+            let _ = set_full_config(
+                db,
+                workspace_dir,
+                cfg.enabled,
+                Some(&cfg.model),
+                Some(cfg.brain_enabled),
+                Some(&cand),
+                None,
+                "gemini_brain_auto_route",
+            );
         }
 
         // Persist distilled operational learning so Orivon stays smarter even when Gemini is OFF
@@ -642,7 +722,7 @@ pub async fn consult_gemini_brain(
             db,
             agent_id,
             "gemini_brain_consult",
-            cand,
+            &cand,
             true,
             &format!("task={task_kind} saved_learning={}", saved_id.is_some()),
         );

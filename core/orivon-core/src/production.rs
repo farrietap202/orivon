@@ -106,7 +106,7 @@ pub fn estimate_viral_potential(hook_len_words: usize, scene_count: usize, durat
     (score as f64).min(95.0)
 }
 
-/// Renders rich VektorLab vector/wave keyframe PNG graphics (orbital rings, sine waves, progress bar).
+/// Renders rich PrismaOculto vector/wave keyframe PNG graphics (orbital rings, sine waves, progress bar).
 pub fn write_scene_keyframe_png(
     path: &Path,
     width: u32,
@@ -285,8 +285,10 @@ fn assemble_mp4_with_ffmpeg(
     let vf = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p");
 
     let run_encode = |vcodec: &str, vopts: &[&str]| -> bool {
-        let mut cmd = Command::new(ffmpeg_bin);
-        cmd.args(["-y", "-f", "concat", "-safe", "0"])
+        let mut cmd = crate::hardware::quiet_cmd(ffmpeg_bin);
+        cmd.stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .args(["-y", "-f", "concat", "-safe", "0"])
             .arg("-i")
             .arg(&concat_txt)
             .arg("-i")
@@ -708,7 +710,7 @@ pub fn produce_episode(
         render_project_media(workspace_dir, &project_id, &scenes, language, &hw.video_hw_encode)?;
 
     let script = serde_json::json!({
-        "brand": "VektorLab",
+        "brand": "PrismaOculto",
         "title": title,
         "pillar": pillar,
         "language": language,

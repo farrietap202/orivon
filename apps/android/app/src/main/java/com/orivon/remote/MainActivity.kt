@@ -97,7 +97,8 @@ fun OrivonRemoteApp(client: OrivonClient) {
                 geminiImg = client.getJson("/api/v1/gemini/images")
                 calendar = client.getJson("/api/v1/calendar")
                 connected = true
-                statusMsg = "Conectado en vivo con Orivon Core"
+                val via = if (client.activeEndpoint().startsWith("https://")) "Túnel HTTPS Remoto (4G/5G)" else "Wi-Fi Local"
+                statusMsg = "Conectado en vivo vía $via"
             } catch (e: Exception) {
                 connected = false
                 statusMsg = "Sin conexión con PC: ${e.message ?: "verifica Wi-Fi y que Orivon esté abierto"}"
@@ -177,9 +178,9 @@ fun OrivonRemoteApp(client: OrivonClient) {
                             item {
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Conecta este celular con tu PC (Wi-Fi)", fontWeight = FontWeight.Bold, color = Color(0xFF22D3EE))
+                                        Text("Conecta este celular con tu PC (Wi-Fi o Fuera de Casa 4G/5G)", fontWeight = FontWeight.Bold, color = Color(0xFF22D3EE))
                                         Text(
-                                            "1. Abre Orivon en tu PC (mismo Wi-Fi)\n2. Entra a Centro de Seguridad → Generar PIN Rápido\n3. Pulsa Buscar PC e ingresa el PIN de 6 dígitos",
+                                            "1. Abre Orivon en tu PC → Seguridad → Activar Acceso Remoto 4G/5G y Generar PIN\n2. En casa pulsa 'Buscar mi PC en Wi-Fi' o fuera de casa pega la URL https://....trycloudflare.com\n3. Ingresa el PIN de 6 dígitos y pulsa Conectar",
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                         OutlinedButton(
@@ -242,7 +243,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                             val gemBrainOn = geminiImg?.optBoolean("brain_enabled", false) ?: false
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Marca: ${dashboard?.optString("media_brand", "VektorLab")}", fontWeight = FontWeight.Bold)
+                                    Text("Marca: ${dashboard?.optString("media_brand", "PrismaOculto")}", fontWeight = FontWeight.Bold)
                                     Text("Empleados Activos: ${dashboard?.optInt("agents_active", 0)} / ${dashboard?.optInt("agents_total", 37)}")
                                     Text("Producciones: ${dashboard?.optInt("projects_count", 0)}")
                                     Text("GPU: ${hardware?.optString("gpu_name", "Sin conectar")} (${hardware?.optString("profile", "-")})")
@@ -494,12 +495,13 @@ fun OrivonRemoteApp(client: OrivonClient) {
                 4 -> {
                     val current = client.loadPairing()
                     var endpoint by remember { mutableStateOf(current.endpoint) }
+                    var remoteEp by remember { mutableStateOf(current.remoteEndpoint) }
                     var token by remember { mutableStateOf(current.token) }
                     var readOnly by remember { mutableStateOf(current.readOnly) }
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
-                            Text("Opción Rápida: Wi-Fi + PIN de 6 dígitos", fontWeight = FontWeight.Bold, color = Color(0xFF22D3EE))
+                            Text("Opción Rápida: Wi-Fi o Túnel HTTPS 4G/5G + PIN", fontWeight = FontWeight.Bold, color = Color(0xFF22D3EE))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
                                     scope.launch {
@@ -509,20 +511,22 @@ fun OrivonRemoteApp(client: OrivonClient) {
                                             quickEndpoint = found
                                             statusMsg = "PC encontrada: $found"
                                         } else {
-                                            statusMsg = "No se halló automáticamente; escribe la IP de tu PC"
+                                            statusMsg = "Fuera de casa pega tu URL HTTPS (https://....trycloudflare.com)"
                                         }
                                     }
                                 }) { Text("Buscar PC en Wi-Fi") }
                             }
-                            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("Endpoint PC o Túnel HTTPS") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("Dirección Wi-Fi Local (http://192.168.x.x:47821)") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = remoteEp, onValueChange = { remoteEp = it }, label = { Text("URL Remota 4G/5G (https://....trycloudflare.com)") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = quickPin, onValueChange = { quickPin = it }, label = { Text("PIN de 6 dígitos") }, modifier = Modifier.fillMaxWidth())
                             Button(onClick = {
                                 scope.launch {
                                     try {
-                                        val applied = client.redeemPairingPin(endpoint, quickPin)
-                                        endpoint = applied.endpoint; token = applied.token; readOnly = applied.readOnly
+                                        val target = remoteEp.ifBlank { endpoint }
+                                        val applied = client.redeemPairingPin(target, quickPin)
+                                        endpoint = applied.endpoint; remoteEp = applied.remoteEndpoint; token = applied.token; readOnly = applied.readOnly
                                         quickPin = ""
-                                        statusMsg = "¡PC vinculada por PIN!"
+                                        statusMsg = "¡PC vinculada por PIN (Wi-Fi + 4G/5G listo)!"
                                         refresh()
                                     } catch (e: Exception) { statusMsg = e.message ?: "Error PIN" }
                                 }
@@ -534,7 +538,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                             Button(onClick = {
                                 try {
                                     val applied = client.applyQrJson(qrInput)
-                                    endpoint = applied.endpoint; token = applied.token; readOnly = applied.readOnly
+                                    endpoint = applied.endpoint; remoteEp = applied.remoteEndpoint; token = applied.token; readOnly = applied.readOnly
                                     statusMsg = "Vinculación QR guardada"
                                     refresh()
                                 } catch (e: Exception) { statusMsg = e.message ?: "JSON inválido" }
@@ -546,7 +550,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                                 Text("Modo Solo Lectura", modifier = Modifier.padding(top = 12.dp))
                             }
                             Button(onClick = {
-                                client.savePairing(endpoint, token, readOnly, current.updateRepo, current.githubToken)
+                                client.savePairing(endpoint, token, readOnly, current.updateRepo, current.githubToken, remoteEp)
                                 statusMsg = "Configuración guardada"
                                 refresh()
                             }) { Text("Guardar y Conectar") }

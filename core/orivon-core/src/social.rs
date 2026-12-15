@@ -37,20 +37,20 @@ pub struct OnboardingChecklist {
 
 pub fn generate_vektorlab_onboarding() -> OnboardingChecklist {
     OnboardingChecklist {
-        brand_name: "VektorLab".into(),
+        brand_name: "PrismaOculto".into(),
         country: "CR (Costa Rica)".into(),
         candidate_handles: vec![
-            "@VektorLabScience".into(),
-            "@VektorLabStudio".into(),
-            "@TheVektorLab".into(),
+            "@PrismaOculto".into(),
+            "@PrismaOcultoCiencia".into(),
+            "@PrismaOcultoTV".into(),
         ],
         bio_en: "Visual Science, Hidden Phenomena & Everyday Mysteries. Original 2.5D/3D explainers.".into(),
-        bio_es: "Ciencia visual, fenómenos ocultos y misterios cotidianos. Explicaciones originales en 2.5D/3D.".into(),
+        bio_es: "Lo invisible explicado con ciencia visual, física sorprendente y fenómenos ocultos en 2.5D/3D.".into(),
         human_required_steps: vec![
-            "Enter dedicated project email address & verify OTP".into(),
-            "Complete platform CAPTCHA / phone verification (Costa Rica +506)".into(),
-            "Accept platform Terms of Service and AI content disclosure policies".into(),
-            "Authorize official OAuth scopes (YouTube Data/Analytics, Meta Pages/IG, TikTok Content Posting)".into(),
+            "Ingresar correo dedicado del proyecto y verificar código OTP".into(),
+            "Completar CAPTCHA / verificación telefónica de la plataforma (Costa Rica +506)".into(),
+            "Aceptar términos de servicio y divulgación de contenido asistido por IA".into(),
+            "Autorizar permisos oficiales OAuth (YouTube Data/Analytics, Meta Pages/IG, TikTok Content Posting)".into(),
         ],
     }
 }
@@ -58,10 +58,10 @@ pub fn generate_vektorlab_onboarding() -> OnboardingChecklist {
 pub fn seed_social_matrix(db: &DbPool) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     let rows = [
-        ("youtube", "@VektorLabScience", serde_json::json!(["youtube.upload", "yt-analytics.readonly", "youtube.force-ssl"]), "oauth_client_not_configured", "10,000 quota units/day default"),
-        ("tiktok", "@vektorlab", serde_json::json!(["video.publish", "video.upload", "user.info.basic"]), "tiktok_audit_required", "Comment read/reply restricted on public TikTok APIs"),
-        ("facebook", "VektorLab", serde_json::json!(["pages_manage_posts", "pages_read_engagement", "read_insights"]), "meta_app_review_required", "200 calls/hour per user token"),
-        ("instagram", "@vektorlab.studio", serde_json::json!(["instagram_content_publish", "instagram_manage_comments", "instagram_manage_insights"]), "meta_professional_account_required", "25 API-published posts / 24h"),
+        ("youtube", "@PrismaOculto", serde_json::json!(["youtube.upload", "yt-analytics.readonly", "youtube.force-ssl"]), "oauth_client_not_configured", "10,000 unidades de cuota/día"),
+        ("tiktok", "@prismaoculto", serde_json::json!(["video.publish", "video.upload", "user.info.basic"]), "tiktok_audit_required", "Lectura/respuesta de comentarios restringida en API pública"),
+        ("facebook", "PrismaOculto", serde_json::json!(["pages_manage_posts", "pages_read_engagement", "read_insights"]), "meta_app_review_required", "200 llamadas/hora por token"),
+        ("instagram", "@prismaoculto.tv", serde_json::json!(["instagram_content_publish", "instagram_manage_comments", "instagram_manage_insights"]), "meta_professional_account_required", "25 publicaciones API / 24h"),
     ];
     let conn = db.lock().unwrap();
     for (plat, handle, perms, audit, rate) in rows {
@@ -72,6 +72,12 @@ pub fn seed_social_matrix(db: &DbPool) -> Result<()> {
              audit_status, rate_limit_note, updated_at)
              VALUES (?1,?2,'CR',0,0,0,0,0,0,0,?3,?4,?5,?6)",
             params![plat, handle, serde_json::to_string(&perms)?, audit, rate, &now],
+        )?;
+        // Migrate existing default handles from PrismaOculto to PrismaOculto automatically
+        conn.execute(
+            "UPDATE social_accounts SET handle = ?1, updated_at = ?2
+             WHERE platform = ?3 AND lower(handle) LIKE '%vektorlab%'",
+            params![handle, &now, plat],
         )?;
     }
     Ok(())
@@ -143,7 +149,7 @@ pub fn triage_comment(raw_comment: &str) -> CommentTriageResult {
             category: "faq_or_curiosity".into(),
             risk_level: "low".into(),
             escalate_to_owner: false,
-            suggested_reply: Some("Great question! In this VektorLab breakdown we focus on the underlying physical mechanism—let us know which phenomenon you want visualized next.".into()),
+            suggested_reply: Some("Great question! In this PrismaOculto breakdown we focus on the underlying physical mechanism—let us know which phenomenon you want visualized next.".into()),
         };
     }
 
@@ -152,7 +158,7 @@ pub fn triage_comment(raw_comment: &str) -> CommentTriageResult {
         category: "general_feedback".into(),
         risk_level: "low".into(),
         escalate_to_owner: false,
-        suggested_reply: Some("Thanks for watching VektorLab!".into()),
+        suggested_reply: Some("Thanks for watching PrismaOculto!".into()),
     }
 }
 

@@ -146,7 +146,7 @@ pub async fn run_autonomous_tick(
             workspace_dir,
             "strategy_director",
             day_label,
-            "You are VektorLab Strategy Director. Propose a 1-sentence scientific hook.",
+            "You are PrismaOculto Strategy Director. Propose a 1-sentence scientific hook.",
             topic_title,
             false,
         )
@@ -167,7 +167,7 @@ pub async fn run_autonomous_tick(
         let _ = crate::gemini_images::generate_image_if_enabled(
             db,
             workspace_dir,
-            &format!("Cinematic 16:9 scientific visual thumbnail for VektorLab episode: {final_title}"),
+            &format!("Cinematic 16:9 scientific visual thumbnail for PrismaOculto episode: {final_title}"),
             "16:9",
             std::path::Path::new(thumb),
         )

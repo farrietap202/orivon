@@ -44,7 +44,7 @@ pub fn resolve_ffprobe(workspace_dir: &Path) -> Option<PathBuf> {
 
 pub fn detect_runtime_tools(workspace_dir: &Path) -> RuntimeToolsStatus {
     let python_ok = find_bin(workspace_dir, "python")
-        .and_then(|p| Command::new(p).arg("--version").output().ok())
+        .and_then(|p| crate::hardware::quiet_cmd(p).arg("--version").output().ok())
         .map(|o| o.status.success())
         .unwrap_or(false);
 
@@ -87,7 +87,11 @@ pub async fn install_portable_ffmpeg(workspace_dir: &Path) -> Result<String> {
             extract_dir.display(),
             bin_dir.join("ffprobe.exe").display()
         );
-        let status = Command::new("powershell").args(["-NoProfile", "-Command", &ps]).status()?;
+        let status = crate::hardware::quiet_cmd("powershell")
+            .args(["-NoProfile", "-Command", &ps])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
         let _ = std::fs::remove_file(&zip_path);
         let _ = std::fs::remove_dir_all(&extract_dir);
         anyhow::ensure!(status.success() && bin_dir.join("ffmpeg.exe").exists(), "FFmpeg extraction failed");

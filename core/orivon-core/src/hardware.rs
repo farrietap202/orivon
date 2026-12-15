@@ -77,7 +77,7 @@ pub struct HardwareSnapshot {
 }
 
 #[cfg(target_os = "windows")]
-fn quiet_cmd(bin: &str) -> Command {
+pub fn quiet_cmd(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     use std::os::windows::process::CommandExt;
     let mut cmd = Command::new(bin);
     cmd.creation_flags(0x0800_0000);
@@ -85,7 +85,7 @@ fn quiet_cmd(bin: &str) -> Command {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn quiet_cmd(bin: &str) -> Command {
+pub fn quiet_cmd(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     Command::new(bin)
 }
 

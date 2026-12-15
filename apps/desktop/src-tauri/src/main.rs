@@ -9,7 +9,7 @@ use tokio::net::TcpListener;
 fn get_orivon_status() -> serde_json::Value {
     serde_json::json!({
         "platform": "Orivon",
-        "media_brand": "VektorLab",
+        "media_brand": "PrismaOculto",
         "api_url": "http://127.0.0.1:47821"
     })
 }
@@ -57,7 +57,8 @@ fn main() {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
-            orivon_core::autonomous_loop::spawn_autonomous_daemon(db, data_dir);
+            orivon_core::autonomous_loop::spawn_autonomous_daemon(db.clone(), data_dir.clone());
+            orivon_core::remote_tunnel::spawn_auto_tunnel_if_installed(db, data_dir);
             orivon_api::spawn_lan_discovery_beacon();
             let listener = match TcpListener::bind("0.0.0.0:47821").await {
                 Ok(l) => Ok(l),

@@ -84,7 +84,12 @@ pub fn store_secret(workspace_dir: &Path, key_name: &str, value: &str) -> Result
              [IO.File]::WriteAllBytes('{}', $enc);",
             dpapi_path.to_string_lossy().replace('\'', "''")
         );
-        if let Ok(st) = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &ps]).status() {
+        if let Ok(st) = crate::hardware::quiet_cmd("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
             if st.success() && dpapi_path.exists() {
                 return Ok("windows_dpapi_current_user".into());
             }
@@ -124,7 +129,10 @@ pub fn get_secret(workspace_dir: &Path, key_name: &str) -> Option<String> {
                  [Convert]::ToBase64String($dec);",
                 dpapi_path.to_string_lossy().replace('\'', "''")
             );
-            if let Ok(out) = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &ps]).output() {
+            if let Ok(out) = crate::hardware::quiet_cmd("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+                .output()
+            {
                 if out.status.success() {
                     let b64 = String::from_utf8_lossy(&out.stdout).trim().to_string();
                     if let Some(bytes) = base64_decode(&b64) {

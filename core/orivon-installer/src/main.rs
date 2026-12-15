@@ -37,9 +37,17 @@ fn main() -> Result<()> {
     println!("==============================================");
 
     if !no_launch {
-        // Close running Orivon instances cleanly so self-updates never fail with file-in-use lock
-        let _ = Command::new("taskkill").args(["/IM", "orivon-desktop.exe", "/F"]).status();
-        let _ = Command::new("taskkill").args(["/IM", "orivon-api.exe", "/F"]).status();
+        // Close running Orivon instances cleanly and silently so self-updates never fail or print console noise
+        let _ = Command::new("taskkill")
+            .args(["/IM", "orivon-desktop.exe", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        let _ = Command::new("taskkill")
+            .args(["/IM", "orivon-api.exe", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
         std::thread::sleep(std::time::Duration::from_millis(700));
     }
 
@@ -74,20 +82,28 @@ fn main() -> Result<()> {
             desktop_path.display(), install_dir.display(), icon_path.display(),
             desktop_path.display(), install_dir.display(), icon_path.display()
         );
-        let _ = Command::new("powershell").args(["-NoProfile", "-Command", &ps]).status();
+        let _ = Command::new("powershell")
+            .args(["-NoProfile", "-Command", &ps])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
 
         let reg_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Orivon";
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Orivon — Autonomous AI Media OS", "/f"]).status();
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", env!("CARGO_PKG_VERSION"), "/f"]).status();
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "Publisher", "/t", "REG_SZ", "/d", "Orivon", "/f"]).status();
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "UninstallString", "/t", "REG_SZ", "/d", &uninstall_cmd.to_string_lossy(), "/f"]).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Orivon — Autonomous AI Media OS", "/f"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", env!("CARGO_PKG_VERSION"), "/f"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "Publisher", "/t", "REG_SZ", "/d", "Orivon", "/f"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "UninstallString", "/t", "REG_SZ", "/d", &uninstall_cmd.to_string_lossy(), "/f"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
 
-        // Allow local Wi-Fi pairing from Android CEO Remote (non-fatal if non-admin)
+        // Allow local Wi-Fi pairing from Android CEO Remote (silent & non-fatal if non-admin)
         let _ = Command::new("netsh")
             .args(["advfirewall", "firewall", "add", "rule", "name=Orivon LAN API", "dir=in", "action=allow", "protocol=TCP", "localport=47821", "profile=private"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status();
         let _ = Command::new("netsh")
             .args(["advfirewall", "firewall", "add", "rule", "name=Orivon LAN Discovery", "dir=in", "action=allow", "protocol=UDP", "localport=47822", "profile=private"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status();
 
         println!("Installation complete. Launching Orivon...");

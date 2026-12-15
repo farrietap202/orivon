@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 CREATE TABLE IF NOT EXISTS company_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     platform_brand TEXT NOT NULL DEFAULT 'Orivon',
-    media_brand TEXT NOT NULL DEFAULT 'VektorLab',
+    media_brand TEXT NOT NULL DEFAULT 'PrismaOculto',
     niche TEXT NOT NULL DEFAULT 'Visual Science & Hidden Phenomena',
     timezone TEXT NOT NULL DEFAULT 'America/Costa_Rica',
     emergency_stop INTEGER NOT NULL DEFAULT 0,
@@ -402,14 +402,23 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
 
     // Automatic migration for existing installations:
-    // 1) Replace retired Gemini image models with live gemini-2.5-flash-image
+    // 1) Replace retired Gemini models with live 2026 Gemini 3.8 / 3.1 models
     let _ = conn.execute(
-        "UPDATE company_state SET gemini_image_model = 'gemini-2.5-flash-image' WHERE id = 1 AND gemini_image_model IN ('imagen-3.0-generate-002', 'gemini-2.0-flash-exp-image-generation')",
+        "UPDATE company_state SET gemini_image_model = 'gemini-3.1-flash-lite-image' WHERE id = 1 AND gemini_image_model IN ('imagen-3.0-generate-002', 'gemini-2.0-flash-exp-image-generation')",
+        [],
+    );
+    let _ = conn.execute(
+        "UPDATE company_state SET gemini_brain_model = 'gemini-3.8-flash' WHERE id = 1 AND gemini_brain_model IN ('gemini-2.0-flash', 'gemini-2.5-flash')",
         [],
     );
     // 2) Switch unauthenticated private repo to zero-auth public releases channel
     let _ = conn.execute(
         "UPDATE company_state SET update_repo = 'farrietap202/orivon-releases' WHERE id = 1 AND update_repo = 'farrietap202/orivon' AND TRIM(update_token) = ''",
+        [],
+    );
+    // 3) Rename legacy media brand VektorLab -> PrismaOculto in existing DBs
+    let _ = conn.execute(
+        "UPDATE company_state SET media_brand = 'PrismaOculto', niche = 'Ciencia Visual y Fenómenos Ocultos' WHERE id = 1 AND media_brand = 'VektorLab'",
         [],
     );
     Ok(())

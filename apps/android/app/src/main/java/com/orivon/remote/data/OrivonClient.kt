@@ -22,6 +22,7 @@ import java.net.URL
 
 data class PairingConfig(
     val endpoint: String,
+    val remoteEndpoint: String,
     val token: String,
     val readOnly: Boolean,
     val updateRepo: String,
@@ -40,23 +41,31 @@ data class AndroidUpdateStatus(
 
 class OrivonClient(private val context: Context) {
     private val prefs = context.getSharedPreferences("orivon_remote_prefs", Context.MODE_PRIVATE)
-    val appVersion = "0.1.9"
+    val appVersion = "0.2.0"
     val defaultUpdateRepo = "farrietap202/orivon-releases"
+    @Volatile var lastActiveRoute: String = ""
+
+    fun activeEndpoint(): String {
+        val cfg = loadPairing()
+        if (lastActiveRoute.startsWith("http")) return lastActiveRoute
+        return cfg.endpoint.ifBlank { cfg.remoteEndpoint }
+    }
 
     fun buildMediaUrl(projectId: String, kind: String): String {
         val cfg = loadPairing()
-        return "${cfg.endpoint}/api/v1/projects/$projectId/media/$kind?token=${cfg.token}"
+        val base = activeEndpoint()
+        return "$base/api/v1/projects/$projectId/media/$kind?token=${cfg.token}"
     }
 
     fun isPaired(): Boolean {
         val cfg = loadPairing()
-        return cfg.token.isNotBlank() && cfg.endpoint.startsWith("http") && !cfg.endpoint.contains("10.0.2.2")
+        val anyUrl = cfg.endpoint.startsWith("http") || cfg.remoteEndpoint.startsWith("https://")
+        return cfg.token.isNotBlank() && anyUrl && !cfg.endpoint.contains("10.0.2.2")
     }
 
     fun loadPairing(): PairingConfig {
         val rawRepo = prefs.getString("update_repo", defaultUpdateRepo) ?: defaultUpdateRepo
         val ghToken = prefs.getString("github_token", "") ?: ""
-        // Auto-migrate legacy private repo setting to zero-auth public releases channel when no token set
         val effectiveRepo = if (rawRepo == "farrietap202/orivon" && ghToken.isBlank()) {
             prefs.edit().putString("update_repo", defaultUpdateRepo).apply()
             defaultUpdateRepo
@@ -65,6 +74,7 @@ class OrivonClient(private val context: Context) {
         }
         return PairingConfig(
             endpoint = prefs.getString("endpoint", "") ?: "",
+            remoteEndpoint = prefs.getString("remote_endpoint", "") ?: "",
             token = prefs.getString("token", "") ?: "",
             readOnly = prefs.getBoolean("read_only", false),
             updateRepo = effectiveRepo,
@@ -78,9 +88,14 @@ class OrivonClient(private val context: Context) {
         readOnly: Boolean,
         updateRepo: String = defaultUpdateRepo,
         githubToken: String = "",
+        remoteEndpoint: String? = null,
     ) {
+        val cleanEp = endpoint.trim().trimEnd('/')
+        val curRemote = prefs.getString("remote_endpoint", "") ?: ""
+        val cleanRemote = (remoteEndpoint ?: if (cleanEp.startsWith("https://")) cleanEp else curRemote).trim().trimEnd('/')
         prefs.edit()
-            .putString("endpoint", endpoint.trim().trimEnd('/'))
+            .putString("endpoint", cleanEp)
+            .putString("remote_endpoint", cleanRemote)
             .putString("token", token.trim())
             .putBoolean("read_only", readOnly)
             .putString("update_repo", updateRepo.trim().trim('/'))
@@ -98,11 +113,15 @@ class OrivonClient(private val context: Context) {
     fun applyQrJson(qrJson: String): PairingConfig {
         val obj = JSONObject(qrJson)
         val cur = loadPairing()
-        val endpoint = obj.optString("endpoint", cur.endpoint)
+        val lanEp = obj.optString("lan_endpoint", "").ifBlank { obj.optString("endpoint", cur.endpoint) }
+        val remEp = obj.optString("remote_endpoint", "").ifBlank {
+            val ep = obj.optString("endpoint", "")
+            if (ep.startsWith("https://")) ep else cur.remoteEndpoint
+        }
         val token = obj.optString("token", cur.token)
         val readOnly = obj.optBoolean("read_only", false)
         val repo = obj.optString("update_repo", defaultUpdateRepo).ifBlank { defaultUpdateRepo }
-        savePairing(endpoint, token, readOnly, repo, cur.githubToken)
+        savePairing(lanEp, token, readOnly, repo, cur.githubToken, remEp)
         return loadPairing()
     }
 
@@ -162,62 +181,69 @@ class OrivonClient(private val context: Context) {
         val token = json.optString("token", "")
         if (token.isBlank()) throw IllegalStateException("La PC no devolvió token de sesión")
         val repo = json.optString("update_repo", defaultUpdateRepo).ifBlank { defaultUpdateRepo }
-        savePairing(cleanEp, token, false, repo, loadPairing().githubToken)
+        val lanEp = json.optString("lan_endpoint", "").ifBlank { if (!cleanEp.startsWith("https://")) cleanEp else "" }
+        val remEp = json.optString("remote_endpoint", "").ifBlank { if (cleanEp.startsWith("https://")) cleanEp else "" }
+        savePairing(lanEp.ifBlank { cleanEp }, token, false, repo, loadPairing().githubToken, remEp)
+        lastActiveRoute = cleanEp
         loadPairing()
     }
 
-    suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {
+    private fun candidateEndpoints(): List<String> {
         val cfg = loadPairing()
-        if (cfg.endpoint.isBlank()) throw IllegalStateException("PC no vinculada aún")
-        val conn = (URL("${cfg.endpoint}$path").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 5000
-            readTimeout = 8000
-            setRequestProperty("Authorization", "Bearer ${cfg.token}")
+        val list = mutableListOf<String>()
+        if (lastActiveRoute.startsWith("http")) list.add(lastActiveRoute)
+        if (cfg.endpoint.startsWith("http") && !list.contains(cfg.endpoint)) list.add(cfg.endpoint)
+        if (cfg.remoteEndpoint.startsWith("https://") && !list.contains(cfg.remoteEndpoint)) list.add(cfg.remoteEndpoint)
+        if (list.isEmpty()) throw IllegalStateException("PC no vinculada aún")
+        return list
+    }
+
+    private fun executeHttp(method: String, path: String, body: JSONObject?): String {
+        val cfg = loadPairing()
+        val endpoints = candidateEndpoints()
+        var lastErr: Exception? = null
+        for (base in endpoints) {
+            try {
+                val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = if (base.startsWith("https://")) 8000 else 3500
+                    readTimeout = if (method == "POST") 22000 else 8000
+                    setRequestProperty("Authorization", "Bearer ${cfg.token}")
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                }
+                if (body != null) {
+                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
+                if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
+                lastActiveRoute = base
+                return text
+            } catch (e: Exception) {
+                lastErr = e
+            }
         }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        JSONObject(text)
+        throw lastErr ?: IllegalStateException("No se pudo conectar a Orivon (Wi-Fi ni Túnel Remoto)")
+    }
+
+    suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {
+        JSONObject(executeHttp("GET", path, null))
     }
 
     suspend fun getArray(path: String): JSONArray = withContext(Dispatchers.IO) {
-        val cfg = loadPairing()
-        if (cfg.endpoint.isBlank()) throw IllegalStateException("PC no vinculada aún")
-        val conn = (URL("${cfg.endpoint}$path").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 5000
-            readTimeout = 8000
-            setRequestProperty("Authorization", "Bearer ${cfg.token}")
-        }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        JSONArray(text)
+        JSONArray(executeHttp("GET", path, null))
     }
 
     suspend fun postJson(path: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val cfg = loadPairing()
-        if (cfg.endpoint.isBlank()) throw IllegalStateException("PC no vinculada aún")
         if (cfg.readOnly) {
             throw IllegalStateException("Modo solo lectura activo; desactívalo en Vincular")
         }
-        val conn = (URL("${cfg.endpoint}$path").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 6000
-            readTimeout = 20000
-            setRequestProperty("Authorization", "Bearer ${cfg.token}")
-            setRequestProperty("Content-Type", "application/json")
-        }
-        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        JSONObject(text)
+        JSONObject(executeHttp("POST", path, body))
     }
 
     private fun isNewer(current: String, latest: String): Boolean {

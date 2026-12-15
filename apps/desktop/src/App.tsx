@@ -93,10 +93,11 @@ export function App() {
   const [nodeEndpoint, setNodeEndpoint] = useState('http://192.168.1.50:47821');
   const [nodeMsg, setNodeMsg] = useState<string | null>(null);
   const [geminiCfg, setGeminiCfg] = useState<any>(null);
-  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash-image');
-  const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState('gemini-3.1-flash-lite-image');
+  const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-3.8-flash');
+  const [tunnelBusy, setTunnelBusy] = useState(false);
   const [geminiKey, setGeminiKey] = useState('');
-  const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo VektorLab');
+  const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo PrismaOculto');
   const [geminiMsg, setGeminiMsg] = useState<string | null>(null);
   const [geminiPreviewNonce, setGeminiPreviewNonce] = useState<number>(0);
   const [geminiTaskKind, setGeminiTaskKind] = useState('hook_strategy');
@@ -297,7 +298,7 @@ export function App() {
           <img src="/brand/orivon-icon.svg" alt="Orivon" style={{ width: 32, height: 32 }} />
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>ORIVON</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tr('Canal: VektorLab', 'Media: VektorLab')}</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tr('Canal: PrismaOculto', 'Media: PrismaOculto')}</div>
           </div>
         </div>
 
@@ -358,7 +359,7 @@ export function App() {
 
         {loading && !dashboard && <div className="card">{t.loading}</div>}
 
-        {page === 'office' && (
+        <div style={{ display: page === 'office' ? 'block' : 'none' }}>
           <VirtualOfficeHQ
             agents={agents}
             dashboard={dashboard}
@@ -366,6 +367,7 @@ export function App() {
             learnings={learnings}
             autonomy={autonomy}
             lang={lang}
+            isVisible={page === 'office'}
             busyAction={officeBusy}
             onToggleAgent={async (id, enabled) => {
               await apiPost(`/api/v1/agents/${id}/toggle`, { enabled });
@@ -374,7 +376,7 @@ export function App() {
             onRunAutonomyNow={handleRunAutonomyFromOffice}
             onProduceNow={handleProduce}
           />
-        )}
+        </div>
 
         {page === 'dashboard' && dashboard && (
           <div className="grid" style={{ gap: 18 }}>
@@ -400,7 +402,7 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Lanzar Producción Autónoma VektorLab', 'Launch Autonomous VektorLab Production')}</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Lanzar Producción Autónoma PrismaOculto', 'Launch Autonomous PrismaOculto Production')}</h3>
               <div style={{ display: 'flex', gap: 10 }}>
                 <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
                 <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleProduce}>{t.produceNow}</button>
@@ -639,7 +641,7 @@ export function App() {
                   </div>
                 </div>
                 <div className="card">
-                  <h4 style={{ marginTop: 0 }}>{tr('Incorporación VektorLab y Clasificación Comunitaria', 'VektorLab Onboarding & Community Triage')}</h4>
+                  <h4 style={{ marginTop: 0 }}>{tr('Incorporación PrismaOculto y Clasificación Comunitaria', 'PrismaOculto Onboarding & Community Triage')}</h4>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
                     {tr('País:', 'Country:')} {calendar.onboarding?.country} • {tr('Usuarios sugeridos:', 'Handles:')} {calendar.onboarding?.candidate_handles?.join(', ')}
                   </div>
@@ -720,15 +722,14 @@ export function App() {
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                 <select style={{ maxWidth: 240 }} value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
-                  <option value="gemini-2.5-flash-image">gemini-2.5-flash-image (Recomendado)</option>
-                  <option value="gemini-2.5-flash-image-preview">gemini-2.5-flash-image-preview</option>
-                  <option value="gemini-3.1-flash-lite-image">gemini-3.1-flash-lite-image</option>
+                  <option value="gemini-3.1-flash-lite-image">gemini-3.1-flash-lite-image (Recomendado)</option>
+                  <option value="gemini-2.5-flash-image">gemini-2.5-flash-image</option>
                   <option value="imagen-4.0-generate-001">imagen-4.0-generate-001</option>
                 </select>
                 <select style={{ maxWidth: 200 }} value={geminiBrainModel} onChange={(e) => setGeminiBrainModel(e.target.value)}>
-                  <option value="gemini-2.5-flash">gemini-2.5-flash (Cerebro)</option>
-                  <option value="gemini-2.5-pro">gemini-2.5-pro (Avanzado)</option>
-                  <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                  <option value="gemini-3.8-flash">gemini-3.8-flash (Recomendado)</option>
+                  <option value="gemini-3.8-pro">gemini-3.8-pro (Avanzado)</option>
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                 </select>
                 <input style={{ maxWidth: 230 }} type="password" placeholder="Gemini API Key (AIza...)" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} />
                 <button className="btn" onClick={async () => {
@@ -1017,29 +1018,72 @@ export function App() {
         {page === 'security' && security && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Acceso Remoto Cloudflare Tunnel (Cero Puertos Abiertos)', 'Cloudflare Tunnel Remote Access (Zero Open Ports)')}</h3>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
-                {tr('Binario cloudflared:', 'cloudflared binary:')} {tunnelStatus?.cloudflared_available ? tunnelStatus.cloudflared_path : tr('No detectado en PATH (opcional)', 'Not detected on PATH (optional)')}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0 }}>{tr('Acceso Remoto Mundial 4G/5G — Cloudflare Tunnel (Cero Puertos Abiertos)', 'Global 4G/5G Remote Access — Cloudflare Tunnel')}</h3>
+                <span className="badge" style={{ background: tunnelStatus?.tunnel_running ? '#059669' : undefined }}>
+                  {tunnelStatus?.tunnel_running ? tr('TÚNEL ACTIVO (4G/5G LISTO)', 'TUNNEL ACTIVE') : tr('APAGADO (SOLO WI-FI LOCAL)', 'OFF (LOCAL WI-FI ONLY)')}
+                </span>
               </div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0' }}>
+                {tr(
+                  'Activa el túnel cifrado HTTPS en 1 clic para ver y controlar Orivon desde tu celular estando fuera de casa (datos móviles u otro Wi-Fi). Gratis y sin abrir puertos en tu router.',
+                  'Start the encrypted HTTPS tunnel in 1 click to control Orivon from your phone on 4G/5G or external Wi-Fi.'
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                <button
+                  className="btn btn-primary"
+                  disabled={tunnelBusy}
+                  onClick={async () => {
+                    setTunnelBusy(true);
+                    setTunnelMsg(tr('Iniciando Cloudflare Tunnel cifrado (puede tardar unos segundos la primera vez)...', 'Starting Cloudflare Tunnel...'));
+                    try {
+                      const st = await apiPost<any>('/api/v1/tunnel/start', {});
+                      setTunnelStatus(st);
+                      if (st.remote_endpoint_url) setTunnelUrl(st.remote_endpoint_url);
+                      setTunnelMsg(tr(`¡Acceso Remoto 4G/5G ACTIVO! URL HTTPS: ${st.remote_endpoint_url}`, `Remote 4G/5G active: ${st.remote_endpoint_url}`));
+                    } catch (e: any) {
+                      setTunnelMsg(e.message);
+                    } finally {
+                      setTunnelBusy(false);
+                    }
+                  }}
+                >
+                  {tunnelBusy ? tr('Conectando Túnel...', 'Starting Tunnel...') : tr('🌐 Activar Acceso Remoto 4G/5G (1-Clic)', '🌐 Enable 4G/5G Remote Access (1-Click)')}
+                </button>
+                {tunnelStatus?.tunnel_running && (
+                  <button className="btn btn-danger" disabled={tunnelBusy} onClick={async () => {
+                    const st = await apiPost<any>('/api/v1/tunnel/stop', {});
+                    setTunnelStatus(st);
+                    setTunnelMsg(tr('Túnel remoto detenido', 'Remote tunnel stopped'));
+                  }}>{tr('Detener Túnel', 'Stop Tunnel')}</button>
+                )}
+              </div>
+              {tunnelStatus?.remote_endpoint_url && (
+                <div style={{ padding: 10, borderRadius: 8, border: '1px solid #10b981', background: 'rgba(16,185,129,0.08)', marginBottom: 10, fontSize: 12.5 }}>
+                  <strong>{tr('URL Remota HTTPS (para 4G/5G):', 'HTTPS Remote URL:')}</strong>{' '}
+                  <code>{tunnelStatus.remote_endpoint_url}</code>
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input placeholder="https://orivon-ceo.example.com" value={tunnelUrl} onChange={(e) => setTunnelUrl(e.target.value)} />
-                <input placeholder={tr('Hostname para cloudflared_config.yml', 'Hostname for cloudflared_config.yml')} value={tunnelHost} onChange={(e) => setTunnelHost(e.target.value)} />
-                <button className="btn btn-primary" onClick={async () => {
+                <input placeholder="https://tu-tunel.trycloudflare.com" value={tunnelUrl} onChange={(e) => setTunnelUrl(e.target.value)} />
+                <input placeholder={tr('Hostname propio (opcional)', 'Custom hostname (optional)')} value={tunnelHost} onChange={(e) => setTunnelHost(e.target.value)} />
+                <button className="btn" onClick={async () => {
                   try {
                     const res = await apiPost<any>('/api/v1/tunnel/config', { remote_url: tunnelUrl, hostname: tunnelHost });
                     setTunnelMsg(tr(`Endpoint HTTPS remoto guardado. Config: ${res.config_path || 'N/A'}`, `Saved HTTPS remote endpoint. Config: ${res.config_path || 'N/A'}`));
                     refreshCurrent('security');
                   } catch (e: any) { setTunnelMsg(e.message); }
-                }}>{tr('Guardar Túnel y Generar Config', 'Save Tunnel & Generate Config')}</button>
+                }}>{tr('Guardar URL Manual', 'Save Manual URL')}</button>
               </div>
               {tunnelMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{tunnelMsg}</div>}
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Vincular Celular Android CEO Remote (Wi-Fi LAN o Túnel)', 'Pair Android CEO Remote (Wi-Fi LAN or Tunnel)')}</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Vincular Celular Android CEO Remote (Wi-Fi + 4G/5G Automático)', 'Pair Android CEO Remote (Wi-Fi + 4G/5G Auto)')}</h3>
               <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
                 {tr(
-                  'Conecta tu celular al mismo Wi-Fi de esta PC, genera un PIN rápido de 6 dígitos aquí y pulsa "Buscar mi PC en Wi-Fi" en la app de Android.',
-                  'Connect your phone to the same Wi-Fi, generate a 6-digit PIN here, and tap "Find PC on Wi-Fi" in Android.'
+                  'Si el Túnel 4G/5G está encendido arriba, el PIN y el QR guardan automáticamente tanto tu Wi-Fi local como tu URL remota HTTPS para que el celular funcione dentro y fuera de casa.',
+                  'When the 4G/5G Tunnel is running, the PIN and QR automatically store both local Wi-Fi and remote HTTPS URLs.'
                 )}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1061,8 +1105,13 @@ export function App() {
                     {String(pairPinBundle.pin).slice(0, 3)}-{String(pairPinBundle.pin).slice(3)}
                   </div>
                   <div style={{ fontSize: 12 }}>
-                    {tr('Dirección Wi-Fi de esta PC:', 'PC Wi-Fi Endpoint:')} <code>{pairPinBundle.endpoint}</code>
+                    {tr('Wi-Fi Local:', 'Local Wi-Fi:')} <code>{pairPinBundle.lan_endpoint}</code>
                   </div>
+                  {pairPinBundle.remote_endpoint && (
+                    <div style={{ fontSize: 12, marginTop: 4, color: '#10b981' }}>
+                      {tr('Remoto 4G/5G (fuera de casa):', 'Remote 4G/5G:')} <code>{pairPinBundle.remote_endpoint}</code>
+                    </div>
+                  )}
                 </div>
               )}
               {qrBundle && (
@@ -1112,7 +1161,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>{tr('Actualizador Automático Orivon (v0.1.9)', 'Orivon Auto-Updater (v0.1.9)')}</h3>
+                <h3 style={{ margin: 0 }}>{tr('Actualizador Automático Orivon (v0.2.0)', 'Orivon Auto-Updater (v0.2.0)')}</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
