@@ -57,6 +57,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
     var agents by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var hardware by remember { mutableStateOf<JSONObject?>(null) }
     var claude by remember { mutableStateOf<JSONObject?>(null) }
+    var geminiImg by remember { mutableStateOf<JSONObject?>(null) }
     var calendar by remember { mutableStateOf<JSONObject?>(null) }
     var updateDialogOpen by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<AndroidUpdateStatus?>(null) }
@@ -78,6 +79,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                 agents = (0 until agArr.length()).map { agArr.getJSONObject(it) }
                 hardware = client.getJson("/api/v1/hardware")
                 claude = client.getJson("/api/v1/claude")
+                geminiImg = client.getJson("/api/v1/gemini/images")
                 calendar = client.getJson("/api/v1/calendar")
                 statusMsg = "Synced with Orivon Core"
             } catch (e: Exception) {
@@ -167,19 +169,35 @@ fun OrivonRemoteApp(client: OrivonClient) {
                                     Text("Actualizar App")
                                 }
                             }
+                            val gemOn = geminiImg?.optBoolean("enabled", false) ?: false
                             Spacer(Modifier.height(6.dp))
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    try {
-                                        val res = client.postJson("/api/v1/autonomy/tick", JSONObject().put("force_production", true))
-                                        statusMsg = "Autonomy (${res.optString("llm_provider_used")}): ${res.optString("verdict")}"
-                                        refresh()
-                                    } catch (e: Exception) {
-                                        statusMsg = e.message ?: "Autonomy error"
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            val res = client.postJson("/api/v1/autonomy/tick", JSONObject().put("force_production", true))
+                                            statusMsg = "Autonomy (${res.optString("llm_provider_used")}): ${res.optString("verdict")}"
+                                            refresh()
+                                        } catch (e: Exception) {
+                                            statusMsg = e.message ?: "Autonomy error"
+                                        }
                                     }
+                                }) {
+                                    Text("Ciclo Autónomo")
                                 }
-                            }) {
-                                Text("Ejecutar Ciclo Autónomo")
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            val res = client.postJson("/api/v1/gemini/images", JSONObject().put("enabled", !gemOn))
+                                            geminiImg = res
+                                            statusMsg = "Gemini Images: ${if (res.optBoolean("enabled")) "ON" else "OFF"}"
+                                        } catch (e: Exception) {
+                                            statusMsg = e.message ?: "Gemini toggle error"
+                                        }
+                                    }
+                                }) {
+                                    Text("Gemini Img: ${if (gemOn) "ON" else "OFF"}")
+                                }
                             }
                         }
                     }

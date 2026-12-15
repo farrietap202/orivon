@@ -108,7 +108,7 @@ fn test_updater_semver_and_config_persistence() {
     let pool = db::open_in_memory().unwrap();
     let cfg = updater::get_update_config(&pool).unwrap();
     assert_eq!(cfg.repo, "farrietap202/orivon");
-    assert_eq!(cfg.current_version, "0.1.4");
+    assert_eq!(cfg.current_version, "0.1.5");
     assert!(!cfg.has_token);
 
     let updated = updater::set_update_config(&pool, "farrietap202/orivon", Some("ghp_demo"), "owner").unwrap();
@@ -200,4 +200,42 @@ fn test_oauth_pkce_tunnel_config_and_node_failover() {
     let disp = rt.block_on(nodes::dispatch_or_failover(&pool, &pair.node_id, serde_json::json!({"job": "render"}))).unwrap();
     assert!(disp.fallback_to_local);
     assert!(!disp.dispatched_remotely);
+}
+
+#[test]
+fn test_gemini_image_disabled_by_default_and_vault() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("orivon_gem.db");
+    let pool = bootstrap_enterprise(&db_path).unwrap();
+
+    // Must be disabled by default
+    let cfg = gemini_images::get_config(&pool, dir.path());
+    assert!(!cfg.enabled);
+    assert!(!cfg.api_key_set);
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let out_img = dir.path().join("thumb.png");
+    let off = rt.block_on(gemini_images::generate_image_if_enabled(
+        &pool,
+        dir.path(),
+        "VektorLab acoustic resonance",
+        "16:9",
+        &out_img,
+    ));
+    assert!(!off.used_gemini);
+    assert!(off.reason.contains("disabled by default"));
+
+    // Owner enables Gemini & stores API key in OS Vault
+    let updated = gemini_images::set_config(
+        &pool,
+        dir.path(),
+        true,
+        Some("imagen-3.0-generate-002"),
+        Some("AIzaDemoTestKey123"),
+        "owner",
+    )
+    .unwrap();
+    assert!(updated.enabled);
+    assert!(updated.api_key_set);
+    assert_eq!(updated.model, "imagen-3.0-generate-002");
 }

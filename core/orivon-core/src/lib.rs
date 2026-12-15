@@ -5,6 +5,7 @@ pub mod autonomous_loop;
 pub mod claude;
 pub mod db;
 pub mod evolution;
+pub mod gemini_images;
 pub mod hardware;
 pub mod human_review;
 pub mod learning;

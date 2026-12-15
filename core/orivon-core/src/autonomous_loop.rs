@@ -148,6 +148,16 @@ pub async fn run_autonomous_tick(
 
     let hw = hardware::detect_hardware(Some(db))?;
     let proj = production::produce_episode(db, &hw, workspace_dir, &final_title, pillar, "en")?;
+    if let Some(ref thumb) = proj.thumbnail_path {
+        let _ = crate::gemini_images::generate_image_if_enabled(
+            db,
+            workspace_dir,
+            &format!("Cinematic 16:9 scientific visual thumbnail for VektorLab episode: {final_title}"),
+            "16:9",
+            std::path::Path::new(thumb),
+        )
+        .await;
+    }
     let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
 
     let qa = quality::evaluate_project(db, &proj, true, 85.0)?;

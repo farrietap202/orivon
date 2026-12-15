@@ -188,7 +188,7 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-fn base64_decode(input: &str) -> Option<Vec<u8>> {
+pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
     let clean: String = input.chars().filter(|c| !c.is_whitespace()).collect();
     if clean.len() % 4 != 0 { return None; }
     let val = |c: u8| -> Option<u32> {

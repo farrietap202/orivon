@@ -8,8 +8,8 @@ use axum::{
 };
 use chrono::Utc;
 use orivon_core::{
-    agents, analytics, autonomous_loop, claude, db::DbPool, evolution, hardware, human_review,
-    learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
+    agents, analytics, autonomous_loop, claude, db::DbPool, evolution, gemini_images, hardware,
+    human_review, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
     runtime_tools, scheduler, security, social, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
@@ -143,6 +143,16 @@ async fn produce_ep(
         body.language.as_deref().unwrap_or("en"),
     )
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Some(ref thumb) = proj.thumbnail_path {
+        let _ = gemini_images::generate_image_if_enabled(
+            &st.db,
+            &st.workspace_dir,
+            &format!("VektorLab science visual thumbnail: {}", body.title),
+            "16:9",
+            std::path::Path::new(thumb),
+        )
+        .await;
+    }
     let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
@@ -600,6 +610,7 @@ async fn vault_status_ep(
     check_auth(&st, &headers, false)?;
     Ok(Json(serde_json::json!({
         "anthropic_api_key_set": vault::has_secret(&st.workspace_dir, "anthropic_api_key"),
+        "gemini_api_key_set": vault::has_secret(&st.workspace_dir, "gemini_api_key"),
         "github_update_token_set": vault::has_secret(&st.workspace_dir, "github_update_token")
     })))
 }
@@ -800,6 +811,63 @@ async fn dispatch_node_ep(
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
 }
 
+async fn get_gemini_images_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<gemini_images::GeminiImageConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(gemini_images::get_config(&st.db, &st.workspace_dir)))
+}
+
+#[derive(Deserialize)]
+struct SetGeminiImageReq {
+    enabled: bool,
+    model: Option<String>,
+    api_key: Option<String>,
+}
+
+async fn set_gemini_images_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<SetGeminiImageReq>,
+) -> Result<Json<gemini_images::GeminiImageConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    gemini_images::set_config(
+        &st.db,
+        &st.workspace_dir,
+        body.enabled,
+        body.model.as_deref(),
+        body.api_key.as_deref(),
+        "owner",
+    )
+    .map(Json)
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct TestGeminiImageReq {
+    prompt: String,
+    aspect_ratio: Option<String>,
+}
+
+async fn test_gemini_images_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<TestGeminiImageReq>,
+) -> Result<Json<gemini_images::GeminiImageOutcome>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let out_path = st.workspace_dir.join("renders").join("gemini_test_preview.png");
+    let res = gemini_images::generate_image_if_enabled(
+        &st.db,
+        &st.workspace_dir,
+        &body.prompt,
+        body.aspect_ratio.as_deref().unwrap_or("16:9"),
+        &out_path,
+    )
+    .await;
+    Ok(Json(res))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -851,6 +919,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/nodes", get(list_nodes_ep))
         .route("/api/v1/nodes/pair", post(pair_node_ep))
         .route("/api/v1/nodes/:id/dispatch", post(dispatch_node_ep))
+        .route("/api/v1/gemini/images", get(get_gemini_images_ep).post(set_gemini_images_ep))
+        .route("/api/v1/gemini/images/test", post(test_gemini_images_ep))
         .layer(cors)
         .with_state(state)
 }

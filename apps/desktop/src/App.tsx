@@ -74,6 +74,11 @@ export function App() {
   const [nodeName, setNodeName] = useState('MacStudio-M2');
   const [nodeEndpoint, setNodeEndpoint] = useState('http://192.168.1.50:47821');
   const [nodeMsg, setNodeMsg] = useState<string | null>(null);
+  const [geminiCfg, setGeminiCfg] = useState<any>(null);
+  const [geminiModel, setGeminiModel] = useState('imagen-3.0-generate-002');
+  const [geminiKey, setGeminiKey] = useState('');
+  const [geminiPrompt, setGeminiPrompt] = useState('Futuristic clean scientific illustration of ocean resonance waves, VektorLab style');
+  const [geminiMsg, setGeminiMsg] = useState<string | null>(null);
 
   const t = STRINGS[lang];
 
@@ -109,7 +114,12 @@ export function App() {
       if (target === 'calendar') setCalendar(await apiGet('/api/v1/calendar'));
       if (target === 'analytics') setAnalytics(await apiGet('/api/v1/analytics'));
       if (target === 'intelligence') setLearnings(await apiGet('/api/v1/learnings'));
-      if (target === 'models') setModels(await apiGet('/api/v1/models'));
+      if (target === 'models') {
+        setModels(await apiGet('/api/v1/models'));
+        const gc = await apiGet<any>('/api/v1/gemini/images');
+        setGeminiCfg(gc);
+        if (gc?.model) setGeminiModel(gc.model);
+      }
       if (target === 'hardware') {
         setHardware(await apiGet('/api/v1/hardware'));
         setToolsStatus(await apiGet('/api/v1/tools/status'));
@@ -606,15 +616,66 @@ export function App() {
         )}
 
         {page === 'models' && (
-          <div className="grid grid-3">
-            {models.map((m) => (
-              <div key={m.id} className="card">
-                <strong>{m.name}</strong>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{m.provider} • {m.capability}</div>
-                <div style={{ fontSize: 12 }}>License: <strong>{m.license}</strong> | Size: {m.size_mb} MB</div>
-                <div style={{ fontSize: 11 }}>Min RAM: {m.min_ram_mb} MB | Min VRAM: {m.min_vram_mb} MB</div>
+          <div className="grid" style={{ gap: 16 }}>
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0 }}>Gemini Image Generation (Opcional — Desactivado por defecto)</h3>
+                <span className="badge">{geminiCfg?.enabled ? 'ACTIVE (CLOUD)' : 'OFF (LOCAL ONLY)'}</span>
               </div>
-            ))}
+              <div style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>
+                API Key en Bóveda OS: <strong>{geminiCfg?.api_key_set ? 'GUARDADA' : 'NO CONFIGURADA'}</strong> • Modelo actual: <code>{geminiCfg?.model || geminiModel}</code>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                <select style={{ maxWidth: 280 }} value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
+                  <option value="imagen-3.0-generate-002">imagen-3.0-generate-002 (Imagen 3)</option>
+                  <option value="gemini-2.5-flash-image-preview">gemini-2.5-flash-image-preview</option>
+                  <option value="gemini-2.0-flash-exp-image-generation">gemini-2.0-flash-exp-image-generation</option>
+                </select>
+                <input style={{ maxWidth: 260 }} type="password" placeholder="Gemini API Key (AIza...)" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} />
+                <button className="btn btn-primary" onClick={async () => {
+                  const nextEnabled = !(geminiCfg?.enabled ?? false);
+                  const res = await apiPost<any>('/api/v1/gemini/images', {
+                    enabled: nextEnabled,
+                    model: geminiModel,
+                    api_key: geminiKey.trim() ? geminiKey.trim() : null,
+                  });
+                  setGeminiCfg(res);
+                  setGeminiKey('');
+                  setGeminiMsg(res.enabled ? 'Gemini Image Generation ACTIVADO' : 'Gemini Image Generation DESACTIVADO (modo local)');
+                }}>
+                  {geminiCfg?.enabled ? 'Desactivar Gemini' : 'Activar Gemini'}
+                </button>
+                <button className="btn" onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/gemini/images', {
+                    enabled: geminiCfg?.enabled ?? false,
+                    model: geminiModel,
+                    api_key: geminiKey.trim() ? geminiKey.trim() : null,
+                  });
+                  setGeminiCfg(res);
+                  setGeminiKey('');
+                  setGeminiMsg('Configuración/Clave Gemini guardada en Bóveda OS');
+                }}>Guardar Clave / Modelo</button>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input value={geminiPrompt} onChange={(e) => setGeminiPrompt(e.target.value)} />
+                <button className="btn" style={{ whiteSpace: 'nowrap' }} onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/gemini/images/test', { prompt: geminiPrompt, aspect_ratio: '16:9' });
+                  setGeminiMsg(`Used Gemini: ${res.used_gemini} (${res.reason})`);
+                }}>Probar Generación</button>
+              </div>
+              {geminiMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{geminiMsg}</div>}
+            </div>
+
+            <div className="grid grid-3">
+              {models.map((m) => (
+                <div key={m.id} className="card">
+                  <strong>{m.name}</strong>
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{m.provider} • {m.capability}</div>
+                  <div style={{ fontSize: 12 }}>License: <strong>{m.license}</strong> | Size: {m.size_mb} MB</div>
+                  <div style={{ fontSize: 11 }}>Min RAM: {m.min_ram_mb} MB | Min VRAM: {m.min_vram_mb} MB</div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -832,7 +893,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.4)</h3>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.5)</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>

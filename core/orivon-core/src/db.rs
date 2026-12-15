@@ -393,6 +393,8 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_token TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN autonomy_enabled INTEGER NOT NULL DEFAULT 1", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN remote_endpoint_url TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_image_enabled INTEGER NOT NULL DEFAULT 0", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN gemini_image_model TEXT NOT NULL DEFAULT 'imagen-3.0-generate-002'", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
     Ok(())
 }
