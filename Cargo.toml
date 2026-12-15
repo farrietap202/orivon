@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "core/orivon-core",
     "core/orivon-api",
+    "core/orivon-installer",
 ]
 exclude = [
     "apps/desktop/src-tauri",

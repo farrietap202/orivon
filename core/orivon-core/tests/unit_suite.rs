@@ -97,3 +97,20 @@ fn test_evolution_rollback_and_cr_weekend_guard() {
     let cad = scheduler::get_costa_rica_cadence(sun_utc);
     assert!(!cad.heavy_production_allowed);
 }
+
+#[test]
+fn test_updater_semver_and_config_persistence() {
+    assert!(updater::is_newer_version("0.1.0", "0.1.1"));
+    assert!(updater::is_newer_version("0.1.0", "v0.2.0"));
+    assert!(!updater::is_newer_version("0.1.0", "v0.1.0"));
+    assert!(!updater::is_newer_version("0.2.0", "0.1.9"));
+
+    let pool = db::open_in_memory().unwrap();
+    let cfg = updater::get_update_config(&pool).unwrap();
+    assert_eq!(cfg.repo, "farrietap202/orivon");
+    assert_eq!(cfg.current_version, "0.1.0");
+    assert!(!cfg.has_token);
+
+    let updated = updater::set_update_config(&pool, "farrietap202/orivon", Some("ghp_demo"), "owner").unwrap();
+    assert!(updated.has_token);
+}

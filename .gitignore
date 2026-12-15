@@ -42,6 +42,7 @@ renders/
 node_modules/
 target/
 dist/
+dist-installers/
 build/
 .gradle/
 *.apk

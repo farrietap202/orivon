@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.orivon.remote.data.AndroidUpdateStatus
 import com.orivon.remote.data.OrivonClient
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -41,7 +42,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun OrivonRemoteApp(client: OrivonClient) {
     var tab by remember { mutableIntStateOf(0) }
-    var statusMsg by remember { mutableStateOf("Ready to connect via QR pairing") }
+    var statusMsg by remember { mutableStateOf("Orivon CEO v${client.appVersion} — Ready") }
     var dashboard by remember { mutableStateOf<JSONObject?>(null) }
     var projects by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var approvals by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -49,6 +50,9 @@ fun OrivonRemoteApp(client: OrivonClient) {
     var hardware by remember { mutableStateOf<JSONObject?>(null) }
     var claude by remember { mutableStateOf<JSONObject?>(null) }
     var calendar by remember { mutableStateOf<JSONObject?>(null) }
+    var updateDialogOpen by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf<AndroidUpdateStatus?>(null) }
+    var updateBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     var qrInput by remember { mutableStateOf("") }
@@ -74,11 +78,23 @@ fun OrivonRemoteApp(client: OrivonClient) {
         }
     }
 
+    fun checkUpdatesNow() {
+        scope.launch {
+            updateBusy = true
+            updateDialogOpen = true
+            updateStatus = client.checkUpdates()
+            updateBusy = false
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Orivon CEO Remote", fontWeight = FontWeight.Bold) },
                 actions = {
+                    TextButton(onClick = { checkUpdatesNow() }) {
+                        Text("Actualizar", color = Color(0xFF22D3EE))
+                    }
                     IconButton(onClick = { refresh() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Sync")
                     }
@@ -121,22 +137,27 @@ fun OrivonRemoteApp(client: OrivonClient) {
                             Text("Hardware Profile: ${hardware?.optString("profile", "Unknown")}")
                             Text("CR Phase: ${calendar?.optJSONObject("cadence")?.optString("operational_phase", "-")}")
                             Spacer(Modifier.height(10.dp))
-                            Button(
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (emergency) Color(0xFF10B981) else Color(0xFFDC2626)
-                                ),
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            client.postJson("/api/v1/security/emergency-stop", JSONObject().put("active", !emergency))
-                                            refresh()
-                                        } catch (e: Exception) {
-                                            statusMsg = e.message ?: "Failed"
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (emergency) Color(0xFF10B981) else Color(0xFFDC2626)
+                                    ),
+                                    onClick = {
+                                        scope.launch {
+                                            try {
+                                                client.postJson("/api/v1/security/emergency-stop", JSONObject().put("active", !emergency))
+                                                refresh()
+                                            } catch (e: Exception) {
+                                                statusMsg = e.message ?: "Failed"
+                                            }
                                         }
                                     }
+                                ) {
+                                    Text(if (emergency) "Resume Enterprise" else "EMERGENCY STOP")
                                 }
-                            ) {
-                                Text(if (emergency) "Resume Enterprise" else "GLOBAL EMERGENCY STOP")
+                                OutlinedButton(onClick = { checkUpdatesNow() }) {
+                                    Text("Actualizar App")
+                                }
                             }
                         }
                     }
@@ -228,33 +249,95 @@ fun OrivonRemoteApp(client: OrivonClient) {
                     var endpoint by remember { mutableStateOf(current.endpoint) }
                     var token by remember { mutableStateOf(current.token) }
                     var readOnly by remember { mutableStateOf(current.readOnly) }
+                    var updateRepo by remember { mutableStateOf(current.updateRepo) }
+                    var githubToken by remember { mutableStateOf(current.githubToken) }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = qrInput, onValueChange = { qrInput = it }, label = { Text("Paste QR Pairing JSON") }, modifier = Modifier.fillMaxWidth())
-                        Button(onClick = {
-                            try {
-                                val applied = client.applyQrJson(qrInput)
-                                endpoint = applied.endpoint; token = applied.token; readOnly = applied.readOnly
-                                statusMsg = "QR pairing saved"
-                                refresh()
-                            } catch (e: Exception) { statusMsg = e.message ?: "Invalid QR JSON" }
-                        }) { Text("Apply QR Pairing") }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            OutlinedTextField(value = qrInput, onValueChange = { qrInput = it }, label = { Text("Paste QR Pairing JSON") }, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(6.dp))
+                            Button(onClick = {
+                                try {
+                                    val applied = client.applyQrJson(qrInput)
+                                    endpoint = applied.endpoint; token = applied.token; readOnly = applied.readOnly; updateRepo = applied.updateRepo
+                                    statusMsg = "QR pairing saved"
+                                    refresh()
+                                } catch (e: Exception) { statusMsg = e.message ?: "Invalid QR JSON" }
+                            }) { Text("Apply QR Pairing") }
 
-                        HorizontalDivider()
-                        OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("Desktop Endpoint") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Device Session Token") }, modifier = Modifier.fillMaxWidth())
-                        Row {
-                            Checkbox(checked = readOnly, onCheckedChange = { readOnly = it })
-                            Text("Read-Only Supervision Mode", modifier = Modifier.padding(top = 12.dp))
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("Desktop Endpoint") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Device Session Token") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = updateRepo, onValueChange = { updateRepo = it }, label = { Text("Update GitHub Repo (owner/repo)") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = githubToken, onValueChange = { githubToken = it }, label = { Text("GitHub Token (private repo updates)") }, modifier = Modifier.fillMaxWidth())
+                            Row {
+                                Checkbox(checked = readOnly, onCheckedChange = { readOnly = it })
+                                Text("Read-Only Supervision Mode", modifier = Modifier.padding(top = 12.dp))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    client.savePairing(endpoint, token, readOnly, updateRepo, githubToken)
+                                    statusMsg = "Saved pairing & update settings"
+                                    refresh()
+                                }) { Text("Save & Connect") }
+                                OutlinedButton(onClick = {
+                                    client.savePairing(endpoint, token, readOnly, updateRepo, githubToken)
+                                    checkUpdatesNow()
+                                }) { Text("Buscar Actualizaciones") }
+                            }
                         }
-                        Button(onClick = {
-                            client.savePairing(endpoint, token, readOnly)
-                            statusMsg = "Saved pairing settings"
-                            refresh()
-                        }) { Text("Save & Connect") }
                     }
                 }
             }
         }
+    }
+
+    if (updateDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { updateDialogOpen = false },
+            title = { Text("Actualizaciones Orivon (v${client.appVersion})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (updateBusy) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Consultando GitHub Releases...")
+                    } else if (updateStatus != null) {
+                        val st = updateStatus!!
+                        if (st.error != null) {
+                            Text("Error: ${st.error}", color = Color(0xFFEF4444))
+                        } else if (st.updateAvailable) {
+                            Text("Nueva versión disponible: v${st.latestVersion}", fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                            Text("Archivo: ${st.assetName ?: "APK"}")
+                            if (st.notes.isNotBlank()) Text(st.notes)
+                        } else {
+                            Text("Estás al día (v${st.currentVersion}).")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                val st = updateStatus
+                if (st != null && st.updateAvailable && st.downloadUrl != null) {
+                    Button(onClick = {
+                        scope.launch {
+                            updateBusy = true
+                            try {
+                                statusMsg = client.downloadAndTriggerApkInstall(st.downloadUrl, st.assetName ?: "orivon-update.apk")
+                                updateDialogOpen = false
+                            } catch (e: Exception) {
+                                statusMsg = e.message ?: "APK install error"
+                            } finally {
+                                updateBusy = false
+                            }
+                        }
+                    }) { Text("Descargar e Instalar") }
+                } else {
+                    TextButton(onClick = { checkUpdatesNow() }) { Text("Reintentar") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateDialogOpen = false }) { Text("Cerrar") }
+            }
+        )
     }
 }

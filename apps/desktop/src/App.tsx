@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
-  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiGet, apiPost } from './lib/api';
@@ -38,6 +38,13 @@ export function App() {
   const [reviewComment, setReviewComment] = useState('');
   const [reviewPermanent, setReviewPermanent] = useState(true);
   const [budgetInput, setBudgetInput] = useState('25');
+
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updateRepo, setUpdateRepo] = useState('farrietap202/orivon');
+  const [updateToken, setUpdateToken] = useState('');
+  const [updateCheck, setUpdateCheck] = useState<any>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
 
   const t = STRINGS[lang];
 
@@ -114,6 +121,43 @@ export function App() {
     }
   }
 
+  async function handleCheckUpdates() {
+    setUpdateBusy(true);
+    setUpdateMsg(null);
+    try {
+      await apiPost('/api/v1/updates/config', {
+        repo: updateRepo,
+        token: updateToken.trim() ? updateToken.trim() : null,
+      });
+      const res = await apiGet<any>('/api/v1/updates/check?platform=windows');
+      setUpdateCheck(res);
+      if (res.error) setUpdateMsg(res.error);
+      else if (res.update_available) setUpdateMsg(`New version v${res.latest_version} ready!`);
+      else setUpdateMsg(`Up to date (v${res.current_version})`);
+    } catch (e: any) {
+      setUpdateMsg(e?.message || 'Update check failed');
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (!updateCheck?.download_url || !updateCheck?.asset_name) return;
+    setUpdateBusy(true);
+    try {
+      const res = await apiPost<any>('/api/v1/updates/install', {
+        download_url: updateCheck.download_url,
+        asset_name: updateCheck.asset_name,
+        launch: true,
+      });
+      setUpdateMsg(`Downloaded ${res.bytes_written} bytes (SHA-256: ${res.sha256.slice(0, 12)}...). Installer launched: ${res.launched}`);
+    } catch (e: any) {
+      setUpdateMsg(e?.message || 'Install failed');
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
   if (booting) {
     return (
       <div className="boot-splash">
@@ -156,6 +200,19 @@ export function App() {
             <Globe size={14} /> {lang.toUpperCase()}
           </button>
         </div>
+        <button
+          className="btn btn-primary"
+          style={{ marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          onClick={async () => {
+            setUpdateOpen(true);
+            try {
+              const cfg = await apiGet<any>('/api/v1/updates/config');
+              setUpdateRepo(cfg.repo);
+            } catch {}
+          }}
+        >
+          <RefreshCw size={14} /> {t.checkUpdates}
+        </button>
         <button
           className="btn btn-danger"
           style={{ marginTop: 6 }}
@@ -434,6 +491,37 @@ export function App() {
                   <span className="badge">{e.promoted ? 'PROMOTED' : 'ROLLED BACK'}</span>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+        {updateOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
+            <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.0)</h3>
+                <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
+              </div>
+              <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>
+              <input value={updateRepo} onChange={(e) => setUpdateRepo(e.target.value)} />
+              <label style={{ fontSize: 12 }}>GitHub Token (optional for private repo)</label>
+              <input type="password" placeholder="ghp_..." value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} />
+              {updateMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{updateMsg}</div>}
+              {updateCheck && !updateCheck.error && (
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Latest: <strong>v{updateCheck.latest_version}</strong> • Asset: {updateCheck.asset_name || 'N/A'}
+                  {updateCheck.release_notes && <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11 }}>{updateCheck.release_notes}</pre>}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                <button className="btn btn-primary" disabled={updateBusy} onClick={handleCheckUpdates}>
+                  {updateBusy ? 'Checking...' : (lang === 'es' ? 'Buscar Actualizaciones' : 'Check for Updates')}
+                </button>
+                {updateCheck?.update_available && updateCheck?.download_url && (
+                  <button className="btn btn-primary" disabled={updateBusy} onClick={handleInstallUpdate}>
+                    {lang === 'es' ? 'Descargar e Instalar' : 'Download & Install'}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

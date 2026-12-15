@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path as AxumPath, State},
+    extract::{Path as AxumPath, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -7,7 +7,7 @@ use axum::{
 use chrono::Utc;
 use orivon_core::{
     agents, analytics, claude, db::DbPool, evolution, hardware, human_review, learning, models,
-    nodes, orchestrator, production, quality, scheduler, security, social,
+    nodes, orchestrator, production, quality, scheduler, security, social, updater,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -369,6 +369,73 @@ async fn run_evolution_ep(
     .map_err(|e| err_resp(StatusCode::FORBIDDEN, e.to_string()))
 }
 
+#[derive(Deserialize)]
+struct UpdateCheckQuery {
+    platform: Option<String>,
+}
+
+async fn check_updates_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<UpdateCheckQuery>,
+) -> Result<Json<updater::UpdateCheckResult>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let plat = q.platform.as_deref().unwrap_or("windows");
+    Ok(Json(updater::check_for_updates(&st.db, plat).await))
+}
+
+async fn get_update_config_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<updater::UpdateConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    updater::get_update_config(&st.db)
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct SetUpdateConfigReq {
+    repo: String,
+    token: Option<String>,
+}
+
+async fn set_update_config_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<SetUpdateConfigReq>,
+) -> Result<Json<updater::UpdateConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    updater::set_update_config(&st.db, &body.repo, body.token.as_deref(), "owner")
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct InstallUpdateReq {
+    download_url: String,
+    asset_name: String,
+    launch: Option<bool>,
+}
+
+async fn install_update_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<InstallUpdateReq>,
+) -> Result<Json<updater::UpdateDownloadResult>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    updater::download_and_install_update(
+        &st.db,
+        &st.workspace_dir,
+        &body.download_url,
+        &body.asset_name,
+        body.launch.unwrap_or(true),
+    )
+    .await
+    .map(Json)
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -396,6 +463,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/security/emergency-stop", post(emergency_stop_ep))
         .route("/api/v1/security/pair-android", post(issue_android_qr_ep))
         .route("/api/v1/evolution", get(list_evolutions_ep).post(run_evolution_ep))
+        .route("/api/v1/updates/check", get(check_updates_ep))
+        .route("/api/v1/updates/config", get(get_update_config_ep).post(set_update_config_ep))
+        .route("/api/v1/updates/install", post(install_update_ep))
         .layer(cors)
         .with_state(state)
 }

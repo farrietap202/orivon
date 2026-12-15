@@ -15,6 +15,7 @@ pub mod quality;
 pub mod scheduler;
 pub mod security;
 pub mod social;
+pub mod updater;
 
 use anyhow::Result;
 use db::DbPool;
