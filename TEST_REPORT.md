@@ -1,11 +1,12 @@
 # TEST_REPORT.md — Verification & Evidence Ledger
 
-All checks below were executed after final source edits (`v0.1.6` — `WebView2Loader.dll` fix + Private-Repo Auto-Updater) and directly observed in tool output.
+All checks below were executed after final edits (`v0.1.7` — Tauri `custom-protocol` bundled frontend + resilient `data_dir` + non-fatal `47821` bind) and directly observed in tool output.
 
 | Check | Scope | Status | Observed Evidence |
 |---|---|---|---|
-| `cargo test -p orivon-core -p orivon-api --offline` | `enterprise_e2e` (1 test) + `unit_suite` (10 tests) | PASSED | 11 passed, 0 failed (incl. `test_updater_semver_and_config_persistence` covering Windows/macOS-ARM64/macOS-Intel/Android private-repo asset selection) |
-| `npm.cmd run build` | `apps/desktop` (`v0.1.6` using `platform=auto`) | PASSED | Built `dist/assets/index-e1MYJtkj.js` (217.07 kB) in 2.88s |
-| `cargo build --release` | `orivon-api.exe`, `orivon-desktop.exe`, `Orivon-Setup-0.1.6-x64.exe` | PASSED | Bundled `WebView2Loader.dll` alongside `orivon-desktop.exe` |
-| `gradle.bat assembleDebug --no-daemon --offline` | `apps/android` (`v0.1.6` incl. inline Token dialog, S3 redirect fix, unknown-sources check) | PASSED | 35 tasks in 34s; generated `Orivon-CEO-Remote-0.1.6.apk` |
-| Installer Extraction Verification | `Orivon-Setup-0.1.6-x64.exe --no-launch` | PASSED | Extracted `orivon-desktop.exe`, `WebView2Loader.dll`, `orivon-api.exe`, `orivon.ico`, `Uninstall-Orivon.cmd` |
+| `cargo test -p orivon-core -p orivon-api --offline` | `enterprise_e2e` (1 test) + `unit_suite` (10 tests) | PASSED | 11 passed, 0 failed |
+| `npm.cmd run build` | `apps/desktop` (`v0.1.7`) | PASSED | Built `dist/assets/index-BtXnzmZk.js` (217.07 kB) in 3.58s |
+| `cargo build --release --features custom-protocol --offline` | `apps/desktop/src-tauri` (`v0.1.7`) | PASSED | `orivon-desktop.exe` (35,166,633 bytes) contains embedded `index-BtXnzmZk.js` (`HAS_INDEX_JS= true`) |
+| `cargo build --release -p orivon-api -p orivon-installer --offline` | `orivon-api.exe` + `Orivon-Setup-0.1.7-x64.exe` | PASSED | `Orivon-Setup-0.1.7-x64.exe` (`54,245,354` bytes) |
+| `gradle.bat assembleDebug --no-daemon --offline` | `apps/android` (`versionCode = 8`, `v0.1.7`) | PASSED | `BUILD SUCCESSFUL in 30s` (35 tasks); `Orivon-CEO-Remote-0.1.7.apk` (`15,647,913` bytes) |
+| Installer Extraction & Live Boot | `Orivon-Setup-0.1.7-x64.exe --no-launch` + launch `orivon-desktop.exe` | PASSED | Extracted all 5 files (`WebView2Loader.dll` 160,880 B, `orivon-desktop.exe` 35,166,633 B with `index-BtXnzmZk.js`); `http://127.0.0.1:47821/health` returned HTTP `200` (`CHILD_ALIVE= true`) |

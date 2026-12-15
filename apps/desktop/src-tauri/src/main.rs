@@ -14,10 +14,37 @@ fn get_orivon_status() -> serde_json::Value {
     })
 }
 
+fn resolve_data_dir() -> PathBuf {
+    if let Ok(custom) = std::env::var("ORIVON_DATA_DIR") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+            let trimmed = local_app_data.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join("Orivon").join("data");
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let trimmed = home.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join(".orivon").join("data");
+            }
+        }
+    }
+    PathBuf::from("./orivon_data")
+}
+
 fn main() {
-    let data_dir = std::env::var("ORIVON_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("./orivon_data"));
+    let data_dir = resolve_data_dir();
+    std::fs::create_dir_all(&data_dir).ok();
     let db_path = data_dir.join("orivon.db");
     let db = orivon_core::bootstrap_enterprise(&db_path).expect("bootstrap Orivon DB");
 
@@ -31,10 +58,14 @@ fn main() {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
             orivon_core::autonomous_loop::spawn_autonomous_daemon(db, data_dir);
-            let listener = TcpListener::bind("127.0.0.1:47821")
-                .await
-                .expect("bind 127.0.0.1:47821");
-            axum::serve(listener, build_router(state)).await.ok();
+            match TcpListener::bind("127.0.0.1:47821").await {
+                Ok(listener) => {
+                    axum::serve(listener, build_router(state)).await.ok();
+                }
+                Err(err) => {
+                    eprintln!("Orivon API bind skipped on 127.0.0.1:47821: {err}");
+                }
+            }
         });
     });
 
