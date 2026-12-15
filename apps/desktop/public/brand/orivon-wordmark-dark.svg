@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" fill="none">
+  <defs>
+    <linearGradient id="og" x1="16" y1="16" x2="144" y2="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="160" rx="20" fill="#0B0F17"/>
+  <circle cx="84" cy="80" r="46" stroke="url(#og)" stroke-width="10"/>
+  <polygon points="72,58 108,80 72,102" fill="url(#og)"/>
+  <circle cx="84" cy="34" r="7" fill="#22D3EE"/>
+  <text x="156" y="94" fill="#F8FAFC" font-family="Space Grotesk, Inter, sans-serif" font-size="56" font-weight="700" letter-spacing="4">ORIVON</text>
+  <text x="158" y="122" fill="#94A3B8" font-family="Inter, sans-serif" font-size="14" letter-spacing="3">AUTONOMOUS AI MEDIA OS</text>
+</svg>

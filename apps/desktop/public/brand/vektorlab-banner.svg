@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090D16"/>
+      <stop offset="50%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <linearGradient id="acc" x1="200" y1="60" x2="1080" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <path d="M0 280 Q 320 180 640 250 T 1280 200" stroke="url(#acc)" stroke-width="4" opacity="0.5"/>
+  <path d="M0 300 Q 320 220 640 280 T 1280 230" stroke="#22D3EE" stroke-width="2" opacity="0.35"/>
+  <text x="640" y="175" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk, Inter, sans-serif" font-size="72" font-weight="700" letter-spacing="8">VEKTORLAB</text>
+  <text x="640" y="222" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="22" letter-spacing="3">HIDDEN PATTERNS OF REALITY, VISUALIZED</text>
+</svg>

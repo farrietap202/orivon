@@ -1,0 +1,55 @@
+# Secrets & Credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+credentials.json
+client_secret*.json
+tokens.json
+cookies.txt
+*.cookies
+
+# Databases & Operational Runtime
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+orivon_data/
+backups/
+
+# AI Models & Heavy Media Caches
+models/*.gguf
+models/*.safetensors
+models/*.bin
+models/*.onnx
+models/*.pt
+models/*.pth
+*.ckpt
+cache/
+renders/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+!tests/fixtures/*
+
+# Build & Dependencies
+node_modules/
+target/
+dist/
+build/
+.gradle/
+*.apk
+*.aab
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+Thumbs.db

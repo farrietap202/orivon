@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="orivonGrad" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0B0F17"/>
+  <circle cx="256" cy="256" r="154" stroke="url(#orivonGrad)" stroke-width="28"/>
+  <circle cx="256" cy="102" r="20" fill="#22D3EE"/>
+  <circle cx="389" cy="333" r="20" fill="#818CF8"/>
+  <circle cx="123" cy="333" r="20" fill="#06B6D4"/>
+  <polygon points="222,192 332,256 222,320" fill="url(#orivonGrad)"/>
+</svg>

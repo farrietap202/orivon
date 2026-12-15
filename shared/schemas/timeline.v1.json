@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orivon.local/schemas/timeline.v1.json",
+  "title": "OrivonTimelineV1",
+  "type": "object",
+  "required": ["schema_version", "project_id", "version", "aspect_ratio", "width", "height", "fps", "tracks"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "project_id": { "type": "string" },
+    "version": { "type": "integer", "minimum": 1 },
+    "aspect_ratio": { "enum": ["16:9", "9:16"] },
+    "width": { "type": "integer" },
+    "height": { "type": "integer" },
+    "fps": { "type": "integer" },
+    "tracks": { "type": "array" }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orivon.local/schemas/task_contract.v1.json",
+  "title": "OrivonTaskContractV1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "task_id",
+    "assigned_agent_id",
+    "priority",
+    "dependencies",
+    "timeout_seconds",
+    "budget_usd_cents",
+    "input_payload",
+    "expected_output",
+    "acceptance_criteria",
+    "max_retries",
+    "status"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "task_id": { "type": "string" },
+    "assigned_agent_id": { "type": "string" },
+    "priority": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "dependencies": { "type": "array", "items": { "type": "string" } },
+    "timeout_seconds": { "type": "integer", "minimum": 1 },
+    "budget_usd_cents": { "type": "integer", "minimum": 0 },
+    "input_payload": { "type": "object" },
+    "expected_output": { "type": "string" },
+    "acceptance_criteria": { "type": "array", "items": { "type": "string" } },
+    "max_retries": { "type": "integer", "minimum": 0, "maximum": 10 },
+    "status": {
+      "enum": ["pending", "ready", "running", "suspended", "completed", "failed", "cancelled"]
+    }
+  }
+}
