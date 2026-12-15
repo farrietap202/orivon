@@ -32,7 +32,7 @@ fn main() -> Result<()> {
     };
 
     println!("==============================================");
-    println!("  ORIVON Setup v0.1.6 (Autonomous AI Media OS)");
+    println!("  ORIVON Setup v{} (Autonomous AI Media OS)", env!("CARGO_PKG_VERSION"));
     println!("  Installing to: {}", install_dir.display());
     println!("==============================================");
 

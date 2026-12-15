@@ -245,6 +245,20 @@ pub fn write_real_png(path: &Path, width: u32, height: u32, top_rgb: [u8; 3], bo
     write_scene_keyframe_png(path, width, height, top_rgb, bot_rgb, 1, 1)
 }
 
+fn pick_gpu_h264_encoder(hw_encoders: &[String]) -> Option<(&'static str, &'static [&'static str])> {
+    if hw_encoders.iter().any(|e| e == "NVENC_H264") {
+        Some(("h264_nvenc", &["-preset", "p4", "-b:v", "4M"]))
+    } else if hw_encoders.iter().any(|e| e == "AMF_H264") {
+        Some(("h264_amf", &["-quality", "balanced", "-b:v", "4M"]))
+    } else if hw_encoders.iter().any(|e| e == "QSV_H264") {
+        Some(("h264_qsv", &["-preset", "veryfast", "-b:v", "4M"]))
+    } else if hw_encoders.iter().any(|e| e == "VideoToolbox") {
+        Some(("h264_videotoolbox", &["-b:v", "4M"]))
+    } else {
+        None
+    }
+}
+
 fn assemble_mp4_with_ffmpeg(
     ffmpeg_bin: &Path,
     frame_paths: &[PathBuf],
@@ -253,6 +267,7 @@ fn assemble_mp4_with_ffmpeg(
     out_mp4: &Path,
     width: u32,
     height: u32,
+    hw_encoders: &[String],
 ) -> Result<bool> {
     let concat_txt = out_mp4.with_extension("concat.txt");
     let mut list_body = String::new();
@@ -268,18 +283,31 @@ fn assemble_mp4_with_ffmpeg(
     std::fs::write(&concat_txt, list_body)?;
 
     let vf = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p");
-    let status = Command::new(ffmpeg_bin)
-        .args(["-y", "-f", "concat", "-safe", "0"])
-        .arg("-i")
-        .arg(&concat_txt)
-        .arg("-i")
-        .arg(audio_wav)
-        .args(["-vf", &vf, "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
-        .arg(out_mp4)
-        .status();
+
+    let run_encode = |vcodec: &str, vopts: &[&str]| -> bool {
+        let mut cmd = Command::new(ffmpeg_bin);
+        cmd.args(["-y", "-f", "concat", "-safe", "0"])
+            .arg("-i")
+            .arg(&concat_txt)
+            .arg("-i")
+            .arg(audio_wav)
+            .args(["-vf", &vf, "-c:v", vcodec])
+            .args(vopts)
+            .args(["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
+            .arg(out_mp4);
+        cmd.status().map(|s| s.success()).unwrap_or(false) && out_mp4.exists()
+    };
+
+    let mut ok = false;
+    if let Some((gpu_codec, gpu_opts)) = pick_gpu_h264_encoder(hw_encoders) {
+        ok = run_encode(gpu_codec, gpu_opts);
+    }
+    if !ok {
+        ok = run_encode("libx264", &["-preset", "veryfast"]);
+    }
 
     let _ = std::fs::remove_file(&concat_txt);
-    Ok(status.map(|s| s.success()).unwrap_or(false) && out_mp4.exists())
+    Ok(ok)
 }
 
 /// Writes a spec-compliant playable Baseline H.264 MP4 fallback (pure Rust ISO BMFF + I_PCM).
@@ -559,6 +587,7 @@ fn render_project_media(
     project_id: &str,
     scenes: &[SceneSpec],
     language: &str,
+    hw_encoders: &[String],
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
@@ -588,8 +617,8 @@ fn render_project_media(
 
     let mut used_ffmpeg = false;
     if let Some(ffmpeg_bin) = runtime_tools::resolve_ffmpeg(workspace_dir) {
-        let ok16 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &mp4_16_9, 1280, 720)?;
-        let ok9 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &mp4_9_16, 720, 1280)?;
+        let ok16 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &mp4_16_9, 1280, 720, hw_encoders)?;
+        let ok9 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &mp4_9_16, 720, 1280, hw_encoders)?;
         used_ffmpeg = ok16 && ok9;
     }
 
@@ -676,7 +705,7 @@ pub fn produce_episode(
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, &project_id, &scenes, language)?;
+        render_project_media(workspace_dir, &project_id, &scenes, language, &hw.video_hw_encode)?;
 
     let script = serde_json::json!({
         "brand": "VektorLab",
@@ -758,8 +787,11 @@ pub fn rerender_project(
         .ok_or_else(|| anyhow::anyhow!("Project not found"))?;
     anyhow::ensure!(!updated_scenes.is_empty(), "Scenes cannot be empty");
 
+    let hw_encoders = crate::hardware::detect_hardware(Some(db))
+        .map(|h| h.video_hw_encode)
+        .unwrap_or_default();
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, project_id, &updated_scenes, &existing.language)?;
+        render_project_media(workspace_dir, project_id, &updated_scenes, &existing.language, &hw_encoders)?;
 
     let mut timeline = existing.timeline.clone();
     if let Some(obj) = timeline.as_object_mut() {

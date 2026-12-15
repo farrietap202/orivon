@@ -69,12 +69,32 @@ pub struct HardwareSnapshot {
     pub profile: HardwareProfile,
     pub thermal_throttle_active: bool,
     pub recommended_concurrency: usize,
+    #[serde(default)]
+    pub gpu_utilization_pct: Option<f32>,
+    #[serde(default)]
+    pub vram_used_mb: Option<u64>,
     pub created_at: String,
 }
 
-fn probe_nvidia_gpu() -> Option<(String, u64)> {
-    let out = Command::new("nvidia-smi")
-        .args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
+#[cfg(target_os = "windows")]
+fn quiet_cmd(bin: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new(bin);
+    cmd.creation_flags(0x0800_0000);
+    cmd
+}
+
+#[cfg(not(target_os = "windows"))]
+fn quiet_cmd(bin: &str) -> Command {
+    Command::new(bin)
+}
+
+fn probe_nvidia_gpu() -> Option<(String, u64, Option<u64>, Option<f32>)> {
+    let out = quiet_cmd("nvidia-smi")
+        .args([
+            "--query-gpu=name,memory.total,memory.used,utilization.gpu",
+            "--format=csv,noheader,nounits",
+        ])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -85,7 +105,33 @@ fn probe_nvidia_gpu() -> Option<(String, u64)> {
     let mut parts = line.split(',');
     let name = parts.next()?.trim().to_string();
     let vram = parts.next()?.trim().parse::<u64>().unwrap_or(0);
-    Some((name, vram))
+    let vram_used = parts.next().and_then(|s| s.trim().parse::<u64>().ok());
+    let util = parts.next().and_then(|s| s.trim().parse::<f32>().ok());
+    Some((name, vram, vram_used, util))
+}
+
+#[cfg(target_os = "windows")]
+fn probe_windows_gpu() -> Option<(String, u64)> {
+    let out = quiet_cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_VideoController | Select-Object -First 1 Name,AdapterRAM | ConvertTo-Json -Compress",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let name = json.get("Name")?.as_str()?.trim().to_string();
+    let ram_bytes = json.get("AdapterRAM").and_then(|v| v.as_u64()).unwrap_or(0);
+    Some((name, ram_bytes / (1024 * 1024)))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn probe_windows_gpu() -> Option<(String, u64)> {
+    None
 }
 
 fn run_cpu_microbenchmark() -> f64 {
@@ -139,35 +185,56 @@ pub fn detect_hardware(db: Option<&DbPool>) -> Result<HardwareSnapshot> {
     let free_ram_mb = sys.available_memory() / (1024 * 1024);
 
     let unified_memory = std::env::consts::OS == "macos" && arch == "aarch64";
-    let (gpu_name, vram_mb, mut backends, mut video_hw_encode) = if let Some((n, v)) = probe_nvidia_gpu() {
-        (
-            n,
-            v,
-            vec!["CUDA".into(), "Vulkan".into(), "CPU".into()],
-            vec!["NVENC_H264".into(), "NVENC_HEVC".into()],
-        )
-    } else if unified_memory {
-        (
-            "Apple Silicon Unified GPU".into(),
-            total_ram_mb / 2,
-            vec!["Metal".into(), "MLX".into(), "CPU".into()],
-            vec!["VideoToolbox".into()],
-        )
-    } else if std::env::consts::OS == "windows" {
-        (
-            "Integrated / DirectML Adapter".into(),
-            0,
-            vec!["DirectML".into(), "Vulkan".into(), "CPU".into()],
-            vec!["Software_x264".into()],
-        )
-    } else {
-        (
-            "CPU / OpenCL Fallback".into(),
-            0,
-            vec!["Vulkan".into(), "CPU".into()],
-            vec!["Software_x264".into()],
-        )
-    };
+    let (gpu_name, vram_mb, vram_used_mb, gpu_utilization_pct, mut backends, mut video_hw_encode) =
+        if let Some((n, v, used, util)) = probe_nvidia_gpu() {
+            (
+                n,
+                v,
+                used,
+                util,
+                vec!["CUDA".into(), "Vulkan".into(), "CPU".into()],
+                vec!["NVENC_H264".into(), "NVENC_HEVC".into()],
+            )
+        } else if unified_memory {
+            (
+                "Apple Silicon Unified GPU".into(),
+                total_ram_mb / 2,
+                None,
+                None,
+                vec!["Metal".into(), "MLX".into(), "CPU".into()],
+                vec!["VideoToolbox".into()],
+            )
+        } else if let Some((win_name, win_vram)) = probe_windows_gpu() {
+            let low = win_name.to_lowercase();
+            let (bks, encs) = if low.contains("nvidia") || low.contains("geforce") || low.contains("rtx") || low.contains("gtx") {
+                (vec!["CUDA".into(), "DirectML".into(), "Vulkan".into(), "CPU".into()], vec!["NVENC_H264".into(), "Software_x264".into()])
+            } else if low.contains("amd") || low.contains("radeon") {
+                (vec!["DirectML".into(), "Vulkan".into(), "CPU".into()], vec!["AMF_H264".into(), "Software_x264".into()])
+            } else if low.contains("intel") {
+                (vec!["DirectML".into(), "Vulkan".into(), "CPU".into()], vec!["QSV_H264".into(), "Software_x264".into()])
+            } else {
+                (vec!["DirectML".into(), "Vulkan".into(), "CPU".into()], vec!["Software_x264".into()])
+            };
+            (win_name, win_vram, None, None, bks, encs)
+        } else if std::env::consts::OS == "windows" {
+            (
+                "Integrated / DirectML Adapter".into(),
+                0,
+                None,
+                None,
+                vec!["DirectML".into(), "Vulkan".into(), "CPU".into()],
+                vec!["Software_x264".into()],
+            )
+        } else {
+            (
+                "CPU / OpenCL Fallback".into(),
+                0,
+                None,
+                None,
+                vec!["Vulkan".into(), "CPU".into()],
+                vec!["Software_x264".into()],
+            )
+        };
 
     if backends.is_empty() {
         backends.push("CPU".into());
@@ -222,6 +289,8 @@ pub fn detect_hardware(db: Option<&DbPool>) -> Result<HardwareSnapshot> {
         profile,
         thermal_throttle_active,
         recommended_concurrency,
+        gpu_utilization_pct,
+        vram_used_mb,
         created_at: Utc::now().to_rfc3339(),
     };
 

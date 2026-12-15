@@ -18,7 +18,7 @@ pub async fn generate_local_reasoning(
     user_prompt: &str,
 ) -> LocalLlmResponse {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(30))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -26,6 +26,7 @@ pub async fn generate_local_reasoning(
         let body = serde_json::json!({
             "model": model,
             "stream": false,
+            "options": { "num_gpu": 99 },
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}

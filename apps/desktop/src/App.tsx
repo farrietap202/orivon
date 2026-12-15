@@ -12,9 +12,24 @@ type PageKey =
   | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
   | 'intelligence' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
+const DEPT_ES: Record<string, string> = {
+  Executive: 'Dirección Ejecutiva',
+  'Strategy & Research': 'Estrategia e Investigación',
+  Creative: 'Estudio Creativo',
+  Audiovisual: 'Producción Audiovisual',
+  Distribution: 'Distribución y Redes',
+  'Intelligence & Quality': 'Inteligencia y Calidad',
+};
+
 export function App() {
   const [booting, setBooting] = useState(true);
-  const [lang, setLang] = useState<Lang>('en');
+  const [lang, setLang] = useState<Lang>(() => {
+    try {
+      return localStorage.getItem('orivon_lang') === 'en' ? 'en' : 'es';
+    } catch {
+      return 'es';
+    }
+  });
   const [dark, setDark] = useState(true);
   const [page, setPage] = useState<PageKey>('office');
   const [loading, setLoading] = useState(false);
@@ -35,7 +50,7 @@ export function App() {
   const [evolutions, setEvolutions] = useState<any[]>([]);
   const [qrBundle, setQrBundle] = useState<any>(null);
 
-  const [newTitle, setNewTitle] = useState('Why Do Rogue Waves Appear From Calm Oceans?');
+  const [newTitle, setNewTitle] = useState('¿Por qué aparecen olas gigantes en océanos en calma?');
   const [reviewComment, setReviewComment] = useState('');
   const [reviewPermanent, setReviewPermanent] = useState(true);
   const [budgetInput, setBudgetInput] = useState('25');
@@ -54,17 +69,18 @@ export function App() {
   const [mediaNonce, setMediaNonce] = useState<number>(1);
   const [autonomy, setAutonomy] = useState<any>(null);
   const [autonomyMsg, setAutonomyMsg] = useState<string | null>(null);
+  const [officeBusy, setOfficeBusy] = useState(false);
   const [vectorQuery, setVectorQuery] = useState('');
   const [vectorHits, setVectorHits] = useState<any[]>([]);
   const [vaultStatus, setVaultStatus] = useState<any>(null);
   const [claudeKeyInput, setClaudeKeyInput] = useState('');
-  const [consultPrompt, setConsultPrompt] = useState('Suggest a 1-sentence scientific video hook about acoustic levitation.');
+  const [consultPrompt, setConsultPrompt] = useState('Sugiere un gancho científico de 1 frase sobre levitación acústica.');
   const [consultResult, setConsultResult] = useState<any>(null);
   const [oauthPlat, setOauthPlat] = useState('youtube');
   const [oauthClientId, setOauthClientId] = useState('');
   const [oauthClientSecret, setOauthClientSecret] = useState('');
   const [oauthMsg, setOauthMsg] = useState<string | null>(null);
-  const [triageInput, setTriageInput] = useState('How does resonance amplify so fast?');
+  const [triageInput, setTriageInput] = useState('¿Cómo amplifica la resonancia tan rápido?');
   const [triageResult, setTriageResult] = useState<any>(null);
   const [tunnelStatus, setTunnelStatus] = useState<any>(null);
   const [tunnelUrl, setTunnelUrl] = useState('');
@@ -77,10 +93,11 @@ export function App() {
   const [geminiCfg, setGeminiCfg] = useState<any>(null);
   const [geminiModel, setGeminiModel] = useState('imagen-3.0-generate-002');
   const [geminiKey, setGeminiKey] = useState('');
-  const [geminiPrompt, setGeminiPrompt] = useState('Futuristic clean scientific illustration of ocean resonance waves, VektorLab style');
+  const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo VektorLab');
   const [geminiMsg, setGeminiMsg] = useState<string | null>(null);
 
   const t = STRINGS[lang];
+  const tr = (es: string, en: string) => (lang === 'es' ? es : en);
 
   useEffect(() => {
     const timer = setTimeout(() => setBooting(false), 950);
@@ -91,6 +108,12 @@ export function App() {
     document.documentElement.classList.toggle('dark', dark);
   }, [dark]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('orivon_lang', lang);
+    } catch {}
+  }, [lang]);
+
   async function refreshCurrent(target: PageKey = page) {
     setLoading(true);
     setError(null);
@@ -100,6 +123,8 @@ export function App() {
       if (target === 'office') {
         setAgents(await apiGet('/api/v1/agents'));
         setProjects(await apiGet('/api/v1/projects'));
+        setLearnings(await apiGet('/api/v1/learnings'));
+        setAutonomy(await apiGet('/api/v1/autonomy/status'));
       }
       if (target === 'dashboard') setAutonomy(await apiGet('/api/v1/autonomy/status'));
       if (target === 'agents') setAgents(await apiGet('/api/v1/agents'));
@@ -182,6 +207,24 @@ export function App() {
     }
   }
 
+  async function handleRunAutonomyFromOffice() {
+    setOfficeBusy(true);
+    try {
+      const res = await apiPost<any>('/api/v1/autonomy/tick', { force_production: true });
+      setAutonomyMsg(
+        tr(
+          `Ciclo ejecutado con ${res.llm_provider_used} → Proyecto ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`,
+          `Cycle executed via ${res.llm_provider_used} → Project ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`
+        )
+      );
+      await refreshCurrent('office');
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setOfficeBusy(false);
+    }
+  }
+
   async function handleCheckUpdates() {
     setUpdateBusy(true);
     setUpdateMsg(null);
@@ -193,10 +236,10 @@ export function App() {
       const res = await apiGet<any>('/api/v1/updates/check?platform=auto');
       setUpdateCheck(res);
       if (res.error) setUpdateMsg(res.error);
-      else if (res.update_available) setUpdateMsg(`New version v${res.latest_version} ready!`);
-      else setUpdateMsg(`Up to date (v${res.current_version})`);
+      else if (res.update_available) setUpdateMsg(tr(`¡Nueva versión v${res.latest_version} disponible!`, `New version v${res.latest_version} ready!`));
+      else setUpdateMsg(tr(`Tu app está actualizada (v${res.current_version})`, `Up to date (v${res.current_version})`));
     } catch (e: any) {
-      setUpdateMsg(e?.message || 'Update check failed');
+      setUpdateMsg(e?.message || tr('Error al buscar actualizaciones', 'Update check failed'));
     } finally {
       setUpdateBusy(false);
     }
@@ -211,9 +254,14 @@ export function App() {
         asset_name: updateCheck.asset_name,
         launch: true,
       });
-      setUpdateMsg(`Downloaded ${res.bytes_written} bytes (SHA-256: ${res.sha256.slice(0, 12)}...). Installer launched: ${res.launched}`);
+      setUpdateMsg(
+        tr(
+          `Descargados ${res.bytes_written} bytes (SHA-256: ${res.sha256.slice(0, 12)}...). Instalador iniciado: ${res.launched ? 'Sí' : 'No'}`,
+          `Downloaded ${res.bytes_written} bytes (SHA-256: ${res.sha256.slice(0, 12)}...). Installer launched: ${res.launched}`
+        )
+      );
     } catch (e: any) {
-      setUpdateMsg(e?.message || 'Install failed');
+      setUpdateMsg(e?.message || tr('Error al instalar', 'Install failed'));
     } finally {
       setUpdateBusy(false);
     }
@@ -224,7 +272,9 @@ export function App() {
       <div className="boot-splash">
         <img src="/brand/orivon-icon.svg" alt="Orivon" className="boot-logo" />
         <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: 4 }}>ORIVON</div>
-        <div style={{ fontSize: 12, color: '#94a3b8' }}>Initializing Autonomous AI Media Enterprise...</div>
+        <div style={{ fontSize: 12, color: '#94a3b8' }}>
+          {tr('Inicializando Empresa Audiovisual Autónoma...', 'Initializing Autonomous AI Media Enterprise...')}
+        </div>
       </div>
     );
   }
@@ -236,7 +286,7 @@ export function App() {
           <img src="/brand/orivon-icon.svg" alt="Orivon" style={{ width: 32, height: 32 }} />
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>ORIVON</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Media: VektorLab</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tr('Canal: VektorLab', 'Media: VektorLab')}</div>
           </div>
         </div>
 
@@ -254,10 +304,10 @@ export function App() {
         </div>
 
         <div style={{ display: 'flex', gap: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-          <button className="btn" style={{ flex: 1 }} onClick={() => setDark(!dark)}>
+          <button className="btn" style={{ flex: 1 }} onClick={() => setDark(!dark)} title={tr('Cambiar tema claro/oscuro', 'Toggle theme')}>
             {dark ? <Sun size={14} /> : <Moon size={14} />}
           </button>
-          <button className="btn" style={{ flex: 1 }} onClick={() => setLang(lang === 'en' ? 'es' : 'en')}>
+          <button className="btn" style={{ flex: 1 }} onClick={() => setLang(lang === 'en' ? 'es' : 'en')} title={tr('Cambiar idioma ES / EN', 'Switch language')}>
             <Globe size={14} /> {lang.toUpperCase()}
           </button>
         </div>
@@ -286,9 +336,9 @@ export function App() {
       <main className="main-area">
         {error && (
           <div className="card" style={{ borderColor: '#ef4444', marginBottom: 16 }}>
-            <strong style={{ color: '#ef4444' }}>Connection / State Notice:</strong> {error}
+            <strong style={{ color: '#ef4444' }}>{tr('Aviso de Conexión / Estado:', 'Connection / State Notice:')}</strong> {error}
             <div style={{ marginTop: 8 }}>
-              <button className="btn" onClick={() => refreshCurrent(page)}>Retry</button>
+              <button className="btn" onClick={() => refreshCurrent(page)}>{tr('Reintentar', 'Retry')}</button>
             </div>
           </div>
         )}
@@ -300,11 +350,16 @@ export function App() {
             agents={agents}
             dashboard={dashboard}
             projects={projects}
+            learnings={learnings}
+            autonomy={autonomy}
             lang={lang}
+            busyAction={officeBusy}
             onToggleAgent={async (id, enabled) => {
               await apiPost(`/api/v1/agents/${id}/toggle`, { enabled });
               await refreshCurrent('office');
             }}
+            onRunAutonomyNow={handleRunAutonomyFromOffice}
+            onProduceNow={handleProduce}
           />
         )}
 
@@ -312,23 +367,27 @@ export function App() {
           <div className="grid" style={{ gap: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <h1 style={{ margin: 0, fontSize: 22 }}>CEO Command Center — {dashboard.media_brand}</h1>
+                <h1 style={{ margin: 0, fontSize: 22 }}>
+                  {tr(`Centro de Mando CEO — ${dashboard.media_brand}`, `CEO Command Center — ${dashboard.media_brand}`)}
+                </h1>
                 <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-                  Niche: {dashboard.niche} • {dashboard.cadence?.operational_phase}
+                  {tr('Nicho:', 'Niche:')} {dashboard.niche} • {dashboard.cadence?.operational_phase}
                 </div>
               </div>
-              <span className="badge">{dashboard.emergency_stop ? 'EMERGENCY STOP' : 'AUTONOMOUS ACTIVE'}</span>
+              <span className="badge">
+                {dashboard.emergency_stop ? tr('PARADA DE EMERGENCIA', 'EMERGENCY STOP') : tr('AUTONOMÍA ACTIVA', 'AUTONOMOUS ACTIVE')}
+              </span>
             </div>
 
             <div className="grid grid-4">
-              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Active Employees</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.agents_active} / {dashboard.agents_total}</div></div>
-              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Productions</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.projects_count}</div></div>
-              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Scheduled Posts</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.scheduled_posts_count}</div></div>
-              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>Claude Mode</div><div style={{ fontSize: 20, fontWeight: 700 }}>{dashboard.claude_governor?.mode}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Empleados Activos', 'Active Employees')}</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.agents_active} / {dashboard.agents_total}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Producciones', 'Productions')}</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.projects_count}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Publicaciones Programadas', 'Scheduled Posts')}</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.scheduled_posts_count}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Modo Claude', 'Claude Mode')}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{dashboard.claude_governor?.mode}</div></div>
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Launch Autonomous VektorLab Production</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Lanzar Producción Autónoma VektorLab', 'Launch Autonomous VektorLab Production')}</h3>
               <div style={{ display: 'flex', gap: 10 }}>
                 <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
                 <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleProduce}>{t.produceNow}</button>
@@ -338,27 +397,30 @@ export function App() {
             {autonomy && (
               <div className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ margin: 0 }}>Autonomous Operation Loop (Mon–Wed CR)</h3>
-                  <span className="badge">{autonomy.autonomy_enabled ? 'DAEMON ACTIVE' : 'PAUSED'}</span>
+                  <h3 style={{ margin: 0 }}>{tr('Bucle de Operación Autónoma (Lun–Mié CR)', 'Autonomous Operation Loop (Mon–Wed CR)')}</h3>
+                  <span className="badge">{autonomy.autonomy_enabled ? tr('DEMONIO ACTIVO', 'DAEMON ACTIVE') : tr('EN PAUSA', 'PAUSED')}</span>
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-                  {autonomy.cadence?.operational_phase} • Heavy Production Window: {String(autonomy.cadence?.heavy_production_allowed)}
+                  {autonomy.cadence?.operational_phase} • {tr('Ventana de Producción Pesada:', 'Heavy Production Window:')} {autonomy.cadence?.heavy_production_allowed ? tr('Sí', 'Yes') : tr('No (Jue–Dom pasivo)', 'No (Thu–Sun passive)')}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                   <button className="btn" onClick={async () => {
                     await apiPost('/api/v1/autonomy/toggle', { enabled: !autonomy.autonomy_enabled });
                     refreshCurrent('dashboard');
-                  }}>{autonomy.autonomy_enabled ? 'Pause Daemon' : 'Enable Daemon'}</button>
+                  }}>{autonomy.autonomy_enabled ? tr('Pausar Autopiloto', 'Pause Daemon') : tr('Activar Autopiloto', 'Enable Daemon')}</button>
                   <button className="btn btn-primary" onClick={async () => {
-                    setAutonomyMsg('Running autonomous multi-agent cycle...');
+                    setAutonomyMsg(tr('Ejecutando ciclo autónomo multiagente...', 'Running autonomous multi-agent cycle...'));
                     try {
                       const res = await apiPost<any>('/api/v1/autonomy/tick', { force_production: true });
-                      setAutonomyMsg(`Cycle executed via ${res.llm_provider_used} → Project ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`);
+                      setAutonomyMsg(tr(
+                        `Ciclo ejecutado con ${res.llm_provider_used} → Proyecto ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`,
+                        `Cycle executed via ${res.llm_provider_used} → Project ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`
+                      ));
                       refreshCurrent('dashboard');
                     } catch (e: any) {
                       setAutonomyMsg(e.message);
                     }
-                  }}>Ejecutar Ciclo Autónomo Ahora</button>
+                  }}>{tr('Ejecutar Ciclo Autónomo Ahora', 'Run Autonomous Cycle Now')}</button>
                 </div>
                 {autonomyMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{autonomyMsg}</div>}
               </div>
@@ -370,16 +432,16 @@ export function App() {
           <div className="grid grid-3">
             {agents.map((a) => (
               <div key={a.id} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                   <strong>#{String(a.code).padStart(2, '0')} {a.name}</strong>
-                  <span className="badge">{a.department}</span>
+                  <span className="badge">{lang === 'es' ? (DEPT_ES[a.department] || a.department) : a.department}</span>
                 </div>
                 <p style={{ fontSize: 12, color: 'var(--muted)' }}>{a.responsibility}</p>
-                <div style={{ fontSize: 12 }}>Model: <code>{a.assigned_model}</code></div>
-                <div style={{ fontSize: 12 }}>Score: {(a.performance_score * 100).toFixed(0)}% • Done: {a.completed_tasks}</div>
+                <div style={{ fontSize: 12 }}>{tr('Modelo:', 'Model:')} <code>{a.assigned_model}</code></div>
+                <div style={{ fontSize: 12 }}>{tr('Rendimiento:', 'Score:')} {(a.performance_score * 100).toFixed(0)}% • {tr('Completadas:', 'Done:')} {a.completed_tasks}</div>
                 <div style={{ marginTop: 10 }}>
                   <button className="btn" onClick={async () => { await apiPost(`/api/v1/agents/${a.id}/toggle`, { enabled: !a.enabled }); refreshCurrent('agents'); }}>
-                    {a.enabled ? 'Disable' : 'Enable'}
+                    {a.enabled ? tr('Desactivar', 'Disable') : tr('Activar', 'Enable')}
                   </button>
                 </div>
               </div>
@@ -394,7 +456,12 @@ export function App() {
               <button className="btn btn-primary" onClick={handleProduce}>{t.produceNow}</button>
             </div>
             {projects.length === 0 ? (
-              <div className="card">No productions yet. Launch an episode above to generate 16:9 MP4, 9:16 MP4, WAV audio mix, PNG thumbnail, and SRT.</div>
+              <div className="card">
+                {tr(
+                  'Aún no hay producciones. Lanza un episodio arriba para generar MP4 16:9, MP4 9:16, mezcla WAV, miniatura PNG y subtítulos SRT.',
+                  'No productions yet. Launch an episode above to generate 16:9 MP4, 9:16 MP4, WAV audio mix, PNG thumbnail, and SRT.'
+                )}
+              </div>
             ) : (
               projects.map((p) => {
                 const qa = quality.find((q) => q.project_id === p.id);
@@ -405,14 +472,16 @@ export function App() {
                   <div key={p.id} className="card">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                       <strong>{p.title}</strong>
-                      <span className="badge">{p.status} • Viral Est (non-guaranteed): {p.viral_prediction_score}</span>
+                      <span className="badge">
+                        {p.status} • {tr('Est. Viral (sin garantía):', 'Viral Est (non-guaranteed):')} {p.viral_prediction_score}
+                      </span>
                     </div>
 
                     <div className="grid grid-2" style={{ alignItems: 'start' }}>
                       <div>
                         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                           <button className={`btn ${aspect === '16:9' ? 'btn-primary' : ''}`} onClick={() => setStudioAspect({ ...studioAspect, [p.id]: '16:9' })}>
-                            Player 16:9
+                            {tr('Reproductor 16:9', 'Player 16:9')}
                           </button>
                           <button className={`btn ${aspect === '9:16' ? 'btn-primary' : ''}`} onClick={() => setStudioAspect({ ...studioAspect, [p.id]: '9:16' })}>
                             Vertical 9:16
@@ -427,14 +496,18 @@ export function App() {
                         />
                         {p.audio_path && (
                           <div style={{ marginTop: 8 }}>
-                            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>Master Audio Mix (TTS + -12dB Ducked Bed)</div>
+                            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>
+                              {tr('Mezcla Maestra de Audio (Voz TTS + Música -12dB)', 'Master Audio Mix (TTS + -12dB Ducked Bed)')}
+                            </div>
                             <audio key={`${p.id}-aud-${mediaNonce}`} controls style={{ width: '100%' }} src={mediaUrl(p.id, 'audio', mediaNonce)} />
                           </div>
                         )}
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <div style={{ fontSize: 12, fontWeight: 600 }}>Thumbnail Preview & Timeline Scenes ({scenes.length})</div>
+                        <div style={{ fontSize: 12, fontWeight: 600 }}>
+                          {tr(`Vista de Miniatura y Escenas (${scenes.length})`, `Thumbnail Preview & Timeline Scenes (${scenes.length})`)}
+                        </div>
                         <img
                           src={mediaUrl(p.id, 'thumbnail', mediaNonce)}
                           alt="Thumbnail"
@@ -442,7 +515,7 @@ export function App() {
                         />
                         {scenes.map((sc: any, idx: number) => (
                           <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', gap: 8, alignItems: 'center' }}>
-                            <span className="badge">S{sc.index}</span>
+                            <span className="badge">E{sc.index}</span>
                             <input
                               value={sc.narration}
                               onChange={(e) => {
@@ -472,29 +545,29 @@ export function App() {
                           } finally {
                             setLoading(false);
                           }
-                        }}>Save Scenes & Re-Render MP4/WAV</button>
+                        }}>{tr('Guardar Escenas y Re-Renderizar MP4/WAV', 'Save Scenes & Re-Render MP4/WAV')}</button>
                       </div>
                     </div>
 
                     {qa && (
                       <div style={{ marginTop: 10, fontSize: 13 }}>
-                        Quality Intelligence: <strong>{qa.total_score}/100</strong> ({qa.verdict}) • Legal Gate: {qa.legal_passed ? 'PASS' : 'BLOCKED'} • Audio Clipping: {qa.technical_checks?.audio_clipping_detected ? 'DETECTED' : '0 clips'}
+                        {tr('Evaluación de Calidad:', 'Quality Intelligence:')} <strong>{qa.total_score}/100</strong> ({qa.verdict}) • {tr('Filtro Legal:', 'Legal Gate:')} {qa.legal_passed ? tr('APROBADO', 'PASS') : tr('BLOQUEADO', 'BLOCKED')} • {tr('Saturación Audio:', 'Audio Clipping:')} {qa.technical_checks?.audio_clipping_detected ? tr('DETECTADA', 'DETECTED') : tr('0 recortes', '0 clips')}
                       </div>
                     )}
                     <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
-                      <input placeholder="Owner feedback (e.g. Utiliza más animaciones)..." value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} />
+                      <input placeholder={tr('Comentario del propietario (ej. Utiliza más animaciones)...', 'Owner feedback (e.g. Use more animations)...')} value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} />
                       <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
-                        <input type="checkbox" style={{ width: 'auto' }} checked={reviewPermanent} onChange={(e) => setReviewPermanent(e.target.checked)} /> Permanent
+                        <input type="checkbox" style={{ width: 'auto' }} checked={reviewPermanent} onChange={(e) => setReviewPermanent(e.target.checked)} /> {tr('Permanente', 'Permanent')}
                       </label>
                       <button className="btn" onClick={async () => {
                         await apiPost('/api/v1/reviews/human', {
                           project_id: p.id, overall_score: 9, visual_score: 9, narrative_score: 9,
                           audio_score: 8, voice_score: 8, pacing_score: 9, thumbnail_score: 9,
-                          originality_score: 9, comment: reviewComment || 'Good pacing', is_permanent: reviewPermanent,
+                          originality_score: 9, comment: reviewComment || tr('Buen ritmo', 'Good pacing'), is_permanent: reviewPermanent,
                         });
                         setReviewComment('');
                         refreshCurrent('studio');
-                      }}>Submit Review</button>
+                      }}>{tr('Enviar Evaluación', 'Submit Review')}</button>
                     </div>
                   </div>
                 );
@@ -506,25 +579,25 @@ export function App() {
         {page === 'calendar' && calendar && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Costa Rica Weekly Cadence ({calendar.cadence.timezone})</h3>
-              <div>Current CR Time: {calendar.cadence.current_time_cr}</div>
-              <div>Phase: <strong>{calendar.cadence.operational_phase}</strong></div>
-              <div>Horizon: {calendar.cadence.horizon_start_wed_cr} → {calendar.cadence.horizon_end_next_wed_cr}</div>
+              <h3 style={{ marginTop: 0 }}>{tr(`Calendario Semanal Costa Rica (${calendar.cadence.timezone})`, `Costa Rica Weekly Cadence (${calendar.cadence.timezone})`)}</h3>
+              <div>{tr('Hora actual en Costa Rica:', 'Current CR Time:')} {calendar.cadence.current_time_cr}</div>
+              <div>{tr('Fase operativa:', 'Phase:')} <strong>{calendar.cadence.operational_phase}</strong></div>
+              <div>{tr('Horizonte semanal:', 'Horizon:')} {calendar.cadence.horizon_start_wed_cr} → {calendar.cadence.horizon_end_next_wed_cr}</div>
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Social Capability Matrix & Official OAuth2 Connect</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Matriz de Capacidades Sociales y Conexión OAuth2 Oficial', 'Social Capability Matrix & Official OAuth2 Connect')}</h3>
               <div className="grid grid-2" style={{ marginBottom: 14 }}>
                 {calendar.social_capabilities.map((s: any) => (
                   <div key={s.platform} className="card">
                     <strong>{s.platform.toUpperCase()}</strong> ({s.handle} • {s.country})
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>Status: {s.audit_status}</div>
-                    <div style={{ fontSize: 12 }}>Publish: {String(s.can_publish)} | Analytics: {String(s.can_read_analytics)}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Estado:', 'Status:')} {s.audit_status}</div>
+                    <div style={{ fontSize: 12 }}>{tr('Publicar:', 'Publish:')} {s.can_publish ? tr('Sí', 'Yes') : 'No'} | {tr('Estadísticas:', 'Analytics:')} {s.can_read_analytics ? tr('Sí', 'Yes') : 'No'}</div>
                   </div>
                 ))}
               </div>
               <div className="grid grid-2">
                 <div className="card">
-                  <h4 style={{ marginTop: 0 }}>Connect Official OAuth2 (PKCE + OS Vault)</h4>
+                  <h4 style={{ marginTop: 0 }}>{tr('Conectar OAuth2 Oficial (PKCE + Bóveda OS)', 'Connect Official OAuth2 (PKCE + OS Vault)')}</h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <select value={oauthPlat} onChange={(e) => setOauthPlat(e.target.value)}>
                       <option value="youtube">YouTube (Data + Analytics)</option>
@@ -532,41 +605,41 @@ export function App() {
                       <option value="facebook">Facebook Pages / Reels</option>
                       <option value="instagram">Instagram Professional</option>
                     </select>
-                    <input placeholder="Official OAuth Client ID / Key" value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
-                    <input type="password" placeholder="Official OAuth Client Secret" value={oauthClientSecret} onChange={(e) => setOauthClientSecret(e.target.value)} />
+                    <input placeholder={tr('Client ID / Clave oficial OAuth', 'Official OAuth Client ID / Key')} value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
+                    <input type="password" placeholder={tr('Client Secret oficial OAuth', 'Official OAuth Client Secret')} value={oauthClientSecret} onChange={(e) => setOauthClientSecret(e.target.value)} />
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="btn btn-primary" onClick={async () => {
                         try {
                           await apiPost(`/api/v1/oauth/${oauthPlat}/config`, { client_id: oauthClientId, client_secret: oauthClientSecret });
                           const st = await apiPost<any>(`/api/v1/oauth/${oauthPlat}/start`, {});
-                          setOauthMsg(`Authorize here: ${st.auth_url}`);
+                          setOauthMsg(tr(`Autoriza aquí: ${st.auth_url}`, `Authorize here: ${st.auth_url}`));
                           window.open(st.auth_url, '_blank');
                         } catch (e: any) { setOauthMsg(e.message); }
-                      }}>Authorize Official OAuth2</button>
+                      }}>{tr('Autorizar OAuth2 Oficial', 'Authorize Official OAuth2')}</button>
                       <button className="btn" onClick={async () => {
                         await apiPost(`/api/v1/oauth/${oauthPlat}/disconnect`, {});
-                        setOauthMsg(`Disconnected ${oauthPlat}`);
+                        setOauthMsg(tr(`Desconectado ${oauthPlat}`, `Disconnected ${oauthPlat}`));
                         refreshCurrent('calendar');
-                      }}>Disconnect</button>
+                      }}>{tr('Desconectar', 'Disconnect')}</button>
                     </div>
                     {oauthMsg && <div style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--accent)' }}>{oauthMsg}</div>}
                   </div>
                 </div>
                 <div className="card">
-                  <h4 style={{ marginTop: 0 }}>VektorLab Onboarding & Community Triage</h4>
+                  <h4 style={{ marginTop: 0 }}>{tr('Incorporación VektorLab y Clasificación Comunitaria', 'VektorLab Onboarding & Community Triage')}</h4>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
-                    Country: {calendar.onboarding?.country} • Handles: {calendar.onboarding?.candidate_handles?.join(', ')}
+                    {tr('País:', 'Country:')} {calendar.onboarding?.country} • {tr('Usuarios sugeridos:', 'Handles:')} {calendar.onboarding?.candidate_handles?.join(', ')}
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input value={triageInput} onChange={(e) => setTriageInput(e.target.value)} />
                     <button className="btn" onClick={async () => {
                       setTriageResult(await apiPost('/api/v1/social/triage', { comment: triageInput }));
-                    }}>Triage</button>
+                    }}>{tr('Clasificar', 'Triage')}</button>
                   </div>
                   {triageResult && (
                     <div style={{ fontSize: 12, marginTop: 8 }}>
                       <span className="badge">{triageResult.category} ({triageResult.risk_level})</span>{' '}
-                      {triageResult.escalate_to_owner ? 'ESCALATE TO OWNER' : triageResult.suggested_reply}
+                      {triageResult.escalate_to_owner ? tr('ESCALAR AL PROPIETARIO', 'ESCALATE TO OWNER') : triageResult.suggested_reply}
                     </div>
                   )}
                 </div>
@@ -577,11 +650,11 @@ export function App() {
 
         {page === 'analytics' && analytics && (
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>Analytics & Experimentation Lab</h3>
-            <div>Comparable Windows: {analytics.windows_supported.join(', ')}</div>
+            <h3 style={{ marginTop: 0 }}>{tr('Laboratorio Analítico y Experimentación', 'Analytics & Experimentation Lab')}</h3>
+            <div>{tr('Ventanas comparables:', 'Comparable Windows:')} {analytics.windows_supported.join(', ')}</div>
             <div style={{ marginTop: 10, color: 'var(--muted)' }}>
-              Metrics recorded: {analytics.metrics.length} • Active experiments: {analytics.experiments.length}
-              (Unavailable external metrics are never simulated.)
+              {tr('Métricas registradas:', 'Metrics recorded:')} {analytics.metrics.length} • {tr('Experimentos activos:', 'Active experiments:')} {analytics.experiments.length}
+              {' '}({tr('Las métricas externas no disponibles nunca se simulan.', 'Unavailable external metrics are never simulated.')})
             </div>
           </div>
         )}
@@ -589,26 +662,26 @@ export function App() {
         {page === 'intelligence' && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Semantic Vector Search (Local 128-Dim Embeddings)</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Búsqueda Vectorial Semántica (Embeddings Locales 128-Dim)', 'Semantic Vector Search (Local 128-Dim Embeddings)')}</h3>
               <div style={{ display: 'flex', gap: 8 }}>
-                <input placeholder="Search scripts, hooks, or concepts..." value={vectorQuery} onChange={(e) => setVectorQuery(e.target.value)} />
+                <input placeholder={tr('Buscar guiones, hooks o conceptos...', 'Search scripts, hooks, or concepts...')} value={vectorQuery} onChange={(e) => setVectorQuery(e.target.value)} />
                 <button className="btn btn-primary" onClick={async () => {
                   const hits = await apiGet<any[]>(`/api/v1/vectors/search?q=${encodeURIComponent(vectorQuery)}`);
                   setVectorHits(hits);
-                }}>Search</button>
+                }}>{tr('Buscar', 'Search')}</button>
               </div>
               {vectorHits.map((h) => (
                 <div key={h.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 12 }}>
-                  <span className="badge">{(h.similarity * 100).toFixed(1)}% match</span> <strong>[{h.namespace}] {h.ref_id}</strong> — {h.text.slice(0, 180)}
+                  <span className="badge">{(h.similarity * 100).toFixed(1)}% {tr('similitud', 'match')}</span> <strong>[{h.namespace}] {h.ref_id}</strong> — {h.text.slice(0, 180)}
                 </div>
               ))}
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Continuous Intelligence Repository (6 Tiers)</h3>
-              {learnings.length === 0 ? <div>No recorded learnings yet.</div> : learnings.map((l) => (
+              <h3 style={{ marginTop: 0 }}>{tr('Repositorio de Inteligencia Continua (6 Niveles)', 'Continuous Intelligence Repository (6 Tiers)')}</h3>
+              {learnings.length === 0 ? <div>{tr('Aún no hay aprendizajes registrados.', 'No recorded learnings yet.')}</div> : learnings.map((l) => (
                 <div key={l.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                  <span className="badge">{l.tier}</span> <strong>{l.title}</strong> — {l.rule_text}
-                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Origin: {l.origin} | Confidence: {l.confidence}</div>
+                  <span className="badge">{l.category}</span> <strong>{l.summary}</strong> — {l.evidence}
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tr('Origen:', 'Origin:')} {l.source} | {tr('Confianza:', 'Confidence:')} {l.confidence}</div>
                 </div>
               ))}
             </div>
@@ -619,11 +692,11 @@ export function App() {
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Gemini Image Generation (Opcional — Desactivado por defecto)</h3>
-                <span className="badge">{geminiCfg?.enabled ? 'ACTIVE (CLOUD)' : 'OFF (LOCAL ONLY)'}</span>
+                <h3 style={{ margin: 0 }}>{tr('Generación de Imágenes con Gemini (Opcional — Desactivado por defecto)', 'Gemini Image Generation (Optional — Disabled by default)')}</h3>
+                <span className="badge">{geminiCfg?.enabled ? tr('ACTIVO (NUBE)', 'ACTIVE (CLOUD)') : tr('APAGADO (SOLO LOCAL)', 'OFF (LOCAL ONLY)')}</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>
-                API Key en Bóveda OS: <strong>{geminiCfg?.api_key_set ? 'GUARDADA' : 'NO CONFIGURADA'}</strong> • Modelo actual: <code>{geminiCfg?.model || geminiModel}</code>
+                {tr('Clave API en Bóveda OS:', 'API Key in OS Vault:')} <strong>{geminiCfg?.api_key_set ? tr('GUARDADA', 'SAVED') : tr('NO CONFIGURADA', 'NOT SET')}</strong> • {tr('Modelo actual:', 'Current model:')} <code>{geminiCfg?.model || geminiModel}</code>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                 <select style={{ maxWidth: 280 }} value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
@@ -641,9 +714,13 @@ export function App() {
                   });
                   setGeminiCfg(res);
                   setGeminiKey('');
-                  setGeminiMsg(res.enabled ? 'Gemini Image Generation ACTIVADO' : 'Gemini Image Generation DESACTIVADO (modo local)');
+                  setGeminiMsg(
+                    res.enabled
+                      ? tr('Generación de Imágenes Gemini ACTIVADA', 'Gemini Image Generation ENABLED')
+                      : tr('Generación de Imágenes Gemini DESACTIVADA (modo local)', 'Gemini Image Generation DISABLED (local mode)')
+                  );
                 }}>
-                  {geminiCfg?.enabled ? 'Desactivar Gemini' : 'Activar Gemini'}
+                  {geminiCfg?.enabled ? tr('Desactivar Gemini', 'Disable Gemini') : tr('Activar Gemini', 'Enable Gemini')}
                 </button>
                 <button className="btn" onClick={async () => {
                   const res = await apiPost<any>('/api/v1/gemini/images', {
@@ -653,15 +730,15 @@ export function App() {
                   });
                   setGeminiCfg(res);
                   setGeminiKey('');
-                  setGeminiMsg('Configuración/Clave Gemini guardada en Bóveda OS');
-                }}>Guardar Clave / Modelo</button>
+                  setGeminiMsg(tr('Configuración/Clave Gemini guardada en Bóveda OS', 'Gemini config/key saved in OS Vault'));
+                }}>{tr('Guardar Clave / Modelo', 'Save Key / Model')}</button>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input value={geminiPrompt} onChange={(e) => setGeminiPrompt(e.target.value)} />
                 <button className="btn" style={{ whiteSpace: 'nowrap' }} onClick={async () => {
                   const res = await apiPost<any>('/api/v1/gemini/images/test', { prompt: geminiPrompt, aspect_ratio: '16:9' });
-                  setGeminiMsg(`Used Gemini: ${res.used_gemini} (${res.reason})`);
-                }}>Probar Generación</button>
+                  setGeminiMsg(tr(`Gemini utilizado: ${res.used_gemini ? 'Sí' : 'No'} (${res.reason})`, `Used Gemini: ${res.used_gemini} (${res.reason})`));
+                }}>{tr('Probar Generación', 'Test Generation')}</button>
               </div>
               {geminiMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{geminiMsg}</div>}
             </div>
@@ -671,8 +748,8 @@ export function App() {
                 <div key={m.id} className="card">
                   <strong>{m.name}</strong>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>{m.provider} • {m.capability}</div>
-                  <div style={{ fontSize: 12 }}>License: <strong>{m.license}</strong> | Size: {m.size_mb} MB</div>
-                  <div style={{ fontSize: 11 }}>Min RAM: {m.min_ram_mb} MB | Min VRAM: {m.min_vram_mb} MB</div>
+                  <div style={{ fontSize: 12 }}>{tr('Licencia:', 'License:')} <strong>{m.license}</strong> | {tr('Tamaño:', 'Size:')} {m.size_mb} MB</div>
+                  <div style={{ fontSize: 11 }}>{tr('RAM mínima:', 'Min RAM:')} {m.min_ram_mb} MB | {tr('VRAM mínima:', 'Min VRAM:')} {m.min_vram_mb} MB</div>
                 </div>
               ))}
             </div>
@@ -682,25 +759,39 @@ export function App() {
         {page === 'hardware' && hardware && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Hardware Intelligence Engine</h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <h3 style={{ margin: 0 }}>{tr('Motor de Inteligencia de Hardware', 'Hardware Intelligence Engine')}</h3>
+                <button className="btn" onClick={() => refreshCurrent('hardware')}>{tr('Actualizar Sensores', 'Refresh Sensors')}</button>
+              </div>
               <div className="grid grid-3">
-                <div><strong>OS / Arch:</strong> {hardware.os_name} ({hardware.arch})</div>
-                <div><strong>CPU:</strong> {hardware.cpu_brand} ({hardware.logical_threads} threads)</div>
+                <div><strong>{tr('SO / Arq:', 'OS / Arch:')}</strong> {hardware.os_name} ({hardware.arch})</div>
+                <div><strong>CPU:</strong> {hardware.cpu_brand} ({hardware.logical_threads} {tr('hilos', 'threads')})</div>
                 <div><strong>RAM:</strong> {hardware.free_ram_mb} / {hardware.total_ram_mb} MB</div>
-                <div><strong>GPU:</strong> {hardware.gpu_name} ({hardware.vram_mb} MB VRAM)</div>
-                <div><strong>Dynamic Profile:</strong> <span className="badge">{hardware.profile}</span></div>
-                <div><strong>Benchmark Score:</strong> {hardware.benchmark_score.toFixed(1)}</div>
+                <div>
+                  <strong>GPU:</strong> {hardware.gpu_name} ({hardware.vram_mb} MB VRAM
+                  {hardware.vram_used_mb !== undefined && hardware.vram_used_mb !== null ? ` • ${hardware.vram_used_mb} MB ${tr('en uso', 'used')}` : ''})
+                </div>
+                <div>
+                  <strong>{tr('Uso actual GPU:', 'Live GPU Load:')}</strong>{' '}
+                  {hardware.gpu_utilization_pct !== undefined && hardware.gpu_utilization_pct !== null
+                    ? `${hardware.gpu_utilization_pct.toFixed(0)}%`
+                    : tr('Solo activa durante render o Ollama GPU', 'Idle until GPU render or Ollama')}
+                </div>
+                <div><strong>{tr('Codificadores HW:', 'HW Encoders:')}</strong> {(hardware.video_hw_encode || []).join(', ')}</div>
+                <div><strong>Backends IA:</strong> {(hardware.backends || []).join(', ')}</div>
+                <div><strong>{tr('Perfil Dinámico:', 'Dynamic Profile:')}</strong> <span className="badge">{hardware.profile}</span></div>
+                <div><strong>{tr('Puntaje Benchmark:', 'Benchmark Score:')}</strong> {hardware.benchmark_score.toFixed(1)}</div>
               </div>
             </div>
             {toolsStatus && (
               <div className="card">
-                <h3 style={{ marginTop: 0 }}>Runtime Audiovisual & AI Tools</h3>
+                <h3 style={{ marginTop: 0 }}>{tr('Herramientas Audiovisuales e IA Local', 'Runtime Audiovisual & AI Tools')}</h3>
                 <div className="grid grid-3" style={{ marginBottom: 12 }}>
-                  <div><strong>FFmpeg:</strong> {toolsStatus.ffmpeg_path || 'Not installed (using Rust H.264 fallback)'}</div>
-                  <div><strong>FFprobe:</strong> {toolsStatus.ffprobe_path || 'Not installed'}</div>
-                  <div><strong>Ollama:</strong> {toolsStatus.ollama_available ? 'Installed' : 'Not detected'}</div>
-                  <div><strong>Blender:</strong> {toolsStatus.blender_available ? 'Installed' : 'Not detected'}</div>
-                  <div><strong>Python:</strong> {toolsStatus.python_available ? 'Installed' : 'Not detected'}</div>
+                  <div><strong>FFmpeg:</strong> {toolsStatus.ffmpeg_path || tr('No instalado (usando fallback H.264 Rust)', 'Not installed (using Rust H.264 fallback)')}</div>
+                  <div><strong>FFprobe:</strong> {toolsStatus.ffprobe_path || tr('No instalado', 'Not installed')}</div>
+                  <div><strong>Ollama (GPU):</strong> {toolsStatus.ollama_available ? tr('Instalado y listo', 'Installed') : tr('No detectado', 'Not detected')}</div>
+                  <div><strong>Blender:</strong> {toolsStatus.blender_available ? tr('Instalado', 'Installed') : tr('No detectado', 'Not detected')}</div>
+                  <div><strong>Python:</strong> {toolsStatus.python_available ? tr('Instalado', 'Installed') : tr('No detectado', 'Not detected')}</div>
                 </div>
                 <button className="btn btn-primary" disabled={toolsBusy} onClick={async () => {
                   setToolsBusy(true);
@@ -715,21 +806,21 @@ export function App() {
                     setToolsBusy(false);
                   }
                 }}>
-                  {toolsBusy ? 'Installing FFmpeg Portable...' : 'Instalar FFmpeg Portable (1-Click)'}
+                  {toolsBusy ? tr('Instalando FFmpeg Portable...', 'Installing FFmpeg Portable...') : tr('Instalar FFmpeg Portable (1-Clic)', 'Install FFmpeg Portable (1-Click)')}
                 </button>
                 {toolsMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{toolsMsg}</div>}
               </div>
             )}
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Distributed Compute Nodes (Windows ↔ Mac)</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Nodos de Cómputo Distribuido (Windows ↔ Mac)', 'Distributed Compute Nodes (Windows ↔ Mac)')}</h3>
               <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                <input value={nodeName} onChange={(e) => setNodeName(e.target.value)} placeholder="Node Name" />
+                <input value={nodeName} onChange={(e) => setNodeName(e.target.value)} placeholder={tr('Nombre del Nodo', 'Node Name')} />
                 <input value={nodeEndpoint} onChange={(e) => setNodeEndpoint(e.target.value)} placeholder="https://192.168.x.x:47821" />
                 <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={async () => {
                   const res = await apiPost<any>('/api/v1/nodes/pair', { name: nodeName, endpoint: nodeEndpoint, os_arch: 'macos-aarch64', benchmark_score: 95 });
-                  setNodeMsg(`Paired ${res.node_id} (QR ready)`);
+                  setNodeMsg(tr(`Emparejado ${res.node_id} (QR listo)`, `Paired ${res.node_id} (QR ready)`));
                   refreshCurrent('hardware');
-                }}>Pair Node</button>
+                }}>{tr('Emparejar Nodo', 'Pair Node')}</button>
               </div>
               {nodeMsg && <div style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>{nodeMsg}</div>}
               {nodesList.map((n) => (
@@ -739,7 +830,7 @@ export function App() {
                     const d = await apiPost<any>(`/api/v1/nodes/${n.id}/dispatch`, {});
                     setNodeMsg(`${n.name}: ${d.detail} (SHA256: ${d.payload_sha256.slice(0, 12)})`);
                     refreshCurrent('hardware');
-                  }}>Test Dispatch / Failover</button>
+                  }}>{tr('Probar Despacho / Failover', 'Test Dispatch / Failover')}</button>
                 </div>
               ))}
             </div>
@@ -749,12 +840,12 @@ export function App() {
         {page === 'claude' && claude && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Hybrid Claude & Intelligent Token Governor</h3>
-              <div>Mode: <span className="badge">{claude.mode}</span> (Default: LocalOnly)</div>
+              <h3 style={{ marginTop: 0 }}>{tr('Claude Híbrido y Gobernador Inteligente de Tokens', 'Hybrid Claude & Intelligent Token Governor')}</h3>
+              <div>{tr('Modo:', 'Mode:')} <span className="badge">{claude.mode}</span> ({tr('Por defecto: LocalOnly', 'Default: LocalOnly')})</div>
               <div style={{ marginTop: 8, fontSize: 13 }}>
-                Weekly Budget: ${claude.weekly_budget_usd.toFixed(2)} — Mon (35%): ${claude.monday_cap_usd.toFixed(2)} |
-                Tue (35%): ${claude.tuesday_cap_usd.toFixed(2)} | Wed (20%): ${claude.wednesday_cap_usd.toFixed(2)} |
-                Reserve (10%): ${claude.emergency_reserve_usd.toFixed(2)}
+                {tr('Presupuesto Semanal:', 'Weekly Budget:')} ${claude.weekly_budget_usd.toFixed(2)} — {tr('Lun', 'Mon')} (35%): ${claude.monday_cap_usd.toFixed(2)} |
+                {' '}{tr('Mar', 'Tue')} (35%): ${claude.tuesday_cap_usd.toFixed(2)} | {tr('Mié', 'Wed')} (20%): ${claude.wednesday_cap_usd.toFixed(2)} |
+                {' '}{tr('Reserva', 'Reserve')} (10%): ${claude.emergency_reserve_usd.toFixed(2)}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                 {['LocalOnly', 'HybridEco', 'HybridCreative', 'HybridMaximum'].map((m) => (
@@ -768,9 +859,9 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>OS Credential Vault (DPAPI / Keychain)</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Bóveda Segura de Credenciales del Sistema (DPAPI / Keychain)', 'OS Credential Vault (DPAPI / Keychain)')}</h3>
               <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
-                Anthropic API Key stored: <strong>{vaultStatus?.anthropic_api_key_set ? 'YES (Encrypted in OS Vault)' : 'NOT SET'}</strong>
+                {tr('Clave API de Anthropic guardada:', 'Anthropic API Key stored:')} <strong>{vaultStatus?.anthropic_api_key_set ? tr('SÍ (Cifrada en Bóveda OS)', 'YES (Encrypted in OS Vault)') : tr('NO CONFIGURADA', 'NOT SET')}</strong>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input type="password" placeholder="sk-ant-api03-..." value={claudeKeyInput} onChange={(e) => setClaudeKeyInput(e.target.value)} />
@@ -779,18 +870,18 @@ export function App() {
                   await apiPost('/api/v1/vault/secret', { key_name: 'anthropic_api_key', value: claudeKeyInput.trim() });
                   setClaudeKeyInput('');
                   refreshCurrent('claude');
-                }}>Save to OS Vault</button>
+                }}>{tr('Guardar en Bóveda OS', 'Save to OS Vault')}</button>
               </div>
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Test Live Hybrid Consultation (Auto-Fallback to Local AI)</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Probar Consulta Híbrida en Vivo (Fallback automático a IA Local)', 'Test Live Hybrid Consultation (Auto-Fallback to Local AI)')}</h3>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input value={consultPrompt} onChange={(e) => setConsultPrompt(e.target.value)} />
                 <button className="btn btn-primary" onClick={async () => {
                   const res = await apiPost<any>('/api/v1/claude/consult', { agent_id: 'ceo', prompt: consultPrompt });
                   setConsultResult(res);
-                }}>Consult</button>
+                }}>{tr('Consultar', 'Consult')}</button>
               </div>
               {consultResult && (
                 <div style={{ marginTop: 10, fontSize: 12 }}>
@@ -804,14 +895,14 @@ export function App() {
 
         {page === 'approvals' && (
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>Owner Approval Center</h3>
-            {approvals.length === 0 ? <div>No pending owner authorizations.</div> : approvals.map((a) => (
+            <h3 style={{ marginTop: 0 }}>{tr('Centro de Aprobaciones del Propietario', 'Owner Approval Center')}</h3>
+            {approvals.length === 0 ? <div>{tr('No hay autorizaciones pendientes.', 'No pending owner authorizations.')}</div> : approvals.map((a) => (
               <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
                 <strong>{a.title}</strong> ({a.status}) — {a.description}
                 {a.status === 'pending' && (
                   <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                    <button className="btn btn-primary" onClick={async () => { await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: true }); refreshCurrent('approvals'); }}>Approve</button>
-                    <button className="btn btn-danger" onClick={async () => { await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: false }); refreshCurrent('approvals'); }}>Reject</button>
+                    <button className="btn btn-primary" onClick={async () => { await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: true }); refreshCurrent('approvals'); }}>{tr('Aprobar', 'Approve')}</button>
+                    <button className="btn btn-danger" onClick={async () => { await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: false }); refreshCurrent('approvals'); }}>{tr('Rechazar', 'Reject')}</button>
                   </div>
                 )}
               </div>
@@ -822,30 +913,30 @@ export function App() {
         {page === 'security' && security && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Cloudflare Tunnel Remote Access (Zero Open Ports)</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Acceso Remoto Cloudflare Tunnel (Cero Puertos Abiertos)', 'Cloudflare Tunnel Remote Access (Zero Open Ports)')}</h3>
               <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
-                cloudflared binary: {tunnelStatus?.cloudflared_available ? tunnelStatus.cloudflared_path : 'Not detected on PATH (optional)'}
+                {tr('Binario cloudflared:', 'cloudflared binary:')} {tunnelStatus?.cloudflared_available ? tunnelStatus.cloudflared_path : tr('No detectado en PATH (opcional)', 'Not detected on PATH (optional)')}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input placeholder="https://orivon-ceo.example.com" value={tunnelUrl} onChange={(e) => setTunnelUrl(e.target.value)} />
-                <input placeholder="Hostname for cloudflared_config.yml" value={tunnelHost} onChange={(e) => setTunnelHost(e.target.value)} />
+                <input placeholder={tr('Hostname para cloudflared_config.yml', 'Hostname for cloudflared_config.yml')} value={tunnelHost} onChange={(e) => setTunnelHost(e.target.value)} />
                 <button className="btn btn-primary" onClick={async () => {
                   try {
                     const res = await apiPost<any>('/api/v1/tunnel/config', { remote_url: tunnelUrl, hostname: tunnelHost });
-                    setTunnelMsg(`Saved HTTPS remote endpoint. Config: ${res.config_path || 'N/A'}`);
+                    setTunnelMsg(tr(`Endpoint HTTPS remoto guardado. Config: ${res.config_path || 'N/A'}`, `Saved HTTPS remote endpoint. Config: ${res.config_path || 'N/A'}`));
                     refreshCurrent('security');
                   } catch (e: any) { setTunnelMsg(e.message); }
-                }}>Save Tunnel & Generate Config</button>
+                }}>{tr('Guardar Túnel y Generar Config', 'Save Tunnel & Generate Config')}</button>
               </div>
               {tunnelMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{tunnelMsg}</div>}
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Android CEO Remote Pairing (QR)</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Emparejamiento Android CEO Remote (QR)', 'Android CEO Remote Pairing (QR)')}</h3>
               <button className="btn btn-primary" onClick={async () => {
                 const res = await apiPost<any>('/api/v1/security/pair-android', { device_name: 'Owner Android CEO', read_only: false });
                 setQrBundle(res);
                 refreshCurrent('security');
-              }}>Generate QR Pairing Token</button>
+              }}>{tr('Generar Código QR de Vinculación', 'Generate QR Pairing Token')}</button>
               {qrBundle && (
                 <div style={{ marginTop: 14, display: 'flex', gap: 16, alignItems: 'center' }}>
                   <div style={{ background: '#fff', padding: 10, borderRadius: 8 }}>
@@ -856,10 +947,10 @@ export function App() {
               )}
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Audit Log ({security.audit_log.length})</h3>
+              <h3 style={{ marginTop: 0 }}>{tr(`Registro de Auditoría (${security.audit_log.length})`, `Audit Log (${security.audit_log.length})`)}</h3>
               {security.audit_log.slice(0, 10).map((a: any) => (
                 <div key={a.id} style={{ fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
-                  [{a.allowed ? 'ALLOW' : 'DENY'}] <strong>{a.actor}</strong> → {a.action} ({a.target}): {a.detail}
+                  [{a.allowed ? tr('PERMITIDO', 'ALLOW') : tr('DENEGADO', 'DENY')}] <strong>{a.actor}</strong> → {a.action} ({a.target}): {a.detail}
                 </div>
               ))}
             </div>
@@ -868,22 +959,22 @@ export function App() {
 
         {page === 'evolution' && (
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>Evolution Engine (Champion / Challenger)</h3>
+            <h3 style={{ marginTop: 0 }}>{tr('Motor de Evolución (Champion / Challenger)', 'Evolution Engine (Champion / Challenger)')}</h3>
             <button className="btn btn-primary" onClick={async () => {
               await apiPost('/api/v1/evolution', {
                 target_agent_id: 'scriptwriter',
                 kind: 'prompt_structure',
-                hypothesis: '2-sentence visual curiosity hook boosts predicted retention',
+                hypothesis: 'Un gancho de curiosidad visual en 2 frases aumenta la retención esperada',
                 champion_score: 84.0,
                 challenger_score: 89.2,
               });
               refreshCurrent('evolution');
-            }}>Run Isolated Challenger Benchmark</button>
+            }}>{tr('Ejecutar Prueba Challenger Aislada', 'Run Isolated Challenger Benchmark')}</button>
             <div style={{ marginTop: 12 }}>
               {evolutions.map((e) => (
                 <div key={e.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
                   <strong>{e.target_agent_id}</strong> ({e.kind}): Champion {e.champion_score} vs Challenger {e.challenger_score} →{' '}
-                  <span className="badge">{e.promoted ? 'PROMOTED' : 'ROLLED BACK'}</span>
+                  <span className="badge">{e.promoted ? tr('PROMOVIDO', 'PROMOTED') : tr('REVERTIDO', 'ROLLED BACK')}</span>
                 </div>
               ))}
             </div>
@@ -893,27 +984,27 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.6)</h3>
+                <h3 style={{ margin: 0 }}>{tr('Actualizador Orivon (v0.1.8)', 'Orivon Auto-Updater (v0.1.8)')}</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
-              <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>
+              <label style={{ fontSize: 12 }}>{tr('Repositorio GitHub (usuario/repo)', 'GitHub Repository (owner/repo)')}</label>
               <input value={updateRepo} onChange={(e) => setUpdateRepo(e.target.value)} />
-              <label style={{ fontSize: 12 }}>GitHub Token (optional for private repo)</label>
+              <label style={{ fontSize: 12 }}>{tr('Token de GitHub (necesario para repositorio privado)', 'GitHub Token (required for private repo)')}</label>
               <input type="password" placeholder="ghp_..." value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} />
               {updateMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{updateMsg}</div>}
               {updateCheck && !updateCheck.error && (
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  Latest: <strong>v{updateCheck.latest_version}</strong> • Asset: {updateCheck.asset_name || 'N/A'}
+                  {tr('Última versión:', 'Latest:')} <strong>v{updateCheck.latest_version}</strong> • {tr('Archivo:', 'Asset:')} {updateCheck.asset_name || 'N/A'}
                   {updateCheck.release_notes && <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11 }}>{updateCheck.release_notes}</pre>}
                 </div>
               )}
               <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                 <button className="btn btn-primary" disabled={updateBusy} onClick={handleCheckUpdates}>
-                  {updateBusy ? 'Checking...' : (lang === 'es' ? 'Buscar Actualizaciones' : 'Check for Updates')}
+                  {updateBusy ? tr('Buscando...', 'Checking...') : tr('Buscar Actualizaciones', 'Check for Updates')}
                 </button>
                 {updateCheck?.update_available && updateCheck?.download_url && (
                   <button className="btn btn-primary" disabled={updateBusy} onClick={handleInstallUpdate}>
-                    {lang === 'es' ? 'Descargar e Instalar' : 'Download & Install'}
+                    {tr('Descargar e Instalar', 'Download & Install')}
                   </button>
                 )}
               </div>
