@@ -52,13 +52,17 @@ $keyPass   | gh secret set ANDROID_KEY_PASSWORD --repo $Repo
 Write-Host 'Android signing secrets saved.' -ForegroundColor Green
 
 Write-Host ''
-Write-Host 'Now create a fine-grained token for publishing releases:'
-Write-Host '  https://github.com/settings/personal-access-tokens/new'
-Write-Host '  Repository access: Only select repositories -> farrietap202/orivon-releases'
-Write-Host '  Permissions: Contents -> Read and write'
-$token = Read-Secret 'Paste the token (hidden)'
-if (-not $token) { throw 'No token given; RELEASES_TOKEN not set.' }
-$token | gh secret set RELEASES_TOKEN --repo $Repo
-Remove-Variable token
+Write-Host 'RELEASES_TOKEN lets the workflow publish to farrietap202/orivon-releases.'
+Write-Host '  [Enter]  reuse this computer''s GitHub CLI session (simplest)'
+Write-Host '  or paste a fine-grained token (Contents: read & write on orivon-releases) for a narrower scope:'
+Write-Host '           https://github.com/settings/personal-access-tokens/new'
+$token = Read-Secret 'Token (hidden, Enter = use gh session)'
+if (-not $token) {
+    # Piped straight from gh to gh: the value is never printed.
+    gh auth token | gh secret set RELEASES_TOKEN --repo $Repo
+} else {
+    $token | gh secret set RELEASES_TOKEN --repo $Repo
+}
+Remove-Variable token -ErrorAction SilentlyContinue
 Write-Host 'RELEASES_TOKEN saved. Release setup complete.' -ForegroundColor Green
 gh secret list --repo $Repo
