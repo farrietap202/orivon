@@ -41,7 +41,7 @@ data class AndroidUpdateStatus(
 
 class OrivonClient(private val context: Context) {
     private val prefs = context.getSharedPreferences("orivon_remote_prefs", Context.MODE_PRIVATE)
-    val appVersion = "0.2.1"
+    val appVersion = "0.2.2"
     val defaultUpdateRepo = "farrietap202/orivon-releases"
     @Volatile var lastActiveRoute: String = ""
 

@@ -23,6 +23,9 @@ interface Props {
   lang: 'en' | 'es';
   isVisible?: boolean;
   busyAction?: boolean;
+  busyAutonomy?: boolean;
+  busyProduce?: boolean;
+  busyToggleId?: string | null;
   onToggleAgent: (id: string, enabled: boolean) => Promise<void>;
   onRunAutonomyNow?: () => Promise<void>;
   onProduceNow?: () => Promise<void>;
@@ -146,7 +149,7 @@ const DEPT_ES: Record<string, string> = {
 const DIALOGUES_EN: Record<string, string[]> = {
   Executive: ['Aligning weekly OKRs', 'Mon-Wed budget looks optimal', 'Checking CR operational slot', 'All departments synchronized'],
   'Strategy & Research': ['Scanning visual science trends', 'Fact-checking data sources', 'Hook curiosity gap looks strong', 'Evaluating global retention'],
-  Creative: ['Drafting Vektor & Nova scene', 'Tightening 3s visual hook', 'Updating storyboard parallax', 'Matching brand palette'],
+  Creative: ['Drafting Prisma & Nova scene', 'Tightening 3s visual hook', 'Updating storyboard parallax', 'Matching brand palette'],
   Audiovisual: ['Encoding 16:9 & 9:16 via GPU', 'Ducking music -12dB under voice', 'Syncing mobile safe-zone SRT', 'Zero clipping verified'],
   Distribution: ['Prepping Costa Rica schedule slot', 'Checking YouTube SEO metadata', 'Triaging community questions', 'Packaging draft bundle'],
   'Intelligence & Quality': ['QA rubric: 92/100 approved', 'Vector originality check passed', 'Running Wilson CI stats', 'Evaluating Challenger prompt'],
@@ -155,7 +158,7 @@ const DIALOGUES_EN: Record<string, string[]> = {
 const DIALOGUES_ES: Record<string, string[]> = {
   Executive: ['Alineando metas semanales', 'Presupuesto Lun–Mié en orden', 'Revisando horario Costa Rica', 'Todos los deptos sincronizados'],
   'Strategy & Research': ['Analizando tendencias científicas', 'Verificando datos documentales', 'Hook visual con alta retención', 'Midiendo alcance internacional'],
-  Creative: ['Escribiendo escena Vektor/Nova', 'Puliendo apertura de 3 seg', 'Ajustando planos del storyboard', 'Cuidando paleta de marca'],
+  Creative: ['Escribiendo escena Prisma/Nova', 'Puliendo apertura de 3 seg', 'Ajustando planos del storyboard', 'Cuidando paleta de marca'],
   Audiovisual: ['Renderizando 16:9 y 9:16 en GPU', 'Aplicando ducking -12dB al audio', 'Sincronizando subtítulos SRT', 'Audio limpio sin saturación'],
   Distribution: ['Preparando ventana Costa Rica', 'Optimizando SEO y miniatura', 'Revisando comentarios seguros', 'Empaquetando borrador listo'],
   'Intelligence & Quality': ['Evaluación QA: 92/100 aprobado', 'Originalidad vectorial aprobada', 'Calculando intervalos Wilson', 'Evaluando mejora Challenger'],
@@ -173,10 +176,16 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
   lang,
   isVisible = true,
   busyAction = false,
+  busyAutonomy = false,
+  busyProduce = false,
+  busyToggleId = null,
   onToggleAgent,
   onRunAutonomyNow,
   onProduceNow,
 }) => {
+  const isAutonomyRunning = busyAutonomy || busyAction;
+  const isProduceRunning = busyProduce;
+  const [downloadedSheetId, setDownloadedSheetId] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const staticBgRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<SimAgent[]>([]);
@@ -1077,6 +1086,8 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
     link.download = `${sheet.id}.txt`;
     link.click();
     URL.revokeObjectURL(url);
+    setDownloadedSheetId(sheet.id);
+    window.setTimeout(() => setDownloadedSheetId((cur) => (cur === sheet.id ? null : cur)), 2000);
   }
 
   const visibleSheets = activePrinterId
@@ -1102,15 +1113,27 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {onRunAutonomyNow && (
-            <button className="btn btn-primary" disabled={busyAction} onClick={onRunAutonomyNow}>
-              {busyAction
-                ? (lang === 'es' ? 'Ejecutando...' : 'Running...')
+            <button
+              className="btn btn-primary"
+              disabled={isAutonomyRunning || isProduceRunning}
+              onClick={onRunAutonomyNow}
+            >
+              {isAutonomyRunning && <span className="btn-spin" />}
+              {isAutonomyRunning
+                ? (lang === 'es' ? 'Ejecutando ciclo...' : 'Running cycle...')
                 : (lang === 'es' ? '▶ Operar Ahora (Ciclo Autónomo)' : '▶ Operate Now (Autonomous Cycle)')}
             </button>
           )}
           {onProduceNow && (
-            <button className="btn" disabled={busyAction} onClick={onProduceNow}>
-              {lang === 'es' ? '🎬 Producir Episodio' : '🎬 Produce Episode'}
+            <button
+              className="btn"
+              disabled={isProduceRunning || isAutonomyRunning}
+              onClick={onProduceNow}
+            >
+              {isProduceRunning && <span className="btn-spin" />}
+              {isProduceRunning
+                ? (lang === 'es' ? 'Produciendo episodio...' : 'Producing episode...')
+                : (lang === 'es' ? '🎬 Producir Episodio' : '🎬 Produce Episode')}
             </button>
           )}
           <button className={`btn ${fpsMode === 15 ? 'btn-primary' : ''}`} onClick={() => setFpsMode(15)}>
@@ -1181,8 +1204,15 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
                 {lang === 'es' ? 'Completadas:' : 'Done:'} {selectedAgent.completed_tasks}
               </div>
               <div>
-                <button className="btn btn-primary" onClick={() => onToggleAgent(selectedAgent.id, !selectedAgent.enabled)}>
-                  {selectedAgent.enabled
+                <button
+                  className="btn btn-primary"
+                  disabled={busyToggleId === selectedAgent.id}
+                  onClick={() => onToggleAgent(selectedAgent.id, !selectedAgent.enabled)}
+                >
+                  {busyToggleId === selectedAgent.id && <span className="btn-spin" />}
+                  {busyToggleId === selectedAgent.id
+                    ? (lang === 'es' ? 'Actualizando...' : 'Updating...')
+                    : selectedAgent.enabled
                     ? (lang === 'es' ? 'Desactivar Empleado' : 'Disable Employee')
                     : (lang === 'es' ? 'Activar Empleado' : 'Enable Employee')}
                 </button>
@@ -1257,7 +1287,9 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <strong style={{ fontSize: 12 }}>{openedSheet.title}</strong>
                 <button className="btn" onClick={() => downloadSheet(openedSheet)}>
-                  {lang === 'es' ? 'Descargar .txt' : 'Download .txt'}
+                  {downloadedSheetId === openedSheet.id
+                    ? (lang === 'es' ? 'Descargado ✓' : 'Downloaded ✓')
+                    : (lang === 'es' ? 'Descargar .txt' : 'Download .txt')}
                 </button>
               </div>
               <pre style={{ margin: 0, fontSize: 11.5, whiteSpace: 'pre-wrap', color: '#e2e8f0', fontFamily: 'inherit' }}>
@@ -1272,7 +1304,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
             <h4 style={{ margin: 0 }}>
               🗑️ {lang === 'es' ? 'Papelera de Oficina (Borradores Descartados)' : 'Office Trash Bins (Discarded Drafts)'}
             </h4>
-            <button className="btn" onClick={() => setTrashNotes([])}>
+            <button className="btn" disabled={trashNotes.length === 0} onClick={() => setTrashNotes([])}>
               {lang === 'es' ? 'Vaciar papelera' : 'Empty bins'}
             </button>
           </div>

@@ -61,6 +61,10 @@ body {
 .grid-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .grid-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -69,6 +73,18 @@ body {
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  transition: opacity 0.15s ease, transform 0.1s ease, filter 0.15s ease;
+}
+.btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn:disabled {
+  opacity: 0.58;
+  cursor: wait;
+  filter: saturate(0.75);
 }
 .btn-primary {
   background: linear-gradient(135deg, #06b6d4, #4f46e5);
@@ -79,6 +95,54 @@ body {
   background: #dc2626;
   color: #ffffff;
   border: 0;
+}
+@keyframes spinMini {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.btn-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  display: inline-block;
+  animation: spinMini 0.75s linear infinite;
+  flex-shrink: 0;
+}
+.toast-bar {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 80;
+  max-width: 440px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+.toast-ok {
+  border-color: #10b981;
+  background: rgba(6, 78, 59, 0.94);
+  color: #ecfdf5;
+}
+.toast-err {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.94);
+  color: #fef2f2;
+}
+.toast-info {
+  border-color: #06b6d4;
+  background: rgba(14, 58, 92, 0.94);
+  color: #ecfeff;
 }
 .badge {
   display: inline-block;
