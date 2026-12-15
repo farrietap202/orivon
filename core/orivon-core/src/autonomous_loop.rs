@@ -119,14 +119,29 @@ pub async fn run_autonomous_tick(
     };
 
     let topics = [
-        ("Why Time Flows Slightly Slower at Sea Level", "Invisible Physics"),
-        ("How Honeybees Calculate Shortest Flight Paths", "Pattern Decoders"),
-        ("Why Ice Is Slippery Even Below Freezing", "Micro-Simulations"),
-        ("How Rogue Waves Steal Energy From Neighboring Swells", "Invisible Physics"),
-        ("Why Lightning Strikes Upward From Skyscrapers", "Invisible Physics"),
+        ("¿Por qué el tiempo corre más lento al nivel del mar?", "Física Invisible"),
+        ("¿Cómo calculan las abejas el camino más corto entre flores?", "Patrones Ocultos"),
+        ("¿Por qué el hielo resbala incluso muy por debajo de cero?", "Micro-Simulaciones"),
+        ("¿Cómo roban energía las olas gigantes en océanos en calma?", "Física Invisible"),
+        ("¿Por qué los rayos de rascacielos viajan de abajo hacia arriba?", "Física Invisible"),
+        ("El secreto de la bioluminiscencia en las fosas más oscuras del mar", "Naturaleza Oculta"),
+        ("Superfluidos: el líquido cuántico que trepa paredes solo", "Física Cuántica"),
+        ("¿Cómo usan las aves campos magnéticos para cruzar el planeta?", "Patrones Ocultos"),
+        ("Cristales de tiempo: la materia que late sin gastar energía", "Física Cuántica"),
+        ("¿Por qué un puente puede vibrar hasta colapsar solo con el viento?", "Física Invisible"),
+        ("Sonoluminiscencia: cómo una burbuja convierte sonido en luz", "Micro-Simulaciones"),
+        ("Espejismos ópticos: cómo el aire caliente dobla la realidad", "Óptica y Luz"),
     ];
-    let existing_count = production::list_projects(db)?.len();
-    let (topic_title, pillar) = topics[existing_count % topics.len()];
+    let existing = production::list_projects(db)?;
+    let existing_lower: std::collections::HashSet<String> = existing
+        .iter()
+        .map(|p| p.title.to_lowercase())
+        .collect();
+    let (topic_title, pillar) = topics
+        .iter()
+        .find(|(t, _)| !existing_lower.contains(&t.to_lowercase()))
+        .copied()
+        .unwrap_or_else(|| topics[existing.len() % topics.len()]);
 
     let gem_cfg = crate::gemini_images::get_config(db, workspace_dir);
     let llm_provider_used = if gem_cfg.brain_enabled {
@@ -146,7 +161,7 @@ pub async fn run_autonomous_tick(
             workspace_dir,
             "strategy_director",
             day_label,
-            "You are PrismaOculto Strategy Director. Propose a 1-sentence scientific hook.",
+            "Eres director de estrategia de PrismaOculto. Propón un gancho científico de 1 frase en español.",
             topic_title,
             false,
         )
@@ -155,14 +170,16 @@ pub async fn run_autonomous_tick(
     };
 
     let orig = vector_store::check_originality(db, topic_title, 0.92)?;
-    let final_title = if orig.original {
+    let final_title = if orig.original && !existing_lower.contains(&topic_title.to_lowercase()) {
         topic_title.to_string()
     } else {
-        format!("{topic_title} (Edition #{})", existing_count + 1)
+        format!("{topic_title} (Parte #{})", existing.len() + 1)
     };
 
     let hw = hardware::detect_hardware(Some(db))?;
-    let proj = production::produce_episode(db, &hw, workspace_dir, &final_title, pillar, "en")?;
+    let engine = production::select_production_engine(&hw);
+    let ai_scenes = production::draft_scenes_with_ai(db, workspace_dir, &final_title, pillar, engine, "es").await;
+    let proj = production::produce_episode_with_scenes(db, &hw, workspace_dir, &final_title, pillar, "es", ai_scenes)?;
     if let Some(ref thumb) = proj.thumbnail_path {
         let _ = crate::gemini_images::generate_image_if_enabled(
             db,

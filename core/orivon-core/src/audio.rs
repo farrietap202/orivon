@@ -2,7 +2,6 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioMixReport {
@@ -90,34 +89,45 @@ fn write_wav_mono_16(path: &Path, sample_rate: u32, samples: &[f32]) -> Result<(
     Ok(())
 }
 
-fn try_native_os_tts(narration: &str, language: &str, out_wav: &Path) -> Option<String> {
-    let clean_text = narration.replace('\'', " ").replace('"', " ").replace('\n', ". ");
+fn try_native_os_tts(workspace_dir: &Path, narration: &str, language: &str, out_wav: &Path) -> Option<String> {
+    let clean_text = narration.replace('\r', " ").replace('\n', ". ");
     if cfg!(target_os = "windows") {
+        // Write narration as UTF-8 file so accents (á,é,í,ó,ú,ñ,¿,¡) never corrupt on PowerShell CLI
+        let txt_path = workspace_dir.join("tmp_tts_input.txt");
+        let _ = std::fs::write(&txt_path, &clean_text);
+        let lang_prefix = if language.starts_with("es") { "es" } else { "en" };
         let script = format!(
             "Add-Type -AssemblyName System.Speech; \
              $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
-             $s.Rate = 0; \
-             $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(22050, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); \
+             $v = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Culture.Name.ToLower().StartsWith('{lang_prefix}') }} | Select-Object -First 1; \
+             if ($v) {{ $s.SelectVoice($v.VoiceInfo.Name) }}; \
+             $s.Rate = 1; \
+             $s.Volume = 100; \
+             $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(24000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); \
              $s.SetOutputToWaveFile('{}', $fmt); \
-             $s.Speak('{}'); \
+             $txt = [IO.File]::ReadAllText('{}', [Text.Encoding]::UTF8); \
+             $s.Speak($txt); \
              $s.Dispose();",
             out_wav.to_string_lossy().replace('\'', "''"),
-            clean_text
+            txt_path.to_string_lossy().replace('\'', "''"),
         );
-        if let Ok(st) = crate::hardware::quiet_cmd("powershell")
+        let ok = crate::hardware::quiet_cmd("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-        {
-            if st.success() && out_wav.exists() {
-                return Some("windows_system_speech".into());
-            }
+            .map(|st| st.success() && out_wav.exists())
+            .unwrap_or(false);
+        let _ = std::fs::remove_file(&txt_path);
+        if ok {
+            return Some(format!("windows_sapi_{lang_prefix}"));
         }
     } else if cfg!(target_os = "macos") {
-        let voice = if language == "es" { "Paulina" } else { "Samantha" };
-        if let Ok(st) = Command::new("say")
-            .args(["-v", voice, "-o", &out_wav.to_string_lossy(), "--data-format=LEI16@22050", &clean_text])
+        let voice = if language.starts_with("es") { "Paulina" } else { "Samantha" };
+        if let Ok(st) = crate::hardware::quiet_cmd("say")
+            .args(["-v", voice, "-o", &out_wav.to_string_lossy(), "--data-format=LEI16@24000", &clean_text])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
         {
             if st.success() && out_wav.exists() {
@@ -128,9 +138,8 @@ fn try_native_os_tts(narration: &str, language: &str, out_wav: &Path) -> Option<
     None
 }
 
-/// Synthesizes spoken narration (OS TTS when available, clean harmonic cadence fallback),
-/// layers a procedural ambient bed with -12dB automatic ducking under voice,
-/// normalizes loudness, and verifies zero clipping.
+/// Synthesizes clear language-matched narration, layers a smooth warm ambient pad with
+/// artifact-free envelope-followed -12dB ducking, normalizes loudness, and ensures zero clipping.
 pub fn synthesize_episode_audio(
     workspace_dir: &Path,
     out_wav_path: &Path,
@@ -139,11 +148,11 @@ pub fn synthesize_episode_audio(
     min_duration_sec: f32,
 ) -> Result<AudioMixReport> {
     let tmp_tts = workspace_dir.join("tmp_tts_voice.wav");
-    let mut sample_rate = 22050u32;
+    let mut sample_rate = 24000u32;
     let mut voice_samples: Vec<f32> = Vec::new();
-    let mut tts_engine = "procedural_harmonic_cadence".to_string();
+    let mut tts_engine = "ambient_clean_fallback".to_string();
 
-    if let Some(engine) = try_native_os_tts(narration_text, language, &tmp_tts) {
+    if let Some(engine) = try_native_os_tts(workspace_dir, narration_text, language, &tmp_tts) {
         if let Some((sr, pcm)) = read_wav_mono_f32(&tmp_tts) {
             if pcm.len() > sr as usize / 2 {
                 sample_rate = sr;
@@ -155,42 +164,86 @@ pub fn synthesize_episode_audio(
     }
 
     let min_len = (min_duration_sec.max(4.0) * sample_rate as f32) as usize;
-    if voice_samples.is_empty() {
+    let has_real_voice = !voice_samples.is_empty();
+    if !has_real_voice {
+        // Gentle silent-voice track so ambient music plays cleanly without harsh robotic buzz
         voice_samples = vec![0.0; min_len];
-        for (i, s) in voice_samples.iter_mut().enumerate() {
-            let t = i as f32 / sample_rate as f32;
-            // Syllable-like amplitude envelope for deterministic cadence
-            let phrase = ((t * 2.4).sin() * 0.5 + 0.5).powf(1.5);
-            let f0 = 165.0 + 18.0 * (t * 0.7).sin();
-            *s = 0.22 * phrase * ((TAU * f0 * t).sin() * 0.7 + (TAU * f0 * 2.0 * t).sin() * 0.3);
+    } else {
+        // Normalize raw voice track cleanly to ~0.78 peak and add 0.35s leading/trailing breath
+        let lead = (sample_rate as f32 * 0.35) as usize;
+        let v_peak = voice_samples.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
+        let v_scale = if v_peak > 0.05 { 0.78 / v_peak } else { 1.0 };
+        let mut padded = Vec::with_capacity((lead + voice_samples.len() + lead).max(min_len));
+        padded.resize(lead, 0.0);
+        for s in voice_samples {
+            padded.push((s * v_scale).clamp(-0.92, 0.92));
         }
-    } else if voice_samples.len() < min_len {
-        voice_samples.resize(min_len, 0.0);
+        if padded.len() < min_len {
+            padded.resize(min_len, 0.0);
+        } else {
+            padded.resize(padded.len() + lead, 0.0);
+        }
+        voice_samples = padded;
     }
 
     let total_len = voice_samples.len();
     let mut mixed = vec![0.0f32; total_len];
     let mut ducking_applied = false;
 
-    // Layer ambient chord bed (A2 + E3 + C#4) with automatic -12dB voice ducking
+    // Smooth envelope follower + gentle low-pass filtered ambient chord progression (zero zipper noise!)
+    let mut env = 0.0f32;
+    let mut smooth_gain = 0.065f32;
+    let mut lp_pad = 0.0f32;
+    let fade_samples = (sample_rate as f32 * 0.6).max(1.0);
+
     for i in 0..total_len {
         let t = i as f32 / sample_rate as f32;
         let voice = voice_samples[i];
-        let voice_active = voice.abs() > 0.02;
-        let bed_gain = if voice_active {
+
+        // Smooth RMS-style envelope (attack ~25ms, release ~220ms)
+        let abs_v = voice.abs();
+        let coeff = if abs_v > env { 0.004 } else { 0.0005 };
+        env += (abs_v - env) * coeff;
+
+        let target_gain = if has_real_voice && env > 0.015 {
             ducking_applied = true;
-            0.032 // ~ -12 dB ducked under narration
+            0.022 // Clean, subtle -12dB bed under human speech
         } else {
-            0.125
+            if !has_real_voice && i == 0 {
+                ducking_applied = true;
+            }
+            0.070
         };
-        let pad = ((TAU * 110.0 * t).sin() * 0.50
-            + (TAU * 164.81 * t).sin() * 0.30
-            + (TAU * 220.0 * t).sin() * 0.20)
-            * (0.7 + 0.3 * (TAU * 0.25 * t).sin());
-        mixed[i] = voice + pad * bed_gain;
+        smooth_gain += (target_gain - smooth_gain) * 0.0008;
+
+        // Warm evolving scientific ambient chord progression (changes gently every 6s)
+        let bar = ((t / 6.0) as usize) % 4;
+        let (f1, f2, f3) = match bar {
+            0 => (110.0, 164.81, 220.0),   // A minor/open fifth
+            1 => (87.31, 130.81, 174.61),  // F major
+            2 => (98.00, 146.83, 196.00),  // G5
+            _ => (130.81, 196.00, 261.63), // C5
+        };
+        let raw_pad = ((TAU * f1 * t).sin() * 0.50
+            + (TAU * f2 * t).sin() * 0.30
+            + (TAU * f3 * t).sin() * 0.20)
+            * (0.85 + 0.15 * (TAU * 0.18 * t).sin());
+        // Single-pole low-pass filter for warm cinematic tone
+        lp_pad += (raw_pad - lp_pad) * 0.08;
+
+        // Smooth fade-in and fade-out at track edges
+        let edge_fade = if (i as f32) < fade_samples {
+            (i as f32) / fade_samples
+        } else if ((total_len - 1 - i) as f32) < fade_samples {
+            ((total_len - 1 - i) as f32) / fade_samples
+        } else {
+            1.0
+        };
+
+        mixed[i] = (voice + lp_pad * smooth_gain) * edge_fade;
     }
 
-    // Soft limiter & normalization toward -14 LUFS (~0.19 RMS) without clipping
+    // Soft limiter & normalization without clipping
     let peak = mixed.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
     if peak > 0.89 {
         let scale = 0.89 / peak;

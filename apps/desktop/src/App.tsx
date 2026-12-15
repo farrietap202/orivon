@@ -94,7 +94,7 @@ export function App() {
   const [nodeMsg, setNodeMsg] = useState<string | null>(null);
   const [geminiCfg, setGeminiCfg] = useState<any>(null);
   const [geminiModel, setGeminiModel] = useState('gemini-3.1-flash-lite-image');
-  const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-3.8-flash');
+  const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-3.1-flash-lite');
   const [tunnelBusy, setTunnelBusy] = useState(false);
   const [geminiKey, setGeminiKey] = useState('');
   const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo PrismaOculto');
@@ -722,14 +722,14 @@ export function App() {
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                 <select style={{ maxWidth: 240 }} value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
-                  <option value="gemini-3.1-flash-lite-image">gemini-3.1-flash-lite-image (Recomendado)</option>
+                  <option value="gemini-3.1-flash-lite-image">gemini-3.1-flash-lite-image (Auto + SVG)</option>
+                  <option value="gemini-3.1-flash-image">gemini-3.1-flash-image</option>
                   <option value="gemini-2.5-flash-image">gemini-2.5-flash-image</option>
-                  <option value="imagen-4.0-generate-001">imagen-4.0-generate-001</option>
                 </select>
-                <select style={{ maxWidth: 200 }} value={geminiBrainModel} onChange={(e) => setGeminiBrainModel(e.target.value)}>
-                  <option value="gemini-3.8-flash">gemini-3.8-flash (Recomendado)</option>
-                  <option value="gemini-3.8-pro">gemini-3.8-pro (Avanzado)</option>
-                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                <select style={{ maxWidth: 210 }} value={geminiBrainModel} onChange={(e) => setGeminiBrainModel(e.target.value)}>
+                  <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Recomendado)</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                  <option value="gemini-3.8-flash">gemini-3.8-flash</option>
                 </select>
                 <input style={{ maxWidth: 230 }} type="password" placeholder="Gemini API Key (AIza...)" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} />
                 <button className="btn" onClick={async () => {
@@ -1161,7 +1161,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>{tr('Actualizador Automático Orivon (v0.2.0)', 'Orivon Auto-Updater (v0.2.0)')}</h3>
+                <h3 style={{ margin: 0 }}>{tr('Actualizador Automático Orivon (v0.2.1)', 'Orivon Auto-Updater (v0.2.1)')}</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>

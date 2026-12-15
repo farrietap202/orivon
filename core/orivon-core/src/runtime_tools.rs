@@ -1,7 +1,6 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeToolsStatus {
@@ -21,6 +20,23 @@ fn find_bin(workspace_dir: &Path, name: &str) -> Option<PathBuf> {
     let local = workspace_dir.join("bin").join(&exe_name);
     if local.exists() {
         return Some(local);
+    }
+    if name == "ollama" {
+        if cfg!(target_os = "windows") {
+            if let Ok(la) = std::env::var("LOCALAPPDATA") {
+                let p = Path::new(&la).join("Programs").join("Ollama").join("ollama.exe");
+                if p.exists() {
+                    return Some(p);
+                }
+            }
+        } else {
+            for extra in ["/usr/local/bin/ollama", "/opt/homebrew/bin/ollama"] {
+                let p = Path::new(extra);
+                if p.exists() {
+                    return Some(p.to_path_buf());
+                }
+            }
+        }
     }
     if let Ok(path_var) = std::env::var("PATH") {
         let sep = if cfg!(target_os = "windows") { ';' } else { ':' };

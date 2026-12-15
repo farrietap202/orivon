@@ -7,7 +7,6 @@ use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,8 +105,17 @@ pub fn estimate_viral_potential(hook_len_words: usize, scene_count: usize, durat
     (score as f64).min(95.0)
 }
 
-/// Renders rich PrismaOculto vector/wave keyframe PNG graphics (orbital rings, sine waves, progress bar).
-pub fn write_scene_keyframe_png(
+fn title_seed(text: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in text.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Renders distinct PrismaOculto vector/wave keyframe PNG graphics uniquely styled per project seed & scene.
+pub fn write_scene_keyframe_png_seeded(
     path: &Path,
     width: u32,
     height: u32,
@@ -115,6 +123,7 @@ pub fn write_scene_keyframe_png(
     bot_rgb: [u8; 3],
     scene_idx: usize,
     total_scenes: usize,
+    seed: u64,
 ) -> Result<()> {
     fn crc32(data: &[u8]) -> u32 {
         let mut c = 0xffff_ffffu32;
@@ -140,12 +149,21 @@ pub fn write_scene_keyframe_png(
 
     let row_bytes = (width * 4 + 1) as usize;
     let mut raw = vec![0u8; row_bytes * height as usize];
-    let cx = width as f32 * 0.5;
-    let cy = height as f32 * 0.44;
+    let cx = width as f32 * (0.44 + ((seed % 13) as f32) * 0.01);
+    let cy = height as f32 * 0.42;
     let min_dim = width.min(height) as f32;
-    let outer_r = min_dim * 0.25;
-    let inner_r = min_dim * 0.235;
-    let phase = scene_idx as f32 * 1.1;
+    let outer_r = min_dim * (0.22 + (scene_idx as f32 * 0.018));
+    let inner_r = outer_r - min_dim * 0.016;
+    let phase = scene_idx as f32 * 1.35 + ((seed % 31) as f32) * 0.2;
+    let pattern = (seed as usize + scene_idx) % 4;
+    let accents: [[u8; 3]; 4] = [
+        [34, 211, 238],  // cyan
+        [245, 158, 11],  // amber
+        [16, 185, 129],  // emerald
+        [236, 72, 153],  // magenta
+    ];
+    let acc1 = accents[(seed as usize) % 4];
+    let acc2 = accents[(seed as usize + 2) % 4];
 
     for y in 0..height {
         let t = y as f32 / height.max(1) as f32;
@@ -156,49 +174,70 @@ pub fn write_scene_keyframe_png(
         let row = &mut raw[y as usize * row_bytes..(y as usize + 1) * row_bytes];
         row[0] = 0;
 
-        // Precompute waveform Y for progress visuals
         for x in 0..width as usize {
             let p = 1 + x * 4;
             let xf = x as f32;
             let yf = y as f32;
-            let dist = ((xf - cx).powi(2) + (yf - cy).powi(2)).sqrt();
+            let dx = xf - cx;
+            let dy = yf - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let angle = dy.atan2(dx);
 
             let mut r = base_r;
             let mut g = base_g;
             let mut b = base_b;
 
-            // Subtle technical grid
-            if x % 64 == 0 || y % 64 == 0 {
-                r = r.saturating_add(10);
-                g = g.saturating_add(16);
-                b = b.saturating_add(24);
+            if x % 56 == 0 || y % 56 == 0 {
+                r = r.saturating_add(9);
+                g = g.saturating_add(14);
+                b = b.saturating_add(22);
             }
 
-            // Orbital Vektor ring
-            if dist <= outer_r && dist >= inner_r {
-                r = 34;
-                g = 211;
-                b = 238;
-            } else if dist <= min_dim * 0.14 && dist >= min_dim * 0.132 {
-                r = 168;
-                g = 85;
-                b = 247;
+            // Distinct visual centerpiece per episode/scene pattern
+            match pattern {
+                0 => {
+                    if dist <= outer_r && dist >= inner_r {
+                        r = acc1[0]; g = acc1[1]; b = acc1[2];
+                    } else if dist <= min_dim * 0.13 && dist >= min_dim * 0.118 {
+                        r = acc2[0]; g = acc2[1]; b = acc2[2];
+                    }
+                }
+                1 => {
+                    // Geometric prism diamond
+                    let manh = dx.abs() + dy.abs();
+                    if (manh - outer_r).abs() < 4.0 {
+                        r = acc1[0]; g = acc1[1]; b = acc1[2];
+                    } else if (manh - outer_r * 0.55).abs() < 3.0 {
+                        r = acc2[0]; g = acc2[1]; b = acc2[2];
+                    }
+                }
+                2 => {
+                    // Vortex spiral arms
+                    let spiral = ((dist * 0.085 - angle * 2.0 + phase).sin()).abs();
+                    if dist < outer_r * 1.15 && dist > 12.0 && spiral > 0.94 {
+                        r = acc1[0]; g = acc1[1]; b = acc1[2];
+                    }
+                }
+                _ => {
+                    // Concentric quantum interference rings
+                    let ring = (dist * 0.14 - phase).sin();
+                    if dist < outer_r * 1.2 && ring > 0.88 {
+                        r = acc2[0]; g = acc2[1]; b = acc2[2];
+                    }
+                }
             }
 
             // Live physics sine wave across lower-middle third
-            let wave_y = height as f32 * 0.72 + (xf * 0.018 + phase).sin() * (min_dim * 0.055);
+            let freq = 0.015 + ((seed % 5) as f32) * 0.003;
+            let wave_y = height as f32 * 0.72 + (xf * freq + phase).sin() * (min_dim * 0.05);
             if (yf - wave_y).abs() < 2.2 {
-                r = 56;
-                g = 232;
-                b = 248;
+                r = acc1[0]; g = acc1[1]; b = acc1[2];
             }
 
             // Bottom progress indicator bar
             let prog_w = (width as f32 * (scene_idx as f32 / total_scenes.max(1) as f32)) as usize;
             if y >= height - 10 && y <= height - 4 && x <= prog_w {
-                r = 34;
-                g = 211;
-                b = 238;
+                r = acc1[0]; g = acc1[1]; b = acc1[2];
             }
 
             row[p] = r;
@@ -241,6 +280,18 @@ pub fn write_scene_keyframe_png(
     Ok(())
 }
 
+pub fn write_scene_keyframe_png(
+    path: &Path,
+    width: u32,
+    height: u32,
+    top_rgb: [u8; 3],
+    bot_rgb: [u8; 3],
+    scene_idx: usize,
+    total_scenes: usize,
+) -> Result<()> {
+    write_scene_keyframe_png_seeded(path, width, height, top_rgb, bot_rgb, scene_idx, total_scenes, 42)
+}
+
 pub fn write_real_png(path: &Path, width: u32, height: u32, top_rgb: [u8; 3], bot_rgb: [u8; 3]) -> Result<()> {
     write_scene_keyframe_png(path, width, height, top_rgb, bot_rgb, 1, 1)
 }
@@ -264,6 +315,7 @@ fn assemble_mp4_with_ffmpeg(
     frame_paths: &[PathBuf],
     durations: &[f64],
     audio_wav: &Path,
+    srt_path: &Path,
     out_mp4: &Path,
     width: u32,
     height: u32,
@@ -282,9 +334,18 @@ fn assemble_mp4_with_ffmpeg(
     }
     std::fs::write(&concat_txt, list_body)?;
 
-    let vf = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p");
+    let base_vf = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p");
+    // Burn crisp readable subtitles when SRT exists (escape drive colon for FFmpeg subtitles filter)
+    let srt_escaped = srt_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(':', "\\:")
+        .replace('\'', "\\'");
+    let vf_with_subs = format!(
+        "{base_vf},subtitles='{srt_escaped}':force_style='FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00090D16,BorderStyle=1,Outline=2,Alignment=2,MarginV=30'"
+    );
 
-    let run_encode = |vcodec: &str, vopts: &[&str]| -> bool {
+    let run_encode = |vcodec: &str, vopts: &[&str], vf_str: &str| -> bool {
         let mut cmd = crate::hardware::quiet_cmd(ffmpeg_bin);
         cmd.stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -293,7 +354,7 @@ fn assemble_mp4_with_ffmpeg(
             .arg(&concat_txt)
             .arg("-i")
             .arg(audio_wav)
-            .args(["-vf", &vf, "-c:v", vcodec])
+            .args(["-vf", vf_str, "-c:v", vcodec])
             .args(vopts)
             .args(["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
             .arg(out_mp4);
@@ -302,10 +363,18 @@ fn assemble_mp4_with_ffmpeg(
 
     let mut ok = false;
     if let Some((gpu_codec, gpu_opts)) = pick_gpu_h264_encoder(hw_encoders) {
-        ok = run_encode(gpu_codec, gpu_opts);
+        if srt_path.exists() {
+            ok = run_encode(gpu_codec, gpu_opts, &vf_with_subs);
+        }
+        if !ok {
+            ok = run_encode(gpu_codec, gpu_opts, &base_vf);
+        }
+    }
+    if !ok && srt_path.exists() {
+        ok = run_encode("libx264", &["-preset", "veryfast"], &vf_with_subs);
     }
     if !ok {
-        ok = run_encode("libx264", &["-preset", "veryfast"]);
+        ok = run_encode("libx264", &["-preset", "veryfast"], &base_vf);
     }
 
     let _ = std::fs::remove_file(&concat_txt);
@@ -587,26 +656,43 @@ pub fn write_srt(path: &Path, scenes: &[SceneSpec]) -> Result<()> {
 fn render_project_media(
     workspace_dir: &Path,
     project_id: &str,
+    title: &str,
     scenes: &[SceneSpec],
     language: &str,
     hw_encoders: &[String],
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
+    let seed = title_seed(title);
 
     let combined_narration: String = scenes.iter().map(|s| s.narration.as_str()).collect::<Vec<_>>().join(". ");
     let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
     let audio_wav = out_dir.join("narration_mix.wav");
     let audio_report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;
 
+    let bot_palettes: [[u8; 3]; 4] = [
+        [28, 25, 74],
+        [45, 20, 48],
+        [12, 46, 52],
+        [48, 32, 16],
+    ];
+    let bot_rgb = bot_palettes[(seed as usize) % 4];
+
     let mut frames_16_9 = Vec::new();
     let mut frames_9_16 = Vec::new();
     let mut durations = Vec::new();
-    for (i, sc) in scenes.iter().enumerate() {
+    let scale_factor = if audio_report.duration_sec > total_dur {
+        audio_report.duration_sec as f64 / total_dur.max(1.0) as f64
+    } else {
+        1.0
+    };
+    let mut synced_scenes = scenes.to_vec();
+    for (i, sc) in synced_scenes.iter_mut().enumerate() {
+        sc.duration_sec = (sc.duration_sec * scale_factor).max(2.5);
         let f16 = out_dir.join(format!("scene_{}_16x9.png", i + 1));
         let f9 = out_dir.join(format!("scene_{}_9x16.png", i + 1));
-        write_scene_keyframe_png(&f16, 640, 360, sc.bg_rgb, [30, 27, 75], i + 1, scenes.len())?;
-        write_scene_keyframe_png(&f9, 360, 640, sc.bg_rgb, [30, 27, 75], i + 1, scenes.len())?;
+        write_scene_keyframe_png_seeded(&f16, 640, 360, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+        write_scene_keyframe_png_seeded(&f9, 360, 640, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
         frames_16_9.push(f16);
         frames_9_16.push(f9);
         durations.push(sc.duration_sec);
@@ -617,22 +703,197 @@ fn render_project_media(
     let thumb_png = out_dir.join("thumbnail.png");
     let srt_file = out_dir.join("captions.srt");
 
+    // Write SRT BEFORE FFmpeg so subtitles can be burned directly into video
+    write_srt(&srt_file, &synced_scenes)?;
+
     let mut used_ffmpeg = false;
     if let Some(ffmpeg_bin) = runtime_tools::resolve_ffmpeg(workspace_dir) {
-        let ok16 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &mp4_16_9, 1280, 720, hw_encoders)?;
-        let ok9 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &mp4_9_16, 720, 1280, hw_encoders)?;
+        let ok16 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &srt_file, &mp4_16_9, 1280, 720, hw_encoders)?;
+        let ok9 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &srt_file, &mp4_9_16, 720, 1280, hw_encoders)?;
         used_ffmpeg = ok16 && ok9;
     }
 
     if !used_ffmpeg {
-        let _ = write_playable_mp4(&mp4_16_9, 320, 176, 12, 2, [14, 48, 86])?;
-        let _ = write_playable_mp4(&mp4_9_16, 176, 320, 12, 2, [28, 22, 74])?;
+        let _ = write_playable_mp4(&mp4_16_9, 320, 176, 12, 2, scenes[0].bg_rgb)?;
+        let _ = write_playable_mp4(&mp4_9_16, 176, 320, 12, 2, bot_rgb)?;
     }
 
-    write_scene_keyframe_png(&thumb_png, 1280, 720, [9, 13, 22], [30, 27, 75], 1, scenes.len())?;
-    write_srt(&srt_file, scenes)?;
+    write_scene_keyframe_png_seeded(&thumb_png, 1280, 720, scenes[0].bg_rgb, bot_rgb, 1, scenes.len(), seed)?;
 
     Ok((mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report))
+}
+
+fn palette_for_seed(seed: u64) -> [[u8; 3]; 4] {
+    match seed % 4 {
+        0 => [[12, 24, 48], [16, 42, 68], [28, 24, 66], [10, 44, 52]],
+        1 => [[36, 16, 42], [54, 22, 48], [26, 20, 58], [18, 36, 56]],
+        2 => [[10, 34, 38], [14, 48, 44], [22, 32, 54], [12, 26, 44]],
+        _ => [[42, 24, 14], [56, 30, 18], [30, 22, 48], [18, 34, 46]],
+    }
+}
+
+fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Vec<SceneSpec> {
+    let low = title.to_lowercase();
+    let pal = palette_for_seed(title_seed(title));
+    let es = language.starts_with("es");
+
+    let lines: [(String, &str, f64); 4] = if low.contains("ola") || low.contains("rogue") || low.contains("wave") {
+        [
+            (if es { "¿Cómo puede nacer una pared de agua de treinta metros en medio de un océano en calma?".into() } else { "How can a thirty-meter wall of water appear out of a calm ocean?".into() }, "slow_push_in", 5.0),
+            (if es { "Se llaman olas vagabundas y ocurren por interferencia constructiva: varias ondas suman sus crestas en un mismo instante.".into() } else { "Rogue waves form through constructive interference when separate swells stack their crests together.".into() }, "pan_right_parallax", 7.0),
+            (if es { "Además, la inestabilidad de modulación permite que una ola robe energía de sus vecinas en segundos.".into() } else { "Nonlinear modulational instability lets one wave steal energy directly from neighboring swells.".into() }, "orbit_3d", 7.0),
+            (if es { "Hoy satélites y modelos cuánticos de ondas ayudan a los barcos a predecir estas trampas invisibles del mar.".into() } else { "Satellites and nonlinear wave models now help ships anticipate these sudden ocean walls.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else if low.contains("tiempo") || low.contains("time") || low.contains("mar") || low.contains("sea level") {
+        [
+            (if es { "¿Sabías que tu cabeza envejece un poco más rápido que tus pies en este preciso instante?".into() } else { "Did you know your head ages slightly faster than your feet right now?".into() }, "slow_push_in", 5.0),
+            (if es { "Einstein demostró que la gravedad dobla el tiempo: cuanto más cerca estás del centro de la Tierra, más lento corre el reloj.".into() } else { "Einstein showed gravity warps time: the closer you are to Earth's mass, the slower clocks tick.".into() }, "pan_right_parallax", 7.0),
+            (if es { "Los relojes atómicos ópticos detectan esa diferencia con solo elevar un experimento treinta centímetros.".into() } else { "Optical atomic clocks measure that shift across just thirty centimeters of height.".into() }, "orbit_3d", 7.0),
+            (if es { "Sin corregir esa dilatación temporal cada día, el GPS de tu celular fallaría por más de diez kilómetros.".into() } else { "Without correcting this gravitational shift daily, GPS on your phone would drift over ten kilometers.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else if low.contains("abeja") || low.contains("bee") {
+        [
+            (if es { "Una abeja con un cerebro del tamaño de una semilla resuelve un problema matemático que frena a supercomputadoras.".into() } else { "A honeybee solves a routing puzzle that challenges supercomputers.".into() }, "slow_push_in", 5.0),
+            (if es { "Cada mañana visita cientos de flores buscando la ruta más corta para no agotar su energía en vuelo.".into() } else { "Every morning it links hundreds of flowers into near-optimal closed loops.".into() }, "pan_right_parallax", 7.0),
+            (if es { "En vez de calcular todas las rutas, prueba combinaciones y descarta tramos largos por memoria espacial.".into() } else { "Instead of brute-forcing permutations, it prunes long legs through rapid trial and spatial memory.".into() }, "orbit_3d", 7.0),
+            (if es { "Su estrategia inspiró algoritmos modernos de logística y drones autónomos en todo el mundo.".into() } else { "Its heuristic now inspires modern routing and autonomous drone algorithms.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else if low.contains("hielo") || low.contains("ice") {
+        [
+            (if es { "¿Por qué el hielo te hace resbalar incluso cuando la temperatura está muy por debajo de cero grados?".into() } else { "Why does ice stay dangerously slippery even far below freezing?".into() }, "slow_push_in", 5.0),
+            (if es { "Durante años se creyó que solo era presión, pero incluso un objeto liviano desliza sin derretir el bloque.".into() } else { "For decades pressure melting got the credit, yet even featherweight objects glide effortlessly.".into() }, "pan_right_parallax", 7.0),
+            (if es { "En la superficie del hielo las moléculas vibran más libres y forman una capa cuasilíquida microscópica.".into() } else { "At the top molecular layer, looser bonds form a microscopic quasi-liquid film.".into() }, "orbit_3d", 7.0),
+            (if es { "Esa película de apenas unos nanómetros actúa como un lubricante invisible bajo cada paso.".into() } else { "That nanometer-thin film acts like an invisible lubricant under every step.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else if low.contains("rayo") || low.contains("lightning") {
+        [
+            (if es { "Muchos rayos gigantes sobre los rascacielos no caen del cielo: nacen desde la tierra hacia las nubes.".into() } else { "Many massive lightning bolts over skyscrapers do not fall down—they shoot upward.".into() }, "slow_push_in", 5.0),
+            (if es { "Las puntas metálicas altas concentran el campo eléctrico de la tormenta hasta ionizar el aire a su alrededor.".into() } else { "Tall conductive tips intensify the storm's electric field until surrounding air ionizes.".into() }, "pan_right_parallax", 7.0),
+            (if es { "En milisegundos se dispara un canal luminoso ascendente que se ramifica buscando la carga opuesta en la nube.".into() } else { "Within milliseconds an upward leader branches skyward toward opposite cloud charge.".into() }, "orbit_3d", 7.0),
+            (if es { "Las cámaras de alta velocidad revelaron que las ciudades cambian la geometría eléctrica de las tormentas.".into() } else { "High-speed cameras revealed how modern skylines reshape storm electricity.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else if low.contains("biolumin") || low.contains("abisal") || low.contains("luz") {
+        [
+            (if es { "En las fosas más oscuras del océano, más del setenta por ciento de los animales fabrica su propia luz fría.".into() } else { "In the darkest ocean trenches, over seventy percent of creatures make their own cold light.".into() }, "slow_push_in", 5.0),
+            (if es { "La reacción química entre luciferina y oxígeno libera fotones casi sin desperdiciar calor.".into() } else { "Luciferin reacting with oxygen emits pure photons with almost zero wasted heat.".into() }, "pan_right_parallax", 7.0),
+            (if es { "Usan destellos azules para camuflar su silueta, confundir depredadores y comunicarse en la penumbra.".into() } else { "They flash blue signals to mask silhouettes, distract predators, and communicate.".into() }, "orbit_3d", 7.0),
+            (if es { "Esta química natural ya permite crear biosensores médicos capaces de iluminar células enfermas.".into() } else { "This natural chemistry now powers medical biosensors that highlight diseased cells.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else if low.contains("superfluido") || low.contains("helio") {
+        [
+            (if es { "Existe un líquido tan extraño que puede trepar por las paredes de un vaso y escapar por sí solo.".into() } else { "There is a liquid so bizarre it climbs the walls of its container and escapes.".into() }, "slow_push_in", 5.0),
+            (if es { "Al enfriar helio líquido cerca del cero absoluto, su viscosidad desaparece por completo.".into() } else { "When liquid helium cools near absolute zero, its viscosity drops to exactly zero.".into() }, "pan_right_parallax", 7.0),
+            (if es { "Todos sus átomos actúan como una sola onda cuántica coherente que fluye sin fricción alguna.".into() } else { "All atoms lock into a single coherent quantum wave flowing with zero friction.".into() }, "orbit_3d", 7.0),
+            (if es { "Estudiar superfluidos ayuda a comprender el interior extremo de las estrellas de neutrones.".into() } else { "Studying superfluids reveals physics hidden inside neutron stars.".into() }, "pull_out_reveal", 6.0),
+        ]
+    } else {
+        // Dynamic unique script synthesized specifically around ANY custom title provided by owner/agent
+        [
+            (if es { format!("Hoy en PrismaOculto descubrimos el secreto científico detrás de: {title}.") } else { format!("Today on PrismaOculto we uncover the hidden science behind: {title}.") }, "slow_push_in", 5.0),
+            (if es { format!("Aunque a simple vista parece cotidiano, {title} obedece a fuerzas invisibles que transforman energía en patrones exactos.") } else { format!("Though it looks ordinary, {title} is driven by invisible forces shaping precise patterns.") }, "pan_right_parallax", 7.0),
+            (if es { format!("Cuando observamos {title} en cámara lenta y escala microscópica, aparece un mecanismo sorprendente que casi nadie nota.") } else { format!("Inspecting {title} at microscopic scale reveals a counterintuitive mechanism.") }, "orbit_3d", 7.0),
+            (if es { format!("Comprender {title} no solo despierta curiosidad: impulsa nuevas tecnologías que usamos cada día. Síguenos en PrismaOculto.") } else { format!("Understanding {title} inspires real-world engineering every day. Follow PrismaOculto.") }, "pull_out_reveal", 6.0),
+        ]
+    };
+
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, (narration, motion, dur))| SceneSpec {
+            index: i + 1,
+            engine: engine.to_string(),
+            duration_sec: dur,
+            narration,
+            visual_prompt: format!("PrismaOculto visual scene {} for {}", i + 1, title),
+            camera_motion: motion.into(),
+            bg_rgb: pal[i % 4],
+        })
+        .collect()
+}
+
+/// Uses local Ollama GPU (`qwen2.5:7b`) or optional Gemini Brain (`gemini-3.1-flash-lite`)
+/// to draft 4 original, non-repetitive storyboard scenes for any episode title.
+pub async fn draft_scenes_with_ai(
+    db: &DbPool,
+    workspace_dir: &Path,
+    title: &str,
+    pillar: &str,
+    engine: &str,
+    language: &str,
+) -> Option<Vec<SceneSpec>> {
+    let lang_name = if language.starts_with("es") { "español neutro claro y atrapante" } else { "clear engaging English" };
+    let sys = "Eres el guionista principal del canal científico PrismaOculto. Devuelves ÚNICAMENTE un JSON array válido con exactamente 4 objetos: [{\"narration\":\"...\",\"visual_prompt\":\"...\",\"camera_motion\":\"slow_push_in\",\"duration_sec\":6.0}]. Sin markdown ni texto extra.";
+    let usr = format!(
+        "Crea un guion original y fascinante de 4 escenas en {lang_name} sobre el tema: \"{title}\" (pilar: {pillar}). \
+         Escena 1: gancho impactante en pregunta (1 frase corta). Escena 2: explicación física real. Escena 3: giro o dato asombroso. Escena 4: cierre memorable mencionando PrismaOculto."
+    );
+
+    // 1. Prefer local GPU Ollama (`qwen2.5:7b`) first
+    let mut raw_text = String::new();
+    let local = crate::local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", sys, &usr).await;
+    if local.live_daemon_used && !local.content.trim().is_empty() {
+        raw_text = local.content;
+    } else {
+        // 2. If Gemini Brain is enabled by owner, use Gemini (`gemini-3.1-flash-lite`)
+        let gcfg = crate::gemini_images::get_config(db, workspace_dir);
+        if gcfg.brain_enabled {
+            let g = crate::gemini_images::consult_gemini_brain(
+                db,
+                workspace_dir,
+                "scriptwriter",
+                "episode_script",
+                &format!("{sys}\n{usr}"),
+                false,
+            )
+            .await;
+            if g.used_gemini {
+                raw_text = g.content;
+            }
+        }
+    }
+
+    let start = raw_text.find('[')?;
+    let end = raw_text.rfind(']')?;
+    if end <= start {
+        return None;
+    }
+    let arr: Vec<serde_json::Value> = serde_json::from_str(&raw_text[start..=end]).ok()?;
+    if arr.len() < 3 {
+        return None;
+    }
+    let pal = palette_for_seed(title_seed(title));
+    let mut out = Vec::new();
+    for (i, item) in arr.into_iter().take(5).enumerate() {
+        let narr = item.get("narration").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if narr.is_empty() {
+            continue;
+        }
+        let vis = item
+            .get("visual_prompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("PrismaOculto scientific graphic")
+            .to_string();
+        let cam = item
+            .get("camera_motion")
+            .and_then(|v| v.as_str())
+            .unwrap_or("slow_push_in")
+            .to_string();
+        let dur = item
+            .get("duration_sec")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(6.0)
+            .clamp(3.5, 12.0);
+        out.push(SceneSpec {
+            index: out.len() + 1,
+            engine: engine.to_string(),
+            duration_sec: dur,
+            narration: narr,
+            visual_prompt: vis,
+            camera_motion: cam,
+            bg_rgb: pal[i % 4],
+        });
+    }
+    if out.len() >= 3 { Some(out) } else { None }
 }
 
 pub fn produce_episode(
@@ -643,71 +904,33 @@ pub fn produce_episode(
     pillar: &str,
     language: &str,
 ) -> Result<ProductionProject> {
+    produce_episode_with_scenes(db, hw, workspace_dir, title, pillar, language, None)
+}
+
+pub fn produce_episode_with_scenes(
+    db: &DbPool,
+    hw: &HardwareSnapshot,
+    workspace_dir: &Path,
+    title: &str,
+    pillar: &str,
+    language: &str,
+    custom_scenes: Option<Vec<SceneSpec>>,
+) -> Result<ProductionProject> {
     seed_vektorlab_brand_memory(db)?;
     let project_id = format!("proj_{}", &Uuid::new_v4().simple().to_string()[..10]);
     let engine = select_production_engine(hw).to_string();
 
-    let scenes = vec![
-        SceneSpec {
-            index: 1,
-            engine: engine.clone(),
-            duration_sec: 4.0,
-            narration: if language == "es" {
-                "¿Por qué un puente puede vibrar hasta colapsar solo con el viento?".into()
-            } else {
-                "Why can a gentle breeze force a steel bridge into violent resonance?".into()
-            },
-            visual_prompt: "Vektor drone hovers above suspended wireframe bridge showing aeroelastic flutter waves".into(),
-            camera_motion: "slow_push_in".into(),
-            bg_rgb: [12, 22, 42],
-        },
-        SceneSpec {
-            index: 2,
-            engine: engine.clone(),
-            duration_sec: 8.0,
-            narration: if language == "es" {
-                "El secreto está en los vórtices de Von Kármán que alternan presión arriba y abajo.".into()
-            } else {
-                "The hidden culprit is vortex shedding—alternating pockets of low pressure pulling in rhythm.".into()
-            },
-            visual_prompt: "2.5D laminar flow simulation turning into alternating cyan/violet Karman vortices".into(),
-            camera_motion: "pan_right_parallax".into(),
-            bg_rgb: [16, 36, 62],
-        },
-        SceneSpec {
-            index: 3,
-            engine: engine.clone(),
-            duration_sec: 9.0,
-            narration: if language == "es" {
-                "Cuando la frecuencia del viento coincide con la natural de la estructura, la energía se multiplica.".into()
-            } else {
-                "When shedding frequency matches the structure's natural frequency, tiny pulses amplify exponentially.".into()
-            },
-            visual_prompt: "Nova overlays live resonance waveform curve peaking at harmonic lock".into(),
-            camera_motion: "orbit_3d".into(),
-            bg_rgb: [28, 22, 58],
-        },
-        SceneSpec {
-            index: 4,
-            engine: engine.clone(),
-            duration_sec: 7.0,
-            narration: if language == "es" {
-                "Hoy los ingenieros rompen esos vórtices con ranuras aerodinámicas antes de que nazcan.".into()
-            } else {
-                "Modern bridges break those vortices with open deck slots and tuned mass dampers before oscillation starts.".into()
-            },
-            visual_prompt: "Split comparison: solid deck vs vented aerodynamic deck with calm flow lines".into(),
-            camera_motion: "pull_out_reveal".into(),
-            bg_rgb: [11, 40, 48],
-        },
-    ];
+    let scenes = match custom_scenes {
+        Some(sc) if !sc.is_empty() => sc,
+        _ => build_unique_fallback_scenes(title, &engine, language),
+    };
 
     let total_dur: f64 = scenes.iter().map(|s| s.duration_sec).sum();
     let hook_words = scenes[0].narration.split_whitespace().count();
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, &project_id, &scenes, language, &hw.video_hw_encode)?;
+        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode)?;
 
     let script = serde_json::json!({
         "brand": "PrismaOculto",
@@ -793,7 +1016,7 @@ pub fn rerender_project(
         .map(|h| h.video_hw_encode)
         .unwrap_or_default();
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, project_id, &updated_scenes, &existing.language, &hw_encoders)?;
+        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders)?;
 
     let mut timeline = existing.timeline.clone();
     if let Some(obj) = timeline.as_object_mut() {

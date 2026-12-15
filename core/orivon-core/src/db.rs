@@ -402,13 +402,13 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
 
     // Automatic migration for existing installations:
-    // 1) Replace retired Gemini models with live 2026 Gemini 3.8 / 3.1 models
+    // 1) Replace retired/invalid Gemini models with verified live 2026 models
     let _ = conn.execute(
-        "UPDATE company_state SET gemini_image_model = 'gemini-3.1-flash-lite-image' WHERE id = 1 AND gemini_image_model IN ('imagen-3.0-generate-002', 'gemini-2.0-flash-exp-image-generation')",
+        "UPDATE company_state SET gemini_image_model = 'gemini-3.1-flash-lite-image' WHERE id = 1 AND gemini_image_model IN ('imagen-3.0-generate-002', 'imagen-4.0-generate-001', 'gemini-2.0-flash-exp-image-generation')",
         [],
     );
     let _ = conn.execute(
-        "UPDATE company_state SET gemini_brain_model = 'gemini-3.8-flash' WHERE id = 1 AND gemini_brain_model IN ('gemini-2.0-flash', 'gemini-2.5-flash')",
+        "UPDATE company_state SET gemini_brain_model = 'gemini-3.1-flash-lite' WHERE id = 1 AND gemini_brain_model IN ('gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3.8-flash')",
         [],
     );
     // 2) Switch unauthenticated private repo to zero-auth public releases channel

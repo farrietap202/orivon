@@ -163,13 +163,18 @@ async fn produce_ep(
         return Err(err_resp(StatusCode::CONFLICT, "Global Emergency Stop is active"));
     }
     let hw = hardware::detect_hardware(Some(&st.db)).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let proj = production::produce_episode(
+    let lang = body.language.as_deref().unwrap_or("es");
+    let pillar = body.pillar.as_deref().unwrap_or("Física Invisible");
+    let engine = production::select_production_engine(&hw);
+    let ai_scenes = production::draft_scenes_with_ai(&st.db, &st.workspace_dir, &body.title, pillar, engine, lang).await;
+    let proj = production::produce_episode_with_scenes(
         &st.db,
         &hw,
         &st.workspace_dir,
         &body.title,
-        body.pillar.as_deref().unwrap_or("Invisible Physics"),
-        body.language.as_deref().unwrap_or("en"),
+        pillar,
+        lang,
+        ai_scenes,
     )
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if let Some(ref thumb) = proj.thumbnail_path {
@@ -580,9 +585,16 @@ async fn stream_project_media_ep(
     };
     let path = path_opt.ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Media artifact not generated"))?;
     let bytes = std::fs::read(&path).map_err(|e| err_resp(StatusCode::NOT_FOUND, e.to_string()))?;
+    let final_ct = if kind == "thumbnail" && (bytes.starts_with(b"<svg") || bytes.starts_with(b"<?xml")) {
+        "image/svg+xml"
+    } else if kind == "thumbnail" && bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else {
+        content_type
+    };
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_TYPE, final_ct)
         .header(header::ACCEPT_RANGES, "bytes")
         .body(Body::from(bytes))
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))

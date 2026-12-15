@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const DEFAULT_GEMINI_IMAGE_MODEL: &str = "gemini-3.1-flash-lite-image";
-pub const DEFAULT_GEMINI_BRAIN_MODEL: &str = "gemini-3.8-flash";
+pub const DEFAULT_GEMINI_BRAIN_MODEL: &str = "gemini-3.1-flash-lite";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeminiImageConfig {
@@ -462,7 +462,7 @@ pub async fn generate_image_if_enabled(
         let svg_prompt = format!(
             "Crea una ilustración científica vectorial SVG profesional en formato 16:9 (viewBox=\"0 0 1280 720\") con fondo oscuro cinematográfico (#090D16), gradientes vibrantes cian/violeta/ámbar y detalles geométricos limpios para el canal PrismaOculto sobre: {prompt}. Devuelve ÚNICAMENTE el código XML empezando por <svg y terminando en </svg>, sin bloques markdown."
         );
-        let text_models = [cfg.brain_model.as_str(), "gemini-3.8-flash", "gemini-3.8-pro"];
+        let text_models = ["gemini-3.1-flash-lite", cfg.brain_model.as_str(), "gemini-3.5-flash-lite", "gemini-3.8-flash"];
         for tm in text_models {
             let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{tm}:generateContent");
             let body = serde_json::json!({
@@ -597,9 +597,10 @@ pub async fn consult_gemini_brain(
 
     let mut candidates = vec![
         cfg.brain_model.clone(),
+        "gemini-3.1-flash-lite".into(),
+        "gemini-3.5-flash-lite".into(),
         "gemini-3.8-flash".into(),
-        "gemini-3.8-pro".into(),
-        "gemini-2.5-flash".into(),
+        "gemini-3.7-flash".into(),
     ];
     let mut seen = std::collections::HashSet::new();
     candidates.retain(|m| !m.trim().is_empty() && seen.insert(m.clone()));
