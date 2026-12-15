@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 static DESKTOP_EXE: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/target/release/orivon-desktop.exe");
+static WEBVIEW2_DLL: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/target/release/WebView2Loader.dll");
 static API_EXE: &[u8] = include_bytes!("../../../target/release/orivon-api.exe");
 static ICON_ICO: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/icons/icon.ico");
 
@@ -31,16 +32,18 @@ fn main() -> Result<()> {
     };
 
     println!("==============================================");
-    println!("  ORIVON Setup v0.1.5 (Autonomous AI Media OS)");
+    println!("  ORIVON Setup v0.1.6 (Autonomous AI Media OS)");
     println!("  Installing to: {}", install_dir.display());
     println!("==============================================");
 
     std::fs::create_dir_all(&install_dir)?;
     let desktop_path = install_dir.join("orivon-desktop.exe");
+    let webview_dll_path = install_dir.join("WebView2Loader.dll");
     let api_path = install_dir.join("orivon-api.exe");
     let icon_path = install_dir.join("orivon.ico");
 
     std::fs::write(&desktop_path, DESKTOP_EXE)?;
+    std::fs::write(&webview_dll_path, WEBVIEW2_DLL)?;
     std::fs::write(&api_path, API_EXE)?;
     std::fs::write(&icon_path, ICON_ICO)?;
 
@@ -52,7 +55,6 @@ fn main() -> Result<()> {
     );
     std::fs::write(&uninstall_cmd, uninstall_body)?;
 
-    // Create Desktop & Start Menu shortcuts + Add/Remove Programs registration when installing normally
     if !no_launch {
         let ps = format!(
             "$ws = New-Object -ComObject WScript.Shell; \
@@ -69,7 +71,7 @@ fn main() -> Result<()> {
 
         let reg_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Orivon";
         let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Orivon — Autonomous AI Media OS", "/f"]).status();
-        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "0.1.5", "/f"]).status();
+        let _ = Command::new("reg").args(["add", reg_key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "0.1.6", "/f"]).status();
         let _ = Command::new("reg").args(["add", reg_key, "/v", "Publisher", "/t", "REG_SZ", "/d", "Orivon", "/f"]).status();
         let _ = Command::new("reg").args(["add", reg_key, "/v", "UninstallString", "/t", "REG_SZ", "/d", &uninstall_cmd.to_string_lossy(), "/f"]).status();
 

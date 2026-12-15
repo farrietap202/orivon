@@ -62,6 +62,8 @@ fun OrivonRemoteApp(client: OrivonClient) {
     var updateDialogOpen by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<AndroidUpdateStatus?>(null) }
     var updateBusy by remember { mutableStateOf(false) }
+    var dialogRepo by remember { mutableStateOf(client.loadPairing().updateRepo) }
+    var dialogGhToken by remember { mutableStateOf(client.loadPairing().githubToken) }
     val scope = rememberCoroutineScope()
 
     var qrInput by remember { mutableStateOf("") }
@@ -398,18 +400,32 @@ fun OrivonRemoteApp(client: OrivonClient) {
             onDismissRequest = { updateDialogOpen = false },
             title = { Text("Actualizaciones Orivon (v${client.appVersion})") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = dialogRepo,
+                        onValueChange = { dialogRepo = it },
+                        label = { Text("Repo GitHub (owner/repo)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = dialogGhToken,
+                        onValueChange = { dialogGhToken = it },
+                        label = { Text("GitHub Token (repo privado)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (updateBusy) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text("Consultando GitHub Releases...")
                     } else if (updateStatus != null) {
                         val st = updateStatus!!
                         if (st.error != null) {
-                            Text("Error: ${st.error}", color = Color(0xFFEF4444))
+                            Text(st.error, color = Color(0xFFEF4444), style = MaterialTheme.typography.bodySmall)
                         } else if (st.updateAvailable) {
                             Text("Nueva versión disponible: v${st.latestVersion}", fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
                             Text("Archivo: ${st.assetName ?: "APK"}")
-                            if (st.notes.isNotBlank()) Text(st.notes)
+                            if (st.notes.isNotBlank()) Text(st.notes, style = MaterialTheme.typography.bodySmall)
                         } else {
                             Text("Estás al día (v${st.currentVersion}).")
                         }
@@ -423,6 +439,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                         scope.launch {
                             updateBusy = true
                             try {
+                                client.saveUpdateConfig(dialogRepo, dialogGhToken)
                                 statusMsg = client.downloadAndTriggerApkInstall(st.downloadUrl, st.assetName ?: "orivon-update.apk")
                                 updateDialogOpen = false
                             } catch (e: Exception) {
@@ -433,7 +450,10 @@ fun OrivonRemoteApp(client: OrivonClient) {
                         }
                     }) { Text("Descargar e Instalar") }
                 } else {
-                    TextButton(onClick = { checkUpdatesNow() }) { Text("Reintentar") }
+                    Button(onClick = {
+                        client.saveUpdateConfig(dialogRepo, dialogGhToken)
+                        checkUpdatesNow()
+                    }) { Text("Buscar") }
                 }
             },
             dismissButton = {

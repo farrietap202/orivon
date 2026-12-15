@@ -190,7 +190,7 @@ export function App() {
         repo: updateRepo,
         token: updateToken.trim() ? updateToken.trim() : null,
       });
-      const res = await apiGet<any>('/api/v1/updates/check?platform=windows');
+      const res = await apiGet<any>('/api/v1/updates/check?platform=auto');
       setUpdateCheck(res);
       if (res.error) setUpdateMsg(res.error);
       else if (res.update_available) setUpdateMsg(`New version v${res.latest_version} ready!`);
@@ -893,7 +893,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.5)</h3>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.6)</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>

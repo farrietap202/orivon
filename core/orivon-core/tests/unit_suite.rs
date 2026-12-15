@@ -108,11 +108,35 @@ fn test_updater_semver_and_config_persistence() {
     let pool = db::open_in_memory().unwrap();
     let cfg = updater::get_update_config(&pool).unwrap();
     assert_eq!(cfg.repo, "farrietap202/orivon");
-    assert_eq!(cfg.current_version, "0.1.5");
+    assert_eq!(cfg.current_version, "0.1.6");
     assert!(!cfg.has_token);
 
     let updated = updater::set_update_config(&pool, "farrietap202/orivon", Some("ghp_demo"), "owner").unwrap();
     assert!(updated.has_token);
+
+    // Verify private-repo asset selection for Windows, macOS ARM64/Intel & Android
+    let assets = vec![
+        serde_json::json!({"name": "Orivon-Setup-0.1.6-x64.exe", "url": "https://api.github.com/assets/1", "browser_download_url": "https://github.com/1"}),
+        serde_json::json!({"name": "Orivon-v0.1.6-macos-apple-silicon.dmg", "url": "https://api.github.com/assets/2", "browser_download_url": "https://github.com/2"}),
+        serde_json::json!({"name": "Orivon-v0.1.6-macos-intel.dmg", "url": "https://api.github.com/assets/3", "browser_download_url": "https://github.com/3"}),
+        serde_json::json!({"name": "Orivon-CEO-Remote-0.1.6.apk", "url": "https://api.github.com/assets/4", "browser_download_url": "https://github.com/4"}),
+    ];
+    assert_eq!(
+        updater::select_asset_for_platform(&assets, "windows", true),
+        (Some("Orivon-Setup-0.1.6-x64.exe".into()), Some("https://api.github.com/assets/1".into()))
+    );
+    assert_eq!(
+        updater::select_asset_for_platform(&assets, "macos-arm64", true),
+        (Some("Orivon-v0.1.6-macos-apple-silicon.dmg".into()), Some("https://api.github.com/assets/2".into()))
+    );
+    assert_eq!(
+        updater::select_asset_for_platform(&assets, "macos-x64", false),
+        (Some("Orivon-v0.1.6-macos-intel.dmg".into()), Some("https://github.com/3".into()))
+    );
+    assert_eq!(
+        updater::select_asset_for_platform(&assets, "android", true),
+        (Some("Orivon-CEO-Remote-0.1.6.apk".into()), Some("https://api.github.com/assets/4".into()))
+    );
 }
 
 #[test]

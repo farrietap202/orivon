@@ -397,7 +397,7 @@ async fn check_updates_ep(
     Query(q): Query<UpdateCheckQuery>,
 ) -> Result<Json<updater::UpdateCheckResult>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, false)?;
-    let plat = q.platform.as_deref().unwrap_or("windows");
+    let plat = q.platform.as_deref().unwrap_or("auto");
     Ok(Json(updater::check_for_updates(&st.db, plat).await))
 }
 

@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
 
-pub const APP_VERSION: &str = "0.1.5";
+pub const APP_VERSION: &str = "0.1.6";
 pub const DEFAULT_UPDATE_REPO: &str = "farrietap202/orivon";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +40,20 @@ pub struct UpdateDownloadResult {
     pub launched: bool,
 }
 
+pub fn detect_host_platform() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "macos-arm64"
+        } else {
+            "macos-x64"
+        }
+    } else {
+        "linux"
+    }
+}
+
 pub fn is_newer_version(current: &str, latest: &str) -> bool {
     let parse = |s: &str| -> (u64, u64, u64) {
         let clean = s.trim().trim_start_matches('v');
@@ -52,6 +66,73 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
         )
     };
     parse(latest) > parse(current)
+}
+
+/// Selects the matching release asset for the target platform.
+/// Uses the GitHub API asset `url` (`Accept: application/octet-stream`) when `has_token` is true
+/// (required for private GitHub repositories), otherwise `browser_download_url`.
+pub fn select_asset_for_platform(
+    assets: &[serde_json::Value],
+    platform: &str,
+    has_token: bool,
+) -> (Option<String>, Option<String>) {
+    let p = platform.to_lowercase();
+    let pick_url = |a: &serde_json::Value| -> Option<String> {
+        if has_token {
+            a.get("url")
+                .and_then(|v| v.as_str())
+                .or_else(|| a.get("browser_download_url").and_then(|v| v.as_str()))
+                .map(String::from)
+        } else {
+            a.get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        }
+    };
+
+    let mut fallback_dmg: Option<(String, Option<String>)> = None;
+
+    for a in assets {
+        let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let lower = name.to_lowercase();
+        match p.as_str() {
+            "android" => {
+                if lower.ends_with(".apk") {
+                    return (Some(name.to_string()), pick_url(a));
+                }
+            }
+            "macos-arm64" | "macos_arm64" => {
+                if lower.ends_with(".dmg") {
+                    if lower.contains("apple-silicon") || lower.contains("arm64") || lower.contains("aarch64") {
+                        return (Some(name.to_string()), pick_url(a));
+                    }
+                    if fallback_dmg.is_none() {
+                        fallback_dmg = Some((name.to_string(), pick_url(a)));
+                    }
+                }
+            }
+            "macos-x64" | "macos_x64" | "macos" => {
+                if lower.ends_with(".dmg") {
+                    if lower.contains("intel") || lower.contains("x86_64") || lower.contains("x64") {
+                        return (Some(name.to_string()), pick_url(a));
+                    }
+                    if fallback_dmg.is_none() {
+                        fallback_dmg = Some((name.to_string(), pick_url(a)));
+                    }
+                }
+            }
+            _ => {
+                if lower.ends_with(".exe") {
+                    return (Some(name.to_string()), pick_url(a));
+                }
+            }
+        }
+    }
+
+    if let Some((n, u)) = fallback_dmg {
+        return (Some(n), u);
+    }
+    (None, None)
 }
 
 pub fn get_update_config(db: &DbPool) -> Result<UpdateConfig> {
@@ -95,6 +176,12 @@ pub fn set_update_config(db: &DbPool, repo: &str, token: Option<&str>, actor: &s
 }
 
 pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult {
+    let effective_platform = if platform.trim().is_empty() || platform == "auto" {
+        detect_host_platform().to_string()
+    } else {
+        platform.to_string()
+    };
+
     let (repo, token): (String, String) = {
         let conn = db.lock().unwrap();
         conn.query_row(
@@ -107,13 +194,14 @@ pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult
 
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let client = reqwest::Client::builder()
-        .user_agent("Orivon-Updater/0.1.0")
-        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("Orivon-Updater/0.1.6")
+        .timeout(std::time::Duration::from_secs(12))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 
+    let has_token = !token.trim().is_empty();
     let mut req = client.get(&url).header("Accept", "application/vnd.github+json");
-    if !token.trim().is_empty() {
+    if has_token {
         req = req.bearer_auth(token.trim());
     }
 
@@ -126,7 +214,7 @@ pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult
                 latest_version: APP_VERSION.into(),
                 update_available: false,
                 repo,
-                platform: platform.into(),
+                platform: effective_platform,
                 asset_name: None,
                 download_url: None,
                 release_notes: String::new(),
@@ -138,13 +226,18 @@ pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult
 
     if !resp.status().is_success() {
         let code = resp.status();
-        let err_msg = format!("GitHub Releases returned HTTP {code} for {repo}");
+        let hint = if code.as_u16() == 404 && !has_token {
+            " (Private repo requires GitHub Token with Contents: Read)"
+        } else {
+            ""
+        };
+        let err_msg = format!("GitHub Releases returned HTTP {code} for {repo}{hint}");
         return UpdateCheckResult {
             current_version: APP_VERSION.into(),
             latest_version: APP_VERSION.into(),
             update_available: false,
             repo,
-            platform: platform.into(),
+            platform: effective_platform,
             asset_name: None,
             download_url: None,
             release_notes: String::new(),
@@ -161,7 +254,7 @@ pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult
                 latest_version: APP_VERSION.into(),
                 update_available: false,
                 repo,
-                platform: platform.into(),
+                platform: effective_platform,
                 asset_name: None,
                 download_url: None,
                 release_notes: String::new(),
@@ -175,31 +268,18 @@ pub async fn check_for_updates(db: &DbPool, platform: &str) -> UpdateCheckResult
     let latest_clean = tag.trim_start_matches('v').to_string();
     let notes = body.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-    let ext = match platform.to_lowercase().as_str() {
-        "android" => ".apk",
-        "macos" => ".dmg",
-        _ => ".exe",
-    };
-
-    let mut matched_name = None;
-    let mut matched_url = None;
-    if let Some(assets) = body.get("assets").and_then(|v| v.as_array()) {
-        for a in assets {
-            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            if name.to_lowercase().ends_with(ext) {
-                matched_name = Some(name.to_string());
-                matched_url = a.get("browser_download_url").and_then(|v| v.as_str()).map(String::from);
-                break;
-            }
-        }
-    }
+    let (matched_name, matched_url) = body
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .map(|arr| select_asset_for_platform(arr, &effective_platform, has_token))
+        .unwrap_or((None, None));
 
     UpdateCheckResult {
         current_version: APP_VERSION.into(),
         latest_version: latest_clean.clone(),
         update_available: is_newer_version(APP_VERSION, &latest_clean),
         repo,
-        platform: platform.into(),
+        platform: effective_platform,
         asset_name: matched_name,
         download_url: matched_url,
         release_notes: notes,
@@ -231,15 +311,37 @@ pub async fn download_and_install_update(
             .unwrap_or_default()
     };
 
-    let client = reqwest::Client::builder()
-        .user_agent("Orivon-Updater/0.1.0")
+    // Disable automatic redirects on the GitHub API step so we never leak Authorization header to S3/Azure
+    let no_redir_client = reqwest::Client::builder()
+        .user_agent("Orivon-Updater/0.1.6")
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(180))
         .build()?;
-    let mut req = client.get(download_url);
+
+    let mut req = no_redir_client.get(download_url);
+    if download_url.contains("api.github.com") {
+        req = req.header("Accept", "application/octet-stream");
+    }
     if !token.trim().is_empty() {
         req = req.bearer_auth(token.trim());
     }
-    let bytes = req.send().await?.error_for_status()?.bytes().await?;
+
+    let first_resp = req.send().await?;
+    let bytes = if first_resp.status().is_redirection() {
+        let loc = first_resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| anyhow::anyhow!("Redirect missing Location header"))?
+            .to_string();
+        let clean_client = reqwest::Client::builder()
+            .user_agent("Orivon-Updater/0.1.6")
+            .timeout(std::time::Duration::from_secs(240))
+            .build()?;
+        clean_client.get(&loc).send().await?.error_for_status()?.bytes().await?
+    } else {
+        first_resp.error_for_status()?.bytes().await?
+    };
 
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
@@ -251,9 +353,14 @@ pub async fn download_and_install_update(
     std::fs::write(&out_path, &bytes)?;
 
     let mut launched = false;
-    if launch && cfg!(target_os = "windows") && safe_name.to_lowercase().ends_with(".exe") {
-        Command::new(&out_path).spawn()?;
-        launched = true;
+    if launch {
+        if cfg!(target_os = "windows") && safe_name.to_lowercase().ends_with(".exe") {
+            Command::new(&out_path).spawn()?;
+            launched = true;
+        } else if cfg!(target_os = "macos") && safe_name.to_lowercase().ends_with(".dmg") {
+            Command::new("open").arg(&out_path).spawn()?;
+            launched = true;
+        }
     }
 
     security::record_audit(
