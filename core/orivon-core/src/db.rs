@@ -346,6 +346,13 @@ CREATE TABLE IF NOT EXISTS vector_documents (
     embedding_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    code_verifier TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 "#;
 
 pub fn open_database(path: &Path) -> Result<DbPool> {
@@ -385,6 +392,7 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_repo TEXT NOT NULL DEFAULT 'farrietap202/orivon'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN update_token TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN autonomy_enabled INTEGER NOT NULL DEFAULT 1", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN remote_endpoint_url TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
     Ok(())
 }

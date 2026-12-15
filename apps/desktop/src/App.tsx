@@ -59,6 +59,20 @@ export function App() {
   const [claudeKeyInput, setClaudeKeyInput] = useState('');
   const [consultPrompt, setConsultPrompt] = useState('Suggest a 1-sentence scientific video hook about acoustic levitation.');
   const [consultResult, setConsultResult] = useState<any>(null);
+  const [oauthPlat, setOauthPlat] = useState('youtube');
+  const [oauthClientId, setOauthClientId] = useState('');
+  const [oauthClientSecret, setOauthClientSecret] = useState('');
+  const [oauthMsg, setOauthMsg] = useState<string | null>(null);
+  const [triageInput, setTriageInput] = useState('How does resonance amplify so fast?');
+  const [triageResult, setTriageResult] = useState<any>(null);
+  const [tunnelStatus, setTunnelStatus] = useState<any>(null);
+  const [tunnelUrl, setTunnelUrl] = useState('');
+  const [tunnelHost, setTunnelHost] = useState('orivon-ceo.example.com');
+  const [tunnelMsg, setTunnelMsg] = useState<string | null>(null);
+  const [nodesList, setNodesList] = useState<any[]>([]);
+  const [nodeName, setNodeName] = useState('MacStudio-M2');
+  const [nodeEndpoint, setNodeEndpoint] = useState('http://192.168.1.50:47821');
+  const [nodeMsg, setNodeMsg] = useState<string | null>(null);
 
   const t = STRINGS[lang];
 
@@ -94,13 +108,19 @@ export function App() {
       if (target === 'hardware') {
         setHardware(await apiGet('/api/v1/hardware'));
         setToolsStatus(await apiGet('/api/v1/tools/status'));
+        setNodesList(await apiGet('/api/v1/nodes'));
       }
       if (target === 'claude') {
         setClaude(await apiGet('/api/v1/claude'));
         setVaultStatus(await apiGet('/api/v1/vault/status'));
       }
       if (target === 'approvals') setApprovals(await apiGet('/api/v1/approvals'));
-      if (target === 'security') setSecurity(await apiGet('/api/v1/security'));
+      if (target === 'security') {
+        setSecurity(await apiGet('/api/v1/security'));
+        const ts = await apiGet<any>('/api/v1/tunnel/status');
+        setTunnelStatus(ts);
+        if (ts.remote_endpoint_url) setTunnelUrl(ts.remote_endpoint_url);
+      }
       if (target === 'evolution') setEvolutions(await apiGet('/api/v1/evolution'));
     } catch (e: any) {
       setError(e?.message || t.offline);
@@ -463,8 +483,8 @@ export function App() {
               <div>Horizon: {calendar.cadence.horizon_start_wed_cr} → {calendar.cadence.horizon_end_next_wed_cr}</div>
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Social Capability Matrix (Official APIs Only)</h3>
-              <div className="grid grid-2">
+              <h3 style={{ marginTop: 0 }}>Social Capability Matrix & Official OAuth2 Connect</h3>
+              <div className="grid grid-2" style={{ marginBottom: 14 }}>
                 {calendar.social_capabilities.map((s: any) => (
                   <div key={s.platform} className="card">
                     <strong>{s.platform.toUpperCase()}</strong> ({s.handle} • {s.country})
@@ -472,6 +492,55 @@ export function App() {
                     <div style={{ fontSize: 12 }}>Publish: {String(s.can_publish)} | Analytics: {String(s.can_read_analytics)}</div>
                   </div>
                 ))}
+              </div>
+              <div className="grid grid-2">
+                <div className="card">
+                  <h4 style={{ marginTop: 0 }}>Connect Official OAuth2 (PKCE + OS Vault)</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <select value={oauthPlat} onChange={(e) => setOauthPlat(e.target.value)}>
+                      <option value="youtube">YouTube (Data + Analytics)</option>
+                      <option value="tiktok">TikTok (Content Posting API)</option>
+                      <option value="facebook">Facebook Pages / Reels</option>
+                      <option value="instagram">Instagram Professional</option>
+                    </select>
+                    <input placeholder="Official OAuth Client ID / Key" value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
+                    <input type="password" placeholder="Official OAuth Client Secret" value={oauthClientSecret} onChange={(e) => setOauthClientSecret(e.target.value)} />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button className="btn btn-primary" onClick={async () => {
+                        try {
+                          await apiPost(`/api/v1/oauth/${oauthPlat}/config`, { client_id: oauthClientId, client_secret: oauthClientSecret });
+                          const st = await apiPost<any>(`/api/v1/oauth/${oauthPlat}/start`, {});
+                          setOauthMsg(`Authorize here: ${st.auth_url}`);
+                          window.open(st.auth_url, '_blank');
+                        } catch (e: any) { setOauthMsg(e.message); }
+                      }}>Authorize Official OAuth2</button>
+                      <button className="btn" onClick={async () => {
+                        await apiPost(`/api/v1/oauth/${oauthPlat}/disconnect`, {});
+                        setOauthMsg(`Disconnected ${oauthPlat}`);
+                        refreshCurrent('calendar');
+                      }}>Disconnect</button>
+                    </div>
+                    {oauthMsg && <div style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--accent)' }}>{oauthMsg}</div>}
+                  </div>
+                </div>
+                <div className="card">
+                  <h4 style={{ marginTop: 0 }}>VektorLab Onboarding & Community Triage</h4>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
+                    Country: {calendar.onboarding?.country} • Handles: {calendar.onboarding?.candidate_handles?.join(', ')}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input value={triageInput} onChange={(e) => setTriageInput(e.target.value)} />
+                    <button className="btn" onClick={async () => {
+                      setTriageResult(await apiPost('/api/v1/social/triage', { comment: triageInput }));
+                    }}>Triage</button>
+                  </div>
+                  {triageResult && (
+                    <div style={{ fontSize: 12, marginTop: 8 }}>
+                      <span className="badge">{triageResult.category} ({triageResult.risk_level})</span>{' '}
+                      {triageResult.escalate_to_owner ? 'ESCALATE TO OWNER' : triageResult.suggested_reply}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -571,6 +640,29 @@ export function App() {
                 {toolsMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{toolsMsg}</div>}
               </div>
             )}
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Distributed Compute Nodes (Windows ↔ Mac)</h3>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                <input value={nodeName} onChange={(e) => setNodeName(e.target.value)} placeholder="Node Name" />
+                <input value={nodeEndpoint} onChange={(e) => setNodeEndpoint(e.target.value)} placeholder="https://192.168.x.x:47821" />
+                <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={async () => {
+                  const res = await apiPost<any>('/api/v1/nodes/pair', { name: nodeName, endpoint: nodeEndpoint, os_arch: 'macos-aarch64', benchmark_score: 95 });
+                  setNodeMsg(`Paired ${res.node_id} (QR ready)`);
+                  refreshCurrent('hardware');
+                }}>Pair Node</button>
+              </div>
+              {nodeMsg && <div style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>{nodeMsg}</div>}
+              {nodesList.map((n) => (
+                <div key={n.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 12 }}>
+                  <span><strong>{n.name}</strong> ({n.os_arch}) • {n.endpoint} • <span className="badge">{n.status}</span></span>
+                  <button className="btn" onClick={async () => {
+                    const d = await apiPost<any>(`/api/v1/nodes/${n.id}/dispatch`, {});
+                    setNodeMsg(`${n.name}: ${d.detail} (SHA256: ${d.payload_sha256.slice(0, 12)})`);
+                    refreshCurrent('hardware');
+                  }}>Test Dispatch / Failover</button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -650,6 +742,24 @@ export function App() {
         {page === 'security' && security && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
+              <h3 style={{ marginTop: 0 }}>Cloudflare Tunnel Remote Access (Zero Open Ports)</h3>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
+                cloudflared binary: {tunnelStatus?.cloudflared_available ? tunnelStatus.cloudflared_path : 'Not detected on PATH (optional)'}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input placeholder="https://orivon-ceo.example.com" value={tunnelUrl} onChange={(e) => setTunnelUrl(e.target.value)} />
+                <input placeholder="Hostname for cloudflared_config.yml" value={tunnelHost} onChange={(e) => setTunnelHost(e.target.value)} />
+                <button className="btn btn-primary" onClick={async () => {
+                  try {
+                    const res = await apiPost<any>('/api/v1/tunnel/config', { remote_url: tunnelUrl, hostname: tunnelHost });
+                    setTunnelMsg(`Saved HTTPS remote endpoint. Config: ${res.config_path || 'N/A'}`);
+                    refreshCurrent('security');
+                  } catch (e: any) { setTunnelMsg(e.message); }
+                }}>Save Tunnel & Generate Config</button>
+              </div>
+              {tunnelMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{tunnelMsg}</div>}
+            </div>
+            <div className="card">
               <h3 style={{ marginTop: 0 }}>Android CEO Remote Pairing (QR)</h3>
               <button className="btn btn-primary" onClick={async () => {
                 const res = await apiPost<any>('/api/v1/security/pair-android', { device_name: 'Owner Android CEO', read_only: false });
@@ -703,7 +813,7 @@ export function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.2)</h3>
+                <h3 style={{ margin: 0 }}>Orivon Auto-Updater (v0.1.3)</h3>
                 <button className="btn" onClick={() => setUpdateOpen(false)}>✕</button>
               </div>
               <label style={{ fontSize: 12 }}>GitHub Repository (owner/repo)</label>

@@ -108,7 +108,7 @@ fn test_updater_semver_and_config_persistence() {
     let pool = db::open_in_memory().unwrap();
     let cfg = updater::get_update_config(&pool).unwrap();
     assert_eq!(cfg.repo, "farrietap202/orivon");
-    assert_eq!(cfg.current_version, "0.1.2");
+    assert_eq!(cfg.current_version, "0.1.3");
     assert!(!cfg.has_token);
 
     let updated = updater::set_update_config(&pool, "farrietap202/orivon", Some("ghp_demo"), "owner").unwrap();
@@ -171,4 +171,33 @@ fn test_vault_vector_store_and_autonomous_tick() {
     assert!(tick.executed);
     assert!(tick.project_id.is_some());
     assert!(tick.quality_score.unwrap() >= 85.0);
+}
+
+#[test]
+fn test_oauth_pkce_tunnel_config_and_node_failover() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("orivon_b3.db");
+    let pool = bootstrap_enterprise(&db_path).unwrap();
+
+    // 1. OAuth2 PKCE URL + CSRF state generation
+    oauth::save_oauth_app_credentials(&pool, dir.path(), "youtube", "yt-client-123", "yt-secret-xyz").unwrap();
+    let start = oauth::begin_oauth_pkce(&pool, dir.path(), "youtube").unwrap();
+    assert!(start.auth_url.contains("accounts.google.com"));
+    assert!(start.auth_url.contains("code_challenge_method=S256"));
+    assert!(start.state.starts_with("st_"));
+
+    // 2. Cloudflare Tunnel HTTPS enforcement + config generation
+    assert!(remote_tunnel::set_remote_endpoint(&pool, "http://insecure.example.com", "owner").is_err());
+    remote_tunnel::set_remote_endpoint(&pool, "https://orivon-remote.example.trycloudflare.com", "owner").unwrap();
+    let cfg_path = remote_tunnel::generate_cloudflared_config(dir.path(), "orivon-remote.example.trycloudflare.com").unwrap();
+    assert!(std::path::Path::new(&cfg_path).exists());
+    let ts = remote_tunnel::get_tunnel_status(&pool, dir.path());
+    assert_eq!(ts.remote_endpoint_url.as_deref(), Some("https://orivon-remote.example.trycloudflare.com"));
+
+    // 3. Node dispatch automatic local failover when peer offline
+    let pair = nodes::pair_node(&pool, "MacMini", "http://127.0.0.1:59999", "macos-aarch64", 94.0).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let disp = rt.block_on(nodes::dispatch_or_failover(&pool, &pair.node_id, serde_json::json!({"job": "render"}))).unwrap();
+    assert!(disp.fallback_to_local);
+    assert!(!disp.dispatched_remotely);
 }

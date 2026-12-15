@@ -298,7 +298,10 @@ fun OrivonRemoteApp(client: OrivonClient) {
                             }) { Text("Apply QR Pairing") }
 
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("Desktop Endpoint") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("Desktop / Tunnel Endpoint") }, modifier = Modifier.fillMaxWidth())
+                            if (endpoint.startsWith("https://")) {
+                                Text("Encrypted Cloudflare Tunnel / HTTPS active", color = Color(0xFF10B981), style = MaterialTheme.typography.labelSmall)
+                            }
                             OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Device Session Token") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = updateRepo, onValueChange = { updateRepo = it }, label = { Text("Update GitHub Repo (owner/repo)") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = githubToken, onValueChange = { githubToken = it }, label = { Text("GitHub Token (private repo updates)") }, modifier = Modifier.fillMaxWidth())

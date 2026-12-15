@@ -9,8 +9,8 @@ use axum::{
 use chrono::Utc;
 use orivon_core::{
     agents, analytics, autonomous_loop, claude, db::DbPool, evolution, hardware, human_review,
-    learning, models, nodes, orchestrator, production, quality, runtime_tools, scheduler,
-    security, social, updater, vault, vector_store,
+    learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
+    runtime_tools, scheduler, security, social, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -327,14 +327,18 @@ async fn issue_android_qr_ep(
     check_auth(&st, &headers, true)?;
     let token = security::issue_device_session(&st.db, &body.device_name, "android_ceo", body.read_only)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let tunnel = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
+    let endpoint = tunnel.remote_endpoint_url.unwrap_or_else(|| "http://127.0.0.1:47821".into());
     let qr_payload = serde_json::json!({
         "orivon_android_pair_v": 1,
-        "endpoint": "http://127.0.0.1:47821",
+        "endpoint": endpoint,
         "token": token,
-        "read_only": body.read_only
+        "read_only": body.read_only,
+        "update_repo": "farrietap202/orivon"
     });
     Ok(Json(serde_json::json!({
         "token": token,
+        "endpoint": endpoint,
         "qr_payload": qr_payload.to_string()
     })))
 }
@@ -643,6 +647,159 @@ async fn claude_consult_ep(
     Ok(Json(res))
 }
 
+#[derive(Deserialize)]
+struct OAuthConfigReq {
+    client_id: String,
+    client_secret: String,
+}
+
+async fn oauth_config_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(platform): AxumPath<String>,
+    Json(body): Json<OAuthConfigReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    oauth::save_oauth_app_credentials(&st.db, &st.workspace_dir, &platform, &body.client_id, &body.client_secret)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({"ok": true, "platform": platform})))
+}
+
+async fn oauth_start_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(platform): AxumPath<String>,
+) -> Result<Json<oauth::OAuthStartResponse>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    oauth::begin_oauth_pkce(&st.db, &st.workspace_dir, &platform)
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct OAuthCallbackQuery {
+    code: String,
+    state: String,
+}
+
+async fn oauth_callback_ep(
+    State(st): State<Arc<AppState>>,
+    AxumPath(platform): AxumPath<String>,
+    Query(q): Query<OAuthCallbackQuery>,
+) -> Response {
+    match oauth::complete_oauth_callback(&st.db, &st.workspace_dir, &platform, &q.code, &q.state).await {
+        Ok(msg) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(format!("<html><body style='font-family:sans-serif;background:#0b0f17;color:#f8fafc;padding:40px'><h2>Orivon OAuth2 Authorized</h2><p>{msg}</p><p>You may close this tab and return to Orivon Desktop.</p></body></html>")))
+            .unwrap(),
+        Err(e) => Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(format!("<html><body style='font-family:sans-serif;background:#0b0f17;color:#f87171;padding:40px'><h2>OAuth2 Error</h2><p>{e}</p></body></html>")))
+            .unwrap(),
+    }
+}
+
+async fn oauth_disconnect_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(platform): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    oauth::disconnect_oauth_platform(&st.db, &st.workspace_dir, &platform)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({"ok": true, "platform": platform})))
+}
+
+#[derive(Deserialize)]
+struct TriageReq {
+    comment: String,
+}
+
+async fn social_triage_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<TriageReq>,
+) -> Result<Json<social::CommentTriageResult>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(social::triage_comment(&body.comment)))
+}
+
+async fn tunnel_status_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<remote_tunnel::TunnelStatus>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir)))
+}
+
+#[derive(Deserialize)]
+struct TunnelConfigReq {
+    remote_url: String,
+    hostname: Option<String>,
+}
+
+async fn tunnel_config_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<TunnelConfigReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    remote_tunnel::set_remote_endpoint(&st.db, &body.remote_url, "owner")
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let mut cfg_path = None;
+    if let Some(ref host) = body.hostname {
+        if !host.trim().is_empty() {
+            cfg_path = Some(
+                remote_tunnel::generate_cloudflared_config(&st.workspace_dir, host)
+                    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?,
+            );
+        }
+    }
+    let status = remote_tunnel::get_tunnel_status(&st.db, &st.workspace_dir);
+    Ok(Json(serde_json::json!({"status": status, "config_path": cfg_path})))
+}
+
+async fn list_nodes_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<nodes::ComputeNode>>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    nodes::list_nodes(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct PairNodeReq {
+    name: String,
+    endpoint: String,
+    os_arch: String,
+    benchmark_score: Option<f64>,
+}
+
+async fn pair_node_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<PairNodeReq>,
+) -> Result<Json<nodes::NodePairingBundle>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    nodes::pair_node(&st.db, &body.name, &body.endpoint, &body.os_arch, body.benchmark_score.unwrap_or(85.0))
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+async fn dispatch_node_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<nodes::NodeDispatchResult>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    nodes::dispatch_or_failover(&st.db, &id, serde_json::json!({"task": "health_probe"}))
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -684,6 +841,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/vault/status", get(vault_status_ep))
         .route("/api/v1/vault/secret", post(vault_set_ep))
         .route("/api/v1/claude/consult", post(claude_consult_ep))
+        .route("/api/v1/oauth/:platform/config", post(oauth_config_ep))
+        .route("/api/v1/oauth/:platform/start", post(oauth_start_ep))
+        .route("/api/v1/oauth/:platform/callback", get(oauth_callback_ep))
+        .route("/api/v1/oauth/:platform/disconnect", post(oauth_disconnect_ep))
+        .route("/api/v1/social/triage", post(social_triage_ep))
+        .route("/api/v1/tunnel/status", get(tunnel_status_ep))
+        .route("/api/v1/tunnel/config", post(tunnel_config_ep))
+        .route("/api/v1/nodes", get(list_nodes_ep))
+        .route("/api/v1/nodes/pair", post(pair_node_ep))
+        .route("/api/v1/nodes/:id/dispatch", post(dispatch_node_ep))
         .layer(cors)
         .with_state(state)
 }
