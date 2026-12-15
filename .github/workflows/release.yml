@@ -171,7 +171,8 @@ jobs:
             echo "::error::Signing with any other key would stop phones from updating the installed app."
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/orivon-release.keystore"
+          # Strip CR/LF/spaces a Windows shell may have added when the secret was stored
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/orivon-release.keystore"
           echo "ORIVON_ANDROID_KEYSTORE=$RUNNER_TEMP/orivon-release.keystore" >> "$GITHUB_ENV"
       - name: Build signed release APK and AAB
         working-directory: apps/android

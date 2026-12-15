@@ -45,10 +45,12 @@ if ($Keystore -like '*debug.keystore') {
     if (-not $keyPass) { $keyPass = $storePass }
 }
 
-[Convert]::ToBase64String([IO.File]::ReadAllBytes($Keystore)) | gh secret set ANDROID_KEYSTORE_BASE64 --repo $Repo
-$storePass | gh secret set ANDROID_KEYSTORE_PASSWORD --repo $Repo
-$KeyAlias  | gh secret set ANDROID_KEY_ALIAS --repo $Repo
-$keyPass   | gh secret set ANDROID_KEY_PASSWORD --repo $Repo
+# Values go through --body, never a pipe: Windows PowerShell 5.1 appends CRLF to piped text,
+# which corrupts the base64 keystore and the passwords on the Linux runner.
+gh secret set ANDROID_KEYSTORE_BASE64 --repo $Repo --body ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Keystore)))
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo $Repo --body $storePass
+gh secret set ANDROID_KEY_ALIAS --repo $Repo --body $KeyAlias
+gh secret set ANDROID_KEY_PASSWORD --repo $Repo --body $keyPass
 Write-Host 'Android signing secrets saved.' -ForegroundColor Green
 
 Write-Host ''
@@ -58,11 +60,9 @@ Write-Host '  or paste a fine-grained token (Contents: read & write on orivon-re
 Write-Host '           https://github.com/settings/personal-access-tokens/new'
 $token = Read-Secret 'Token (hidden, Enter = use gh session)'
 if (-not $token) {
-    # Piped straight from gh to gh: the value is never printed.
-    gh auth token | gh secret set RELEASES_TOKEN --repo $Repo
-} else {
-    $token | gh secret set RELEASES_TOKEN --repo $Repo
+    $token = (gh auth token).Trim()
 }
+gh secret set RELEASES_TOKEN --repo $Repo --body $token.Trim()
 Remove-Variable token -ErrorAction SilentlyContinue
 Write-Host 'RELEASES_TOKEN saved. Release setup complete.' -ForegroundColor Green
 gh secret list --repo $Repo
