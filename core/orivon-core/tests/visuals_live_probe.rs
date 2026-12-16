@@ -33,7 +33,7 @@ async fn plan_scenes_with_local_brain() {
     )
     .await;
     println!("RAW ok={} provider={} model={} content={}", resp.ok, resp.provider, resp.model, resp.content);
-    let plans = orivon_core::visuals::plan_scenes(&db, dir.path(), "Por qué Saturno tiene anillos", &scenes).await;
+    let (plans, _) = orivon_core::visuals::plan_scenes(&db, dir.path(), "Por qué Saturno tiene anillos", &scenes).await;
     for p in plans {
         println!("PLAN {} || {}", p.query, p.prompt);
     }

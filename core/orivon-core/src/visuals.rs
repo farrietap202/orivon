@@ -338,6 +338,32 @@ async fn unload_ollama() {
     }
 }
 
+/// Z-Image renders text very well, so anything that looks like a caption is removed from the
+/// prompt: quoted fragments, the brand, and words that invite lettering.
+pub fn clean_ai_prompt(p: &str) -> String {
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    for ch in p.chars() {
+        match (quote, ch) {
+            (None, '"' | '«' | '“') => quote = Some(match ch { '«' => '»', '“' => '”', _ => '"' }),
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, c) => out.push(c),
+        }
+    }
+    let banned = ["text", "title", "titles", "caption", "captions", "logo", "logos", "sign", "signs", "label", "labels", "words", "letters", "lettering", "typography", "font", "watermark", "vórtica", "vortica"];
+    out.split_whitespace()
+        .filter(|w| {
+            let l = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+            !banned.contains(&l.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .trim_end_matches('.')
+        .to_string()
+}
+
 pub const AI_STYLE: &str = "cinematic, highly detailed, dramatic volumetric lighting, rich deep colors, sharp focus, \
      award-winning science documentary still, no text, no letters, no watermark, no logo";
 
@@ -348,7 +374,7 @@ pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, s
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let full = format!("{}. {AI_STYLE}", prompt.trim().trim_end_matches('.'));
+    let full = format!("Wordless photograph. {}. {AI_STYLE}. The image contains no writing of any kind.", clean_ai_prompt(prompt));
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.arg("--diffusion-model")
         .arg(md.join(MODEL_FILES[0].file))
@@ -631,7 +657,9 @@ pub struct ScenePlan {
 }
 
 /// One cheap brain call turns the script into English search queries and image prompts.
-pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec]) -> Vec<ScenePlan> {
+/// Returns the plans and whether they came from the brain (false = keyword fallback, whose
+/// prompts are not good enough for AI images).
+pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec]) -> (Vec<ScenePlan>, bool) {
     let fallback: Vec<ScenePlan> = scenes
         .iter()
         .map(|s| {
@@ -661,10 +689,11 @@ pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpe
     )
     .await;
     if !resp.ok {
-        return fallback;
+        return (fallback, false);
     }
-    let Some(j) = crate::brain::extract_json(&resp.content) else { return fallback };
+    let Some(j) = crate::brain::extract_json(&resp.content) else { return (fallback, false) };
     let mut plans = fallback;
+    let mut from_brain = 0;
     if let Some(t) = j["topic"].as_str().map(str::trim).filter(|t| !t.is_empty() && t.len() < 60) {
         for p in plans.iter_mut() {
             p.topic = t.to_string();
@@ -686,9 +715,10 @@ pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpe
         }
         if let Some(p) = s["prompt"].as_str().map(str::trim).filter(|p| p.len() > 10) {
             plans[n - 1].prompt = p.chars().take(600).collect();
+            from_brain += 1;
         }
     }
-    plans
+    (plans, from_brain > 0)
 }
 
 /// Fills `image_path` for scenes without a video clip. Returns notes; credits start with "credit: ".
@@ -706,7 +736,12 @@ pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mu
     if !ai_ready && !cfg.photos_enabled {
         return notes;
     }
-    let plans = plan_scenes(db, ws, title, scenes).await;
+    let (plans, planned) = plan_scenes(db, ws, title, scenes).await;
+    // Without the art director's English prompts the AI would draw the template text: use photos.
+    let ai_ready = ai_ready && planned;
+    if !planned {
+        notes.push("image: el director de arte no respondió (¿Ollama apagado?); solo fotos libres".into());
+    }
     let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let dir = ws.join("stills").join(&batch);
     let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
@@ -904,6 +939,14 @@ mod tests {
         assert!(relevant("Saturn during Equinox.jpg", "Saturn rings ice"));
         assert!(!relevant("Jupiter Global Map (2019).png", "ice particles swirling"));
         assert!(relevant("Hummingbirds in flight", "hummingbird wings"));
+    }
+
+    #[test]
+    fn ai_prompts_lose_anything_that_looks_like_a_caption() {
+        let p = clean_ai_prompt("Vórtica visual scene 2 for \"Por qué los volcanes\" with the title text «Hola» on a sign. Lava fountain at night.");
+        assert!(!p.contains("Por qué") && !p.contains("Hola") && !p.to_lowercase().contains("vórtica"), "{p}");
+        assert!(!p.contains("title") && !p.contains(" text ") && !p.contains("sign"), "{p}");
+        assert!(p.contains("Lava fountain at night"), "{p}");
     }
 
     #[test]
