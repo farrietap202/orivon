@@ -150,3 +150,14 @@ Módulo `core/orivon-core/src/publisher.rs`, página **Publicación** en la app.
 - **Textos:** el cerebro (tarea ligera) escribe título, descripción, caption y hashtags con el playbook; si falla, se usa una plantilla. El dueño puede editar antes de publicar.
 - **Métricas:** cada 6 h por publicación se leen vistas, likes, comentarios, compartidos y retención (YouTube Analytics, TikTok video.query, Instagram insights) y alimentan `metrics_windows` → aprendizaje (Fase 3).
 - **Pruebas:** `publisher::mock_api_tests` ejecuta las subidas reales contra un servidor falso que valida encabezados, rangos y marcas; `tests/publish_suite.rs` cubre la cola, la migración y las URLs de OAuth.
+
+## Imágenes de las escenas (gratis)
+
+Módulo `core/orivon-core/src/visuals.rs`, panel «Imágenes de las escenas» en *Calidad de video*.
+
+- **Orden por escena:** clip de Kling → clip de Pexels → imagen real (IA local o foto libre) → fotograma procedural.
+- **Director de arte:** una llamada ligera al cerebro convierte el guion en búsquedas en inglés, prompts de imagen y el tema principal del video.
+- **IA local:** Z-Image-Turbo (Apache-2.0) con stable-diffusion.cpp en la GPU del dueño. Instalación con un botón (~7,7 GB en Windows+NVIDIA; Vulkan sin NVIDIA; Metal en Mac Apple Silicon; sin versión para Mac Intel). Todos los archivos verificados con SHA-256. Antes de generar se libera la VRAM de Ollama.
+- **Fotos libres:** Wikimedia Commons (solo dominio público, CC0 y CC BY; se rechazan SA, NC, ND y GFDL), NASA (temas espaciales) y Pexels (si hay clave). Filtro de relevancia: el título de la foto debe mencionar el tema. Búsquedas de respaldo más amplias.
+- **Encuadre:** recorte exacto cuando la proporción coincide; si no, fondo difuminado. En vertical, las fotos horizontales ocupan ~62 % de la altura. Color Vórtica y viñeta opcionales.
+- **Créditos:** se guardan con el episodio y se agregan al texto de cada publicación («Imágenes: …»).

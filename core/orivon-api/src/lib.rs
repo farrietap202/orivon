@@ -1434,6 +1434,74 @@ async fn voice_sample_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) ->
         .unwrap())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Scene images: local AI + free photos
+// ---------------------------------------------------------------------------------------------
+
+async fn get_visuals_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let ws = st.workspace_dir.clone();
+    let status = tokio::task::spawn_blocking(move || orivon_core::visuals::status(&ws))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "config": orivon_core::visuals::get_config(&st.db), "status": status })))
+}
+
+async fn set_visuals_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<orivon_core::visuals::VisualsConfig>,
+) -> Result<Json<orivon_core::visuals::VisualsConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::visuals::set_config(&st.db, &body, "owner").map(Json).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+static VISUALS_INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Starts the (multi-GB) install in the background; progress is reported by GET /api/v1/visuals.
+async fn install_visuals_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if VISUALS_INSTALLING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Ok(Json(serde_json::json!({ "ok": true, "message": "La instalación ya está en curso" })));
+    }
+    let (db, ws) = (st.db.clone(), st.workspace_dir.clone());
+    tokio::spawn(async move {
+        let res = orivon_core::visuals::install_local_ai(&ws).await;
+        let (ok, msg) = match res {
+            Ok(m) => (true, m),
+            Err(e) => (false, format!("{e:#}")),
+        };
+        let _ = security::record_audit(&db, "owner", "install_local_image_ai", "visuals", ok, &msg);
+        VISUALS_INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+    Ok(Json(serde_json::json!({ "ok": true, "message": "Descarga iniciada" })))
+}
+
+#[derive(Deserialize)]
+struct VisualSampleReq {
+    source: String,
+    text: String,
+}
+
+async fn visual_sample_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<VisualSampleReq>,
+) -> Result<axum::response::Response, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let (path, label) = orivon_core::visuals::sample_image(&st.db, &st.workspace_dir, &body.source, &body.text)
+        .await
+        .map_err(|e| err_resp(StatusCode::CONFLICT, format!("{e:#}")))?;
+    let bytes = std::fs::read(&path).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // Header values must be visible ASCII: percent-encode the label for the client to decode.
+    let enc: String = label.bytes().map(|b| if b.is_ascii_alphanumeric() || b" -_.,()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    Ok(axum::response::Response::builder()
+        .header("content-type", "image/png")
+        .header("x-orivon-source", enc)
+        .body(axum::body::Body::from(bytes))
+        .unwrap())
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1520,6 +1588,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/trends/proposal", post(trend_proposal_ep))
         .route("/api/v1/trends/produce", post(produce_trend_ep))
         .route("/api/v1/media", get(get_media_ep).post(set_media_ep))
+        .route("/api/v1/visuals", get(get_visuals_ep).post(set_visuals_ep))
+        .route("/api/v1/visuals/install", post(install_visuals_ep))
+        .route("/api/v1/visuals/sample", post(visual_sample_ep))
         .route("/api/v1/media/install-voice", post(install_voice_ep))
         .route("/api/v1/media/voice-sample", get(voice_sample_ep))
         .layer(cors)

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN } from '../lib/api';
+import { VisualsPanel } from './VisualsPanel';
 
 type Config = {
   tts_engine: string;
@@ -237,6 +238,8 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
           </div>
         </div>
       </div>
+
+      <VisualsPanel lang={lang} notify={notify} />
     </div>
   );
 }

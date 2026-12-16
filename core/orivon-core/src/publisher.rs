@@ -717,7 +717,12 @@ pub async fn plan_project(db: &DbPool, ws: &Path, project_id: &str, publish_now:
         }
         let when = if publish_now { now } else { next_slot(&taken, &p, zone, now) };
         let status = if publish_now || cfg.approval_mode == "auto" { "queued" } else { "awaiting_approval" };
-        let (title, caption) = platform_text(&meta, &p.platform, &cfg);
+        let (title, mut caption) = platform_text(&meta, &p.platform, &cfg);
+        // CC BY photos need attribution wherever the video is shown.
+        let credits = crate::visuals::credits_from_script(&project.script);
+        if !credits.is_empty() {
+            caption = short(&format!("{caption}\n\nImágenes: {}", credits.join("; ")), if p.platform == "youtube" { 4900 } else { 2100 });
+        }
         let id = uuid::Uuid::new_v4().to_string();
         {
             let conn = db.lock().unwrap();

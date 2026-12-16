@@ -21,6 +21,9 @@ pub struct SceneSpec {
     /// Generated video clip (Kling) used instead of the animated still for this scene.
     #[serde(default)]
     pub clip_path: Option<String>,
+    /// Real still (local AI or free photo) used instead of the procedural keyframe.
+    #[serde(default)]
+    pub image_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -873,6 +876,7 @@ fn render_project_media(
     language: &str,
     hw_encoders: &[String],
     media_cfg: &crate::media::MediaConfig,
+    grade: bool,
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
@@ -919,8 +923,19 @@ fn render_project_media(
     for (i, sc) in synced_scenes.iter().enumerate() {
         let f16 = out_dir.join(format!("scene_{}_16x9.png", i + 1));
         let f9 = out_dir.join(format!("scene_{}_9x16.png", i + 1));
-        write_scene_keyframe_png_seeded(&f16, 960, 540, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
-        write_scene_keyframe_png_seeded(&f9, 540, 960, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+        // A real still (local AI or free photo) replaces the procedural keyframe when available.
+        let still = sc.image_path.as_ref().map(PathBuf::from).filter(|p| p.exists());
+        let composed = match (&still, &ffmpeg_bin) {
+            (Some(src), Some(ff)) => {
+                crate::visuals::compose_frame(ff, src, &f16, 1920, 1080, grade).is_ok()
+                    && crate::visuals::compose_frame(ff, src, &f9, 1080, 1920, grade).is_ok()
+            }
+            _ => false,
+        };
+        if !composed {
+            write_scene_keyframe_png_seeded(&f16, 960, 540, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+            write_scene_keyframe_png_seeded(&f9, 540, 960, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+        }
         frames_16_9.push(f16);
         frames_9_16.push(f9);
         durations.push(sc.duration_sec);
@@ -1063,6 +1078,7 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
             camera_motion: motion.into(),
             bg_rgb: pal[i % 4],
             clip_path: None,
+            image_path: None,
         })
         .collect()
 }
@@ -1103,6 +1119,7 @@ fn parse_scenes(raw: &serde_json::Value, title: &str, engine: &str) -> Option<Ve
             camera_motion: item.get("camera_motion").and_then(|v| v.as_str()).unwrap_or("slow_push_in").to_string(),
             bg_rgb: pal[i % 4],
             clip_path: None,
+            image_path: None,
         });
     }
     (out.len() >= 3).then_some(out)
@@ -1298,7 +1315,8 @@ pub async fn run_full_production(
         .as_ref()
         .map(|d| d.scenes.clone())
         .unwrap_or_else(|| build_unique_fallback_scenes(title, engine, language));
-    let clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes).await;
+    let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes).await;
+    clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes).await);
 
     let (db2, ws2, title2, pillar2, lang2) =
         (db.clone(), workspace_dir.to_path_buf(), title.to_string(), pillar.to_string(), language.to_string());
@@ -1358,7 +1376,7 @@ pub fn produce_episode_with_scenes(
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &crate::media::get_config(db))?;
+        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &crate::media::get_config(db), crate::visuals::get_config(db).brand_grade)?;
 
     let script = serde_json::json!({
         "brand": "Vórtica",
@@ -1454,7 +1472,7 @@ pub fn rerender_project(
         .map(|h| h.video_hw_encode)
         .unwrap_or_default();
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &crate::media::get_config(db))?;
+        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &crate::media::get_config(db), crate::visuals::get_config(db).brand_grade)?;
 
     let mut timeline = existing.timeline.clone();
     if let Some(obj) = timeline.as_object_mut() {

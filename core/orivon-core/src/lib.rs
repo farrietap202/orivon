@@ -31,6 +31,7 @@ pub mod social;
 pub mod updater;
 pub mod vault;
 pub mod vector_store;
+pub mod visuals;
 
 use anyhow::Result;
 use db::DbPool;

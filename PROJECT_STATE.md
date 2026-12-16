@@ -12,3 +12,4 @@
 - 2026-12-16 Fase 5: voz neural Piper escena por escena (SHA-256 fijado), clips Pexels, subtítulos dinámicos ASS, música con ducking, miniatura con texto, página Calidad de video. Ver docs/AI_BRAIN.md.
 - 2026-12-16 Fase 6: publicación real en YouTube, TikTok, Instagram y Facebook con APIs oficiales, cola con horarios, aprobación del dueño o automática, reintentos, métricas de vuelta al aprendizaje, página Publicación. Ver docs/AI_BRAIN.md.
 - 2026-12-16 Marca: el canal pasa a llamarse Vórtica (logo espiral áurea, @vortica). Marca de agua en los videos. Ver docs/BRAND.md.
+- 2026-12-16 Imágenes reales en las escenas: IA local (Z-Image-Turbo) y fotos libres (Wikimedia Commons, NASA, Pexels) con créditos automáticos. Ver docs/AI_BRAIN.md.

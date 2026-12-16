@@ -1,0 +1,920 @@
+//! Free, better-looking scene images.
+//!
+//! For every scene that has no video clip (Kling or Pexels), Orivon now looks for a real image:
+//! * **Local AI** — Z-Image-Turbo (Apache-2.0) running on the owner's GPU through
+//!   stable-diffusion.cpp. One-click install, every file pinned by SHA-256. Free and private.
+//! * **Free photos** — Wikimedia Commons (public domain / CC0 / CC BY only; share-alike and
+//!   non-commercial licenses are rejected), NASA (space topics) and Pexels photos (if a key is set).
+//!   Credits are kept and added to the video description.
+//! * Otherwise the procedural keyframe is used, as before.
+//!
+//! Every still is composed to the exact frame (blurred fill + brand colour grade) and animated by
+//! the existing camera-motion pass.
+
+use crate::db::DbPool;
+use crate::production::SceneSpec;
+use crate::{security, vault};
+use anyhow::{Context, Result};
+use chrono::Utc;
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const UA: &str = "Orivon/0.3 (local video studio; https://github.com/farrietap202/orivon)";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VisualsConfig {
+    pub enabled: bool,
+    /// "ai": local AI first, photos as fallback. "photos": real photos first.
+    pub prefer: String,
+    pub local_ai_enabled: bool,
+    pub photos_enabled: bool,
+    pub nasa_enabled: bool,
+    pub commons_enabled: bool,
+    pub pexels_photos_enabled: bool,
+    /// Subtle Vórtica colour grade + vignette on every still.
+    pub brand_grade: bool,
+    pub ai_steps: u32,
+    pub max_images_per_video: u32,
+}
+
+impl Default for VisualsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            prefer: "ai".into(),
+            local_ai_enabled: true,
+            photos_enabled: true,
+            nasa_enabled: true,
+            commons_enabled: true,
+            pexels_photos_enabled: true,
+            brand_grade: true,
+            ai_steps: 8,
+            max_images_per_video: 10,
+        }
+    }
+}
+
+pub fn get_config(db: &DbPool) -> VisualsConfig {
+    let conn = db.lock().unwrap();
+    let raw: String = conn
+        .query_row("SELECT visuals_config_json FROM company_state WHERE id = 1", [], |r| r.get(0))
+        .unwrap_or_else(|_| "{}".into());
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn set_config(db: &DbPool, cfg: &VisualsConfig, actor: &str) -> Result<VisualsConfig> {
+    let mut c = cfg.clone();
+    if !["ai", "photos"].contains(&c.prefer.as_str()) {
+        c.prefer = "ai".into();
+    }
+    c.ai_steps = c.ai_steps.clamp(4, 16);
+    c.max_images_per_video = c.max_images_per_video.clamp(1, 20);
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE company_state SET visuals_config_json = ?1, updated_at = ?2 WHERE id = 1",
+            params![serde_json::to_string(&c)?, Utc::now().to_rfc3339()],
+        )?;
+    }
+    security::record_audit(db, actor, "set_visuals_config", "visuals", true, &serde_json::to_string(&c)?)?;
+    Ok(c)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Local AI (stable-diffusion.cpp + Z-Image-Turbo)
+// ---------------------------------------------------------------------------------------------
+
+pub struct Pinned {
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub size: u64,
+    pub file: &'static str,
+}
+
+const SD_RELEASE: &str = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1248-c48ce01";
+
+/// Engine bundles for this platform (main zip + optional runtime zip extracted next to the exe).
+fn engine_bundles() -> Vec<Pinned> {
+    let p = |file: &'static str, sha256: &'static str, size: u64| Pinned { url: "", sha256, size, file };
+    let mut v = Vec::new();
+    if cfg!(target_os = "windows") {
+        if has_nvidia() {
+            v.push(p("sd-master-c48ce01-bin-win-cuda12-x64.zip", "67370b8a2b784de229973e43e4409afd08329ad57927781206512078ab3936b4", 443_914_317));
+            v.push(p("cudart-sd-bin-win-cu12-x64.zip", "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", 563_452_046));
+        } else {
+            v.push(p("sd-master-c48ce01-bin-win-vulkan-x64.zip", "88d535146a09ba4a3126d1104654169f96c97f5b17bf9771c1979b6dde8bb3b6", 32_690_988));
+        }
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        v.push(p("sd-master-c48ce01-bin-Darwin-macOS-26.7.3-arm64.zip", "433e0b33288585e8db454cf8800b99713cc50ce34ced434c72a74e81e8070e55", 48_616_222));
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        v.push(p("sd-master-c48ce01-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip", "1941732181fdeef66f864571ccbb2959dccc5eb9099307fba202a01e906bc79f", 45_990_592));
+    }
+    v
+}
+
+/// Z-Image-Turbo (Apache-2.0), its Qwen3-4B text encoder (Apache-2.0) and the FLUX VAE (Apache-2.0).
+pub const MODEL_FILES: [Pinned; 3] = [
+    Pinned {
+        url: "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf",
+        sha256: "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd",
+        size: 3_864_250_304,
+        file: "z_image_turbo-Q4_K.gguf",
+    },
+    Pinned {
+        url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        size: 2_497_281_120,
+        file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    },
+    Pinned {
+        url: "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors",
+        sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+        size: 335_304_388,
+        file: "ae.safetensors",
+    },
+];
+
+fn has_nvidia() -> bool {
+    crate::hardware::quiet_cmd("nvidia-smi")
+        .arg("-L")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn sd_dir(ws: &Path) -> PathBuf {
+    ws.join("bin").join("sd")
+}
+
+fn models_dir(ws: &Path) -> PathBuf {
+    ws.join("models").join("zimage")
+}
+
+fn find_file(dir: &Path, names: &[&str], depth: u32) -> Option<PathBuf> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut subdirs = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            subdirs.push(p);
+        } else if let Some(n) = p.file_name().and_then(|n| n.to_str()) {
+            if names.iter().any(|x| x.eq_ignore_ascii_case(n)) {
+                return Some(p);
+            }
+        }
+    }
+    if depth == 0 {
+        return None;
+    }
+    subdirs.into_iter().find_map(|d| find_file(&d, names, depth - 1))
+}
+
+pub fn sd_exe(ws: &Path) -> Option<PathBuf> {
+    find_file(&sd_dir(ws), &["sd-cli.exe", "sd-cli", "sd.exe", "sd"], 3)
+}
+
+pub fn models_installed(ws: &Path) -> bool {
+    MODEL_FILES.iter().all(|m| {
+        let p = models_dir(ws).join(m.file);
+        std::fs::metadata(&p).map(|md| md.len() == m.size).unwrap_or(false)
+    })
+}
+
+pub fn local_ai_ready(ws: &Path) -> bool {
+    sd_exe(ws).is_some() && models_installed(ws)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VisualsStatus {
+    pub local_ai_supported: bool,
+    pub engine_installed: bool,
+    pub models_installed: bool,
+    pub download_bytes_remaining: u64,
+    pub gpu: String,
+    pub vram_mb: u64,
+    pub pexels_key_set: bool,
+    pub install_progress: Option<String>,
+}
+
+static PROGRESS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn set_progress(msg: Option<String>) {
+    *PROGRESS.lock().unwrap() = msg;
+}
+
+pub fn status(ws: &Path) -> VisualsStatus {
+    let hw = crate::hardware::detect_hardware(None).ok();
+    let bundles = engine_bundles();
+    let mut remaining = 0;
+    if sd_exe(ws).is_none() {
+        remaining += bundles.iter().map(|b| b.size).sum::<u64>();
+    }
+    for m in MODEL_FILES.iter() {
+        let ok = std::fs::metadata(models_dir(ws).join(m.file)).map(|md| md.len() == m.size).unwrap_or(false);
+        if !ok {
+            remaining += m.size;
+        }
+    }
+    VisualsStatus {
+        local_ai_supported: !bundles.is_empty(),
+        engine_installed: sd_exe(ws).is_some(),
+        models_installed: models_installed(ws),
+        download_bytes_remaining: remaining,
+        gpu: hw.as_ref().map(|h| h.gpu_name.clone()).unwrap_or_default(),
+        vram_mb: hw.as_ref().map(|h| h.vram_mb).unwrap_or(0),
+        pexels_key_set: vault::has_secret(ws, "pexels_api_key"),
+        install_progress: PROGRESS.lock().unwrap().clone(),
+    }
+}
+
+/// Streams a large file to disk while hashing it; the file only appears under its final name
+/// when the SHA-256 matches.
+async fn download_to(url: &str, sha256: &str, dest: &Path, label: &str) -> Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = dest.with_extension("partial");
+    let client = reqwest::Client::builder().user_agent(UA).connect_timeout(Duration::from_secs(30)).build()?;
+    let mut resp = client.get(url).send().await?.error_for_status().with_context(|| format!("descarga {url}"))?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut file = std::fs::File::create(&tmp)?;
+    let mut hasher = Sha256::new();
+    let mut done: u64 = 0;
+    let mut last_report = 0u64;
+    use std::io::Write;
+    while let Some(chunk) = resp.chunk().await? {
+        hasher.update(&chunk);
+        file.write_all(&chunk)?;
+        done += chunk.len() as u64;
+        if done - last_report > 50 * 1024 * 1024 {
+            last_report = done;
+            let pct = if total > 0 { done * 100 / total } else { 0 };
+            set_progress(Some(format!("{label}: {pct}% ({} / {} MB)", done / 1_048_576, total / 1_048_576)));
+        }
+    }
+    file.flush()?;
+    drop(file);
+    let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != sha256 {
+        let _ = std::fs::remove_file(&tmp);
+        anyhow::bail!("checksum incorrecto para {label}");
+    }
+    std::fs::rename(&tmp, dest)?;
+    Ok(())
+}
+
+fn extract_zip(archive: &Path, into: &Path) -> Result<()> {
+    std::fs::create_dir_all(into)?;
+    let ok = crate::hardware::quiet_cmd("tar")
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    anyhow::ensure!(ok, "no se pudo descomprimir {}", archive.display());
+    Ok(())
+}
+
+/// Installs the engine and the model files (about 7–8 GB on NVIDIA/Windows). Idempotent.
+pub async fn install_local_ai(ws: &Path) -> Result<String> {
+    let bundles = engine_bundles();
+    anyhow::ensure!(!bundles.is_empty(), "La generación local de imágenes no tiene versión para este equipo");
+    let result = async {
+        if sd_exe(ws).is_none() {
+            let dir = sd_dir(ws);
+            for (i, b) in bundles.iter().enumerate() {
+                let archive = ws.join("bin").join(b.file);
+                download_to(&format!("{SD_RELEASE}/{}", b.file), b.sha256, &archive, &format!("Motor ({}/{})", i + 1, bundles.len())).await?;
+                // The runtime zip (CUDA DLLs) goes next to the executable.
+                let target = if i == 0 { dir.clone() } else { sd_exe(ws).and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or(dir.clone()) };
+                extract_zip(&archive, &target)?;
+                let _ = std::fs::remove_file(&archive);
+            }
+            #[cfg(unix)]
+            if let Some(exe) = sd_exe(ws) {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
+            }
+            anyhow::ensure!(sd_exe(ws).is_some(), "No se encontró sd-cli después de descomprimir");
+        }
+        for (i, m) in MODEL_FILES.iter().enumerate() {
+            let dest = models_dir(ws).join(m.file);
+            if std::fs::metadata(&dest).map(|md| md.len() == m.size).unwrap_or(false) {
+                continue;
+            }
+            download_to(m.url, m.sha256, &dest, &format!("Modelo ({}/{})", i + 1, MODEL_FILES.len())).await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    set_progress(None);
+    result?;
+    Ok("Generador de imágenes local listo (Z-Image-Turbo)".into())
+}
+
+/// Frees VRAM held by Ollama before generating images (best effort).
+async fn unload_ollama() {
+    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return };
+    let Ok(r) = c.get("http://127.0.0.1:11434/api/ps").send().await else { return };
+    let Ok(j) = r.json::<serde_json::Value>().await else { return };
+    for m in j["models"].as_array().cloned().unwrap_or_default() {
+        if let Some(name) = m["name"].as_str() {
+            let _ = c
+                .post("http://127.0.0.1:11434/api/generate")
+                .json(&serde_json::json!({ "model": name, "keep_alive": 0 }))
+                .send()
+                .await;
+        }
+    }
+}
+
+pub const AI_STYLE: &str = "cinematic, highly detailed, dramatic volumetric lighting, rich deep colors, sharp focus, \
+     award-winning science documentary still, no text, no letters, no watermark, no logo";
+
+/// Generates one 9:16 image with Z-Image-Turbo.
+pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
+    let exe = sd_exe(ws).ok_or_else(|| anyhow::anyhow!("motor de imágenes no instalado"))?;
+    let md = models_dir(ws);
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let full = format!("{}. {AI_STYLE}", prompt.trim().trim_end_matches('.'));
+    let mut cmd = tokio::process::Command::new(&exe);
+    cmd.arg("--diffusion-model")
+        .arg(md.join(MODEL_FILES[0].file))
+        .arg("--llm")
+        .arg(md.join(MODEL_FILES[1].file))
+        .arg("--vae")
+        .arg(md.join(MODEL_FILES[2].file))
+        .arg("-p")
+        .arg(&full)
+        .args(["--cfg-scale", "1.0", "--steps", &steps.to_string(), "-W", "768", "-H", "1344", "-s", &seed.to_string()])
+        .arg("-o")
+        .arg(out)
+        .current_dir(exe.parent().unwrap_or(ws))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    if vram_mb > 0 && vram_mb < 10_000 {
+        cmd.arg("--offload-to-cpu");
+    }
+    if vram_mb >= 8_000 {
+        cmd.arg("--diffusion-fa");
+    }
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let child = cmd.spawn().context("no se pudo iniciar sd-cli")?;
+    let output = tokio::time::timeout(Duration::from_secs(600), child.wait_with_output())
+        .await
+        .map_err(|_| anyhow::anyhow!("la generación de imagen tardó más de 10 minutos"))??;
+    if !output.status.success() || !out.exists() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        let tail: String = err.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+        anyhow::bail!("sd-cli falló: {tail}");
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Free photos
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhotoCandidate {
+    pub url: String,
+    /// File title / alt text, used for the relevance check.
+    pub title: String,
+    pub width: u64,
+    pub height: u64,
+    pub credit: String,
+    pub source: String,
+}
+
+/// Only licenses that allow commercial reuse without share-alike obligations.
+pub fn commons_license_ok(short_name: &str) -> bool {
+    let l = short_name.to_lowercase();
+    let tokens: Vec<&str> = l.split(|c: char| !c.is_ascii_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    if tokens.iter().any(|t| matches!(*t, "sa" | "nc" | "nd" | "gfdl")) || l.contains("fair use") || l.contains("copyright") || l.contains("all rights") {
+        return false;
+    }
+    l.contains("public domain") || l.starts_with("pd") || l.contains("cc0") || l.starts_with("cc by") || l.starts_with("cc-by")
+}
+
+pub fn strip_html(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(40)).build()?)
+}
+
+pub fn parse_commons(j: &serde_json::Value) -> Vec<PhotoCandidate> {
+    let mut pages: Vec<&serde_json::Value> = j["query"]["pages"].as_object().map(|o| o.values().collect()).unwrap_or_default();
+    pages.sort_by_key(|p| p["index"].as_i64().unwrap_or(999));
+    let mut out = Vec::new();
+    for p in pages {
+        let ii = &p["imageinfo"][0];
+        let mime = ii["mime"].as_str().unwrap_or("");
+        if !(mime == "image/jpeg" || mime == "image/png") {
+            continue;
+        }
+        let (w, h) = (ii["width"].as_u64().unwrap_or(0), ii["height"].as_u64().unwrap_or(0));
+        if w.max(h) < 1000 {
+            continue;
+        }
+        let meta = &ii["extmetadata"];
+        let license = meta["LicenseShortName"]["value"].as_str().unwrap_or("");
+        if !commons_license_ok(license) {
+            continue;
+        }
+        let artist = strip_html(meta["Artist"]["value"].as_str().unwrap_or("Wikimedia Commons"));
+        let url = ii["thumburl"].as_str().or(ii["url"].as_str()).unwrap_or("").to_string();
+        if url.is_empty() {
+            continue;
+        }
+        let title = p["title"].as_str().unwrap_or("").trim_start_matches("File:");
+        out.push(PhotoCandidate {
+            url,
+            title: title.to_string(),
+            width: w,
+            height: h,
+            credit: format!("«{title}» — {artist}, {license}, vía Wikimedia Commons"),
+            source: "commons".into(),
+        });
+    }
+    out
+}
+
+async fn search_commons(query: &str) -> Result<Vec<PhotoCandidate>> {
+    let j: serde_json::Value = client()?
+        .get("https://commons.wikimedia.org/w/api.php")
+        .query(&[
+            ("action", "query"),
+            ("format", "json"),
+            ("generator", "search"),
+            ("gsrsearch", &format!("{query} filetype:bitmap")),
+            ("gsrnamespace", "6"),
+            ("gsrlimit", "15"),
+            ("prop", "imageinfo"),
+            ("iiprop", "url|size|mime|extmetadata"),
+            ("iiurlwidth", "1600"),
+            ("iiextmetadatafilter", "LicenseShortName|Artist"),
+        ])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(parse_commons(&j))
+}
+
+const SPACE_WORDS: [&str; 22] = [
+    "space", "planet", "star", "galaxy", "moon", "sun", "nebula", "rocket", "astronaut", "mars", "jupiter", "saturn", "comet",
+    "asteroid", "black hole", "orbit", "universe", "telescope", "eclipse", "aurora", "solar", "cosmic",
+];
+
+pub fn is_space_topic(q: &str) -> bool {
+    let l = q.to_lowercase();
+    SPACE_WORDS.iter().any(|w| l.contains(w))
+}
+
+async fn search_nasa(query: &str) -> Result<Vec<PhotoCandidate>> {
+    let j: serde_json::Value = client()?
+        .get("https://images-api.nasa.gov/search")
+        .query(&[("q", query), ("media_type", "image")])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let mut out = Vec::new();
+    for it in j["collection"]["items"].as_array().cloned().unwrap_or_default().into_iter().take(12) {
+        let href = it["links"][0]["href"].as_str().unwrap_or("");
+        // Preview links come as ~thumb, ~small or ~medium; ~large is the 1–2k px rendition.
+        let Some(size_tag) = ["~thumb", "~small", "~medium", "~large"].into_iter().find(|t| href.contains(t)) else { continue };
+        let d = &it["data"][0];
+        let center = d["center"].as_str().unwrap_or("NASA");
+        out.push(PhotoCandidate {
+            url: href.replace(size_tag, "~large"),
+            title: format!("{} {}", d["title"].as_str().unwrap_or(""), d["description"].as_str().unwrap_or("").chars().take(300).collect::<String>()),
+            width: 0,
+            height: 0,
+            credit: format!("«{}» — NASA ({center}), dominio público", d["title"].as_str().unwrap_or("NASA")),
+            source: "nasa".into(),
+        });
+    }
+    Ok(out)
+}
+
+async fn search_pexels_photos(ws: &Path, query: &str) -> Result<Vec<PhotoCandidate>> {
+    let key = vault::get_secret(ws, "pexels_api_key").ok_or_else(|| anyhow::anyhow!("sin clave de Pexels"))?;
+    let j: serde_json::Value = client()?
+        .get("https://api.pexels.com/v1/search")
+        .header("Authorization", key)
+        .query(&[("query", query), ("orientation", "portrait"), ("per_page", "10")])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(j["photos"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| {
+            Some(PhotoCandidate {
+                url: p["src"]["large2x"].as_str()?.to_string(),
+                title: p["alt"].as_str().unwrap_or("").to_string(),
+                width: p["width"].as_u64().unwrap_or(0),
+                height: p["height"].as_u64().unwrap_or(0),
+                credit: format!("Foto: {} (Pexels)", p["photographer"].as_str().unwrap_or("Pexels")),
+                source: "pexels".into(),
+            })
+        })
+        .collect())
+}
+
+async fn download_image(url: &str, out: &Path) -> Result<()> {
+    let resp = client()?.get(url).send().await?.error_for_status()?;
+    let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    anyhow::ensure!(ct.starts_with("image/"), "no es una imagen ({ct})");
+    let bytes = resp.bytes().await?;
+    anyhow::ensure!(bytes.len() > 20_000 && bytes.len() < 25_000_000, "tamaño de imagen inesperado");
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(out, &bytes)?;
+    Ok(())
+}
+
+/// A photo is relevant when its title/alt text mentions at least one meaningful query word
+/// (search engines return loose matches, e.g. Jupiter for "ice particles").
+pub fn relevant(title: &str, query: &str) -> bool {
+    let t = title.to_lowercase();
+    let stop = ["with", "from", "into", "over", "under", "close", "view", "shot", "image", "photo", "detail", "detailed"];
+    query
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() > 3 && !stop.contains(w))
+        .any(|w| t.contains(w.trim_end_matches('s')))
+}
+
+/// Tries the enabled photo sources for one scene, with broader fallback queries.
+async fn find_photo_any(ws: &Path, cfg: &VisualsConfig, queries: &[String], used: &mut Vec<String>, out: &Path) -> Result<String> {
+    let mut last = anyhow::anyhow!("sin búsquedas");
+    for q in queries.iter().filter(|q| !q.trim().is_empty()) {
+        match find_photo(ws, cfg, q, used, out).await {
+            Ok(c) => return Ok(c),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+/// Tries the enabled photo sources for one query; returns the credit line on success.
+async fn find_photo(ws: &Path, cfg: &VisualsConfig, query: &str, used: &mut Vec<String>, out: &Path) -> Result<String> {
+    let mut candidates = Vec::new();
+    if cfg.nasa_enabled && is_space_topic(query) {
+        candidates.extend(search_nasa(query).await.unwrap_or_default());
+    }
+    if cfg.pexels_photos_enabled && vault::has_secret(ws, "pexels_api_key") {
+        candidates.extend(search_pexels_photos(ws, query).await.unwrap_or_default());
+    }
+    if cfg.commons_enabled {
+        candidates.extend(search_commons(query).await.unwrap_or_default());
+    }
+    for c in candidates {
+        if used.contains(&c.url) || (c.source != "pexels" && !relevant(&c.title, query)) {
+            continue;
+        }
+        if download_image(&c.url, out).await.is_ok() {
+            used.push(c.url.clone());
+            return Ok(c.credit);
+        }
+    }
+    anyhow::bail!("sin foto libre para «{query}»")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Per-episode orchestration
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default)]
+pub struct ScenePlan {
+    pub query: String,
+    pub prompt: String,
+    /// 1–3 word English name of the episode's main subject (broad fallback search).
+    pub topic: String,
+}
+
+/// One cheap brain call turns the script into English search queries and image prompts.
+pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec]) -> Vec<ScenePlan> {
+    let fallback: Vec<ScenePlan> = scenes
+        .iter()
+        .map(|s| {
+            let q = crate::media::stock_query(&s.visual_prompt);
+            ScenePlan { query: if q.is_empty() { crate::media::stock_query(title) } else { q }, prompt: s.visual_prompt.clone(), topic: String::new() }
+        })
+        .collect();
+    let listing: String = scenes.iter().enumerate().map(|(i, s)| format!("{}. {}\n", i + 1, s.narration)).collect();
+    let resp = crate::brain::think(
+        db,
+        ws,
+        crate::brain::BrainRequest {
+            agent_id: "art_director".into(),
+            task: crate::brain::TaskKind::Light,
+            system: "You are the art director of a short science video channel. The narration is in Spanish but EVERY \
+                     query, prompt and topic you write MUST be in English (for example \"Saturn rings\", never \"anillos de Saturno\"). \
+                     For each numbered narration line, \
+                     give (a) an English photo search query of 2-4 words naming a concrete, photographable subject, and \
+                     (b) an English image prompt (one sentence) describing a striking, scientifically accurate visual for that line, \
+                     with subject, setting, lighting and camera angle. Never ask for text in the image. \
+                     Also give \"topic\": the main subject of the whole video in 1-3 English words. \
+                     Answer ONLY JSON: {\"topic\":\"...\",\"scenes\":[{\"n\":1,\"query\":\"...\",\"prompt\":\"...\"}]}"
+                .into(),
+            prompt: format!("Video title: {title}\n{listing}"),
+            want_json: true,
+        },
+    )
+    .await;
+    if !resp.ok {
+        return fallback;
+    }
+    let Some(j) = crate::brain::extract_json(&resp.content) else { return fallback };
+    let mut plans = fallback;
+    if let Some(t) = j["topic"].as_str().map(str::trim).filter(|t| !t.is_empty() && t.len() < 60) {
+        for p in plans.iter_mut() {
+            p.topic = t.to_string();
+        }
+    }
+    // Models vary: {"scenes":[...]}, a bare array, or n as a string. Missing n = list position.
+    let items = j["scenes"].as_array().or_else(|| j.as_array()).cloned().unwrap_or_default();
+    for (pos, s) in items.into_iter().enumerate() {
+        let n = s["n"]
+            .as_u64()
+            .or_else(|| s["n"].as_str().and_then(|x| x.trim().parse().ok()))
+            .unwrap_or(pos as u64 + 1) as usize;
+        if n == 0 || n > plans.len() {
+            continue;
+        }
+        if let Some(q) = s["query"].as_str().map(str::trim).filter(|q| !q.is_empty() && q.len() < 80) {
+            tracing::debug!("art_director scene {n}: {q}");
+            plans[n - 1].query = q.to_string();
+        }
+        if let Some(p) = s["prompt"].as_str().map(str::trim).filter(|p| p.len() > 10) {
+            plans[n - 1].prompt = p.chars().take(600).collect();
+        }
+    }
+    plans
+}
+
+/// Fills `image_path` for scenes without a video clip. Returns notes; credits start with "credit: ".
+pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mut [SceneSpec]) -> Vec<String> {
+    let cfg = get_config(db);
+    let mut notes = Vec::new();
+    if !cfg.enabled {
+        return notes;
+    }
+    let pending: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.clip_path.is_none()).map(|(i, _)| i).collect();
+    if pending.is_empty() {
+        return notes;
+    }
+    let ai_ready = cfg.local_ai_enabled && local_ai_ready(ws);
+    if !ai_ready && !cfg.photos_enabled {
+        return notes;
+    }
+    let plans = plan_scenes(db, ws, title, scenes).await;
+    let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+    let dir = ws.join("stills").join(&batch);
+    let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
+    if ai_ready {
+        unload_ollama().await;
+    }
+    let mut used = Vec::new();
+    let mut ai_failed = false;
+    for (count, i) in pending.into_iter().enumerate() {
+        if count as u32 >= cfg.max_images_per_video {
+            break;
+        }
+        let plan = &plans[i];
+        let order: Vec<&str> = if cfg.prefer == "photos" { vec!["photo", "ai"] } else { vec!["ai", "photo"] };
+        for src in order {
+            match src {
+                "ai" if ai_ready && !ai_failed => {
+                    let out = dir.join(format!("scene_{}_ai.png", i + 1));
+                    let seed = 1000 + (i as u64) * 7919 + batch.bytes().map(|b| b as u64).sum::<u64>();
+                    match generate_ai_image(ws, &plan.prompt, &out, seed, cfg.ai_steps, vram).await {
+                        Ok(()) => {
+                            scenes[i].image_path = Some(out.to_string_lossy().to_string());
+                            notes.push(format!("image: scene {} IA local", i + 1));
+                            break;
+                        }
+                        Err(e) => {
+                            notes.push(format!("image: scene {} IA falló ({e})", i + 1));
+                            ai_failed = true; // don't retry a broken engine for every scene
+                        }
+                    }
+                }
+                "photo" if cfg.photos_enabled => {
+                    let out = dir.join(format!("scene_{}_photo.jpg", i + 1));
+                    let first_two: String = plan.query.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+                    let queries = vec![plan.query.clone(), first_two, plan.topic.clone()];
+                    match find_photo_any(ws, &cfg, &queries, &mut used, &out).await {
+                        Ok(credit) => {
+                            scenes[i].image_path = Some(out.to_string_lossy().to_string());
+                            notes.push(format!("image: scene {} foto «{}»", i + 1, plan.query));
+                            notes.push(format!("credit: {credit}"));
+                            break;
+                        }
+                        Err(e) => notes.push(format!("image: scene {} {e}", i + 1)),
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    notes
+}
+
+/// Builds the ffmpeg filter that fits any still into an exact frame: cover-crop when the aspect
+/// is close, otherwise a blurred, darkened fill behind the fitted image. Optional brand grade.
+pub fn compose_filter(src_w: u32, src_h: u32, w: u32, h: u32, grade: bool) -> String {
+    let src_ratio = src_w as f64 / src_h.max(1) as f64;
+    let dst_ratio = w as f64 / h as f64;
+    let close = (src_ratio / dst_ratio - 1.0).abs() < 0.18 || src_w == 0;
+    // Landscape photo in a vertical frame: make it fill ~62% of the height and trim the sides,
+    // so the subject reads on a phone instead of floating in a thin strip.
+    let portrait_from_landscape = h > w && src_w > src_h && src_w > 0;
+    let base = if portrait_from_landscape && !close {
+        let fh = (h as f64 * 0.62).round() as u32 / 2 * 2;
+        format!(
+            "[0:v]split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=28:3,eq=brightness=-0.12:saturation=0.8[bg];\
+             [b]scale=-2:{fh}:flags=lanczos,crop='min(iw,{w})':ih[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2"
+        )
+    } else if close {
+        format!("[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}")
+    } else {
+        format!(
+            "[0:v]split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=28:3,eq=brightness=-0.12:saturation=0.8[bg];\
+             [b]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2"
+        )
+    };
+    if grade {
+        // Lift contrast a touch, warm highlights / violet shadows (Vórtica palette), soft vignette.
+        format!("{base},eq=contrast=1.06:saturation=1.08,colorbalance=rs=-0.03:bs=0.05:rh=0.04:bh=-0.02,vignette=PI/5,format=rgb24")
+    } else {
+        format!("{base},format=rgb24")
+    }
+}
+
+fn probe_size(ffmpeg: &Path, src: &Path) -> (u32, u32) {
+    let out = crate::hardware::quiet_cmd(ffmpeg).arg("-hide_banner").arg("-i").arg(src).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stderr).to_string()).unwrap_or_default();
+    for line in text.lines().filter(|l| l.contains("Video:")) {
+        for tok in line.split(|c: char| c == ',' || c == ' ') {
+            if let Some((a, b)) = tok.split_once('x') {
+                if let (Ok(w), Ok(h)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                    if w > 16 && h > 16 {
+                        return (w, h);
+                    }
+                }
+            }
+        }
+    }
+    (0, 0)
+}
+
+/// Renders a still into an exact `w`×`h` PNG frame.
+pub fn compose_frame(ffmpeg: &Path, src: &Path, out: &Path, w: u32, h: u32, grade: bool) -> Result<()> {
+    let (sw, sh) = probe_size(ffmpeg, src);
+    let vf = compose_filter(sw, sh, w, h, grade);
+    let ok = crate::hardware::quiet_cmd(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(src)
+        .args(["-filter_complex", &vf, "-frames:v", "1"])
+        .arg(out)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    anyhow::ensure!(ok && out.exists(), "ffmpeg no pudo componer {}", src.display());
+    Ok(())
+}
+
+/// Owner preview: one image from the chosen source, composed as a final 9:16 frame.
+/// Returns (PNG path, description of where it came from).
+pub async fn sample_image(db: &DbPool, ws: &Path, source: &str, text: &str) -> Result<(PathBuf, String)> {
+    let cfg = get_config(db);
+    let dir = ws.join("stills").join("sample");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let (raw, label) = if source == "ai" {
+        anyhow::ensure!(local_ai_ready(ws), "Primero instala el generador de imágenes local");
+        unload_ollama().await;
+        let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
+        let raw = dir.join("raw.png");
+        let started = std::time::Instant::now();
+        generate_ai_image(ws, text, &raw, 7, cfg.ai_steps, vram).await?;
+        (raw, format!("IA local (Z-Image-Turbo) en {:.0} s", started.elapsed().as_secs_f64()))
+    } else {
+        let raw = dir.join("raw.jpg");
+        let mut used = Vec::new();
+        let credit = find_photo_any(ws, &VisualsConfig { photos_enabled: true, ..cfg.clone() }, &[text.to_string()], &mut used, &raw).await?;
+        (raw, credit)
+    };
+    let ff = crate::runtime_tools::resolve_ffmpeg(ws).ok_or_else(|| anyhow::anyhow!("FFmpeg no está instalado"))?;
+    let out = dir.join("frame.png");
+    compose_frame(&ff, &raw, &out, 1080, 1920, cfg.brand_grade)?;
+    Ok((out, label))
+}
+
+/// Credits collected for an episode (lines that start with "credit: " in the production notes).
+pub fn credits_from_script(script: &serde_json::Value) -> Vec<String> {
+    script["kling"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str()).filter_map(|s| s.strip_prefix("credit: ")).map(String::from).collect())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn license_filter_rejects_share_alike_and_nc() {
+        for ok in ["Public domain", "CC0", "CC BY 4.0", "CC BY 2.0", "PD-USGov-NASA", "cc-by-3.0", "Public domain and CC0 (Fund)"] {
+            assert!(commons_license_ok(ok), "{ok}");
+        }
+        for bad in ["CC BY-SA 4.0", "CC BY-NC 2.0", "CC BY-ND 3.0", "GFDL", "CC BY-NC-SA 3.0", "All rights reserved", ""] {
+            assert!(!commons_license_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn commons_parser_keeps_only_reusable_large_images() {
+        let j = serde_json::json!({"query": {"pages": {
+            "2": {"index": 2, "title": "File:Hummingbird.jpg", "imageinfo": [{"mime": "image/jpeg", "width": 3000, "height": 2000,
+                  "thumburl": "https://upload.wikimedia.org/t/h.jpg",
+                  "extmetadata": {"LicenseShortName": {"value": "CC BY 4.0"}, "Artist": {"value": "<a href='x'>Ana Pérez</a>"}}}]},
+            "1": {"index": 1, "title": "File:SA.jpg", "imageinfo": [{"mime": "image/jpeg", "width": 3000, "height": 2000,
+                  "thumburl": "https://upload.wikimedia.org/t/sa.jpg",
+                  "extmetadata": {"LicenseShortName": {"value": "CC BY-SA 4.0"}, "Artist": {"value": "X"}}}]},
+            "3": {"index": 3, "title": "File:Small.png", "imageinfo": [{"mime": "image/png", "width": 400, "height": 300,
+                  "thumburl": "https://upload.wikimedia.org/t/s.png",
+                  "extmetadata": {"LicenseShortName": {"value": "CC0"}, "Artist": {"value": "Y"}}}]}
+        }}});
+        let c = parse_commons(&j);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].url, "https://upload.wikimedia.org/t/h.jpg");
+        assert!(c[0].credit.contains("Ana Pérez") && c[0].credit.contains("CC BY 4.0"), "{}", c[0].credit);
+    }
+
+    #[test]
+    fn compose_filter_picks_crop_or_blur_fill() {
+        assert!(!compose_filter(768, 1344, 1080, 1920, false).contains("boxblur"));
+        assert!(compose_filter(768, 1344, 1920, 1080, false).contains("boxblur"));
+        assert!(compose_filter(3000, 2000, 1080, 1920, false).contains("scale=-2:1190"));
+        assert!(compose_filter(1920, 1080, 1920, 1080, true).contains("vignette"));
+    }
+
+    #[test]
+    fn relevance_needs_a_query_word_in_the_title() {
+        assert!(relevant("Saturn during Equinox.jpg", "Saturn rings ice"));
+        assert!(!relevant("Jupiter Global Map (2019).png", "ice particles swirling"));
+        assert!(relevant("Hummingbirds in flight", "hummingbird wings"));
+    }
+
+    #[test]
+    fn space_topics_detected() {
+        assert!(is_space_topic("Saturn rings close up"));
+        assert!(!is_space_topic("hummingbird wings"));
+    }
+
+    #[test]
+    fn credits_are_extracted() {
+        let s = serde_json::json!({"kling": ["image: scene 1 foto", "credit: Foto: Ana (Pexels)", "stock: x"]});
+        assert_eq!(credits_from_script(&s), vec!["Foto: Ana (Pexels)".to_string()]);
+    }
+}
