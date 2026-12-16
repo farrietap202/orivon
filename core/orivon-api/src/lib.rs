@@ -10,7 +10,7 @@ use chrono::Utc;
 use orivon_core::{
     agents, analytics, autonomous_loop, brain, claude, db::DbPool, evolution, gemini_images, hardware,
     human_review, kling, knowledge, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
-    runtime_tools, scheduler, security, social, updater, vault, vector_store,
+    runtime_tools, scheduler, security, social, trends, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -1188,6 +1188,82 @@ async fn rate_example_ep(
     Ok(Json(serde_json::json!({"ok": true})))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Trends (Phase 4): signals, editorial charter, topic proposals
+// ---------------------------------------------------------------------------------------------
+
+async fn get_trends_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let ie = |e: anyhow::Error| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    Ok(Json(serde_json::json!({
+        "config": trends::get_config(&st.db),
+        "proposals": trends::list_proposals(&st.db, true, 60).map_err(ie)?,
+        "signals": trends::recent_signals(&st.db, 48, 80).map_err(ie)?,
+        "last_refresh_at": trends::last_refresh_at(&st.db),
+        "youtube_key_set": vault::has_secret(&st.workspace_dir, "youtube_api_key"),
+    })))
+}
+
+async fn set_trends_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<trends::TrendsConfig>,
+) -> Result<Json<trends::TrendsConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    trends::set_config(&st.db, &body, "owner").map(Json).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+async fn refresh_trends_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<trends::RefreshReport>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    Ok(Json(trends::refresh(&st.db, &st.workspace_dir).await))
+}
+
+#[derive(Deserialize)]
+struct ProposalReq {
+    id: String,
+    status: Option<String>,
+}
+
+async fn trend_proposal_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ProposalReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    trends::set_proposal_status(&st.db, &body.id, body.status.as_deref().unwrap_or("approved"))
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
+/// Produces an episode from a proposal right away (owner override of the schedule).
+async fn produce_trend_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ProposalReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if security::is_emergency_stop(&st.db).unwrap_or(false) {
+        return Err(err_resp(StatusCode::CONFLICT, "Global Emergency Stop is active"));
+    }
+    let ie = |e: anyhow::Error| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    let p = trends::list_proposals(&st.db, true, 500)
+        .map_err(ie)?
+        .into_iter()
+        .find(|p| p.id == body.id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Proposal not found"))?;
+    trends::set_proposal_status(&st.db, &p.id, "used").map_err(ie)?;
+    let notes = format!("Tendencia que lo hace oportuno: {}\nÁngulo propuesto: {}\nGancho propuesto: {}", p.why_now, p.angle, p.hook);
+    let proj = production::run_full_production(&st.db, &st.workspace_dir, &p.title, &p.pillar, "es", Some(&notes))
+        .await
+        .map_err(ie)?;
+    let _ = vector_store::index_document(&st.db, "scripts", &proj.id, &format!("{} — {}", proj.title, proj.script));
+    let qa = quality::evaluate_project(&st.db, &proj, true, 85.0).map_err(ie)?;
+    if knowledge::learn_from_review(&st.db, &proj, &qa).is_ok() {
+        let _ = knowledge::maybe_distill(&st.db, &st.workspace_dir).await;
+    }
+    Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1263,6 +1339,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/knowledge/house-model", post(build_house_model_ep))
         .route("/api/v1/knowledge/rule", post(knowledge_rule_ep))
         .route("/api/v1/knowledge/rate", post(rate_example_ep))
+        .route("/api/v1/trends", get(get_trends_ep).post(set_trends_ep))
+        .route("/api/v1/trends/refresh", post(refresh_trends_ep))
+        .route("/api/v1/trends/proposal", post(trend_proposal_ep))
+        .route("/api/v1/trends/produce", post(produce_trend_ep))
         .layer(cors)
         .with_state(state)
 }

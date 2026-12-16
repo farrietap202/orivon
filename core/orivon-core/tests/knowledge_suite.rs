@@ -60,7 +60,9 @@ fn test_knowledge_memory_rating_rules_and_injection() {
     let mut cfg = knowledge::get_config(&pool);
     cfg.inject_enabled = false;
     knowledge::set_config(&pool, &cfg, "test").unwrap();
-    assert!(knowledge::context_for(&pool, orivon_core::brain::TaskKind::Script, "cielo").is_empty());
+    let off = knowledge::context_for(&pool, orivon_core::brain::TaskKind::Script, "cielo");
+    assert!(!off.contains("PLAYBOOK") && !off.contains("EPISODIOS PROPIOS"));
+    assert!(off.contains("LÍNEA EDITORIAL"));
 
     // Real metrics turn into a performance score.
     analytics::record_metric_window(

@@ -10,3 +10,8 @@
 - [x] Phase 5, 6 & 7: Social Adapters, Costa Rica Scheduler, Analytics/Learning (6 tiers), Claude Token Governor
 - [x] Phase 8 & 9: Desktop UI (Tauri 2 + 12 views) + Android App (APK built) + Distributed Nodes + Evolution Engine
 - [x] Phase 10: Full Test Suite, Release Builds, Live API/MP4 Probe & Docs
+
+## Pendientes (2026-12-15)
+
+- [ ] CI `python-services`: falla al instalar el paquete (setuptools "Multiple top-level packages discovered in a flat-layout"). Declarar los paquetes en `services/pyproject.toml`.
+- [ ] CI `Security & Secret Scan`: cargo-audit reporta 1 vulnerabilidad en una dependencia de Rust (actualizarla o justificarla) y el job no puede publicar resultados ("Resource not accessible by integration": faltan permisos `security-events: write`).

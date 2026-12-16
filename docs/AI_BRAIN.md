@@ -92,3 +92,26 @@ No se entrenan pesos con salidas de Claude ni de Gemini: todo es aprendizaje en 
 cuando el origen es un modelo de terceros.
 
 Prueba con Ollama real: `$env:ORIVON_TEST_OLLAMA=1; cargo test -p orivon-core --test knowledge_suite -- --nocapture`
+
+# Radar de tendencias (Fase 4)
+
+`core/orivon-core/src/trends.rs`, página **Tendencias** de la app.
+
+- **Señales** (`trend_signals`, se guardan 14 días): Google Trends RSS diario por país (sin clave),
+  páginas más vistas de Wikipedia (sin clave), YouTube "más populares" en Ciencia y Tecnología
+  (clave gratuita opcional `youtube_api_key`) y Gemini con Google Search. Las señales de Gemini
+  solo se aceptan si de verdad respondió Gemini con búsqueda; un modelo sin búsqueda las inventaría.
+- **Línea editorial** (`trends_config_json.charter`): promesa del canal, audiencia, pilares, tono
+  y temas prohibidos. Se inyecta en todos los agentes (`knowledge::context_for`) aunque el
+  playbook esté apagado, porque define el canal.
+- **Propuestas** (`topic_proposals`): el cerebro convierte las señales en episodios. Orivon
+  calcula el puntaje: 45 % encaje + 30 % oportunidad + 25 % novedad frente a episodios
+  anteriores, menos una penalización por pilar repetido (más de 2 de los últimos 10) y por
+  riesgo (alto −40, medio −10). Si la propuesta no cita una señal que Orivon realmente vio, su
+  oportunidad se limita a 30. Las propuestas vencen a los 7 días.
+- **Ciclo autónomo**: refresca las señales cada `refresh_hours` y usa primero las propuestas que
+  aprobaste. Si no hay ninguna, toma la mejor con puntaje ≥ `auto_approve_min_score` (0 = solo
+  manual) y riesgo no alto. Si tampoco hay, recurre a los temas atemporales. El ángulo, el gancho
+  y el motivo de la tendencia se pasan al director de estrategia y al guionista.
+
+Prueba con red real: `$env:ORIVON_TEST_NET=1; cargo test -p orivon-core --test trends_suite -- --nocapture`

@@ -400,6 +400,44 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin_expires_at TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
+    // Phase 4: trend radar + editorial charter
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN trends_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN trends_last_refresh_at TEXT NOT NULL DEFAULT ''", []);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS trend_signals (
+            id TEXT PRIMARY KEY,
+            day TEXT NOT NULL,
+            source TEXT NOT NULL,
+            region TEXT NOT NULL,
+            term TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            traffic INTEGER NOT NULL DEFAULT 0,
+            url TEXT NOT NULL DEFAULT '',
+            fetched_at TEXT NOT NULL,
+            UNIQUE (day, source, region, term)
+        );
+        CREATE INDEX IF NOT EXISTS idx_trend_signals_fetched ON trend_signals (fetched_at);
+        CREATE TABLE IF NOT EXISTS topic_proposals (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            pillar TEXT NOT NULL,
+            angle TEXT NOT NULL DEFAULT '',
+            hook TEXT NOT NULL DEFAULT '',
+            why_now TEXT NOT NULL DEFAULT '',
+            signals_json TEXT NOT NULL DEFAULT '[]',
+            fit REAL NOT NULL DEFAULT 0,
+            timeliness REAL NOT NULL DEFAULT 0,
+            novelty REAL NOT NULL DEFAULT 0,
+            balance_penalty REAL NOT NULL DEFAULT 0,
+            score REAL NOT NULL DEFAULT 0,
+            risk TEXT NOT NULL DEFAULT 'low',
+            status TEXT NOT NULL DEFAULT 'pending',
+            provider TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_topic_proposals_status ON topic_proposals (status, score);",
+    )?;
+
     // Phase 3: knowledge (example memory, playbook, local custom model)
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN knowledge_config_json TEXT NOT NULL DEFAULT '{}'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN knowledge_last_distill_at TEXT NOT NULL DEFAULT ''", []);

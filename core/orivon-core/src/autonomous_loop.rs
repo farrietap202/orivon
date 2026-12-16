@@ -130,6 +130,13 @@ pub async fn run_autonomous_tick(
         ("Sonoluminiscencia: cómo una burbuja convierte sonido en luz", "Micro-Simulaciones"),
         ("Espejismos ópticos: cómo el aire caliente dobla la realidad", "Óptica y Luz"),
     ];
+    // Phase 4: trend radar. Refresh signals when due, then prefer the best on-brand trend
+    // proposal; the evergreen list above is only the fallback.
+    if let Some(rep) = crate::trends::maybe_refresh(db, workspace_dir).await {
+        tracing::info!("trend refresh: {}", rep.message);
+    }
+    let trend_pick = crate::trends::take_next_topic(db).ok().flatten();
+
     let existing = production::list_projects(db)?;
     let existing_lower: std::collections::HashSet<String> = existing
         .iter()
@@ -140,6 +147,15 @@ pub async fn run_autonomous_tick(
         .find(|(t, _)| !existing_lower.contains(&t.to_lowercase()))
         .copied()
         .unwrap_or_else(|| topics[existing.len() % topics.len()]);
+    let (topic_title, pillar, trend_brief): (String, String, Option<String>) = match &trend_pick {
+        Some(p) => (
+            p.title.clone(),
+            p.pillar.clone(),
+            Some(format!("Tendencia que lo hace oportuno: {}\nÁngulo propuesto: {}\nGancho propuesto: {}", p.why_now, p.angle, p.hook)),
+        ),
+        None => (topic_title.to_string(), pillar.to_string(), None),
+    };
+    let (topic_title, pillar) = (topic_title.as_str(), pillar.as_str());
 
     // Strategy director proposes the angle; its answer now feeds the scriptwriter
     // (it used to be discarded and only the provider name was kept).
@@ -155,7 +171,7 @@ pub async fn run_autonomous_tick(
                  3) la imagen visual más potente para los primeros 2 segundos. Sé breve y concreto.{}",
                 crate::knowledge::context_for(db, crate::brain::TaskKind::Strategy, topic_title)
             ),
-            prompt: format!("Tema: {topic_title}\nPilar: {pillar}"),
+            prompt: format!("Tema: {topic_title}\nPilar: {pillar}\n{}", trend_brief.as_deref().unwrap_or("")),
             want_json: false,
         },
     )
@@ -170,7 +186,13 @@ pub async fn run_autonomous_tick(
         format!("{topic_title} (Parte #{})", existing.len() + 1)
     };
 
-    let notes = strategy.ok.then_some(strategy.content.as_str());
+    let combined_notes = match (&trend_brief, strategy.ok) {
+        (Some(t), true) => Some(format!("{t}\n\n{}", strategy.content)),
+        (Some(t), false) => Some(t.clone()),
+        (None, true) => Some(strategy.content.clone()),
+        (None, false) => None,
+    };
+    let notes = combined_notes.as_deref();
     let proj = production::run_full_production(db, workspace_dir, &final_title, pillar, "es", notes).await?;
     let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
 

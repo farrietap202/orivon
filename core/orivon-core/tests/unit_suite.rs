@@ -187,7 +187,10 @@ fn test_vault_vector_store_and_autonomous_tick() {
     assert_eq!(hits[0].ref_id, "ep_1");
     assert!(hits[0].similarity > hits[1].similarity);
 
-    // 3. Autonomous Loop forced tick + LocalOnly fallback
+    // 3. Autonomous Loop forced tick + LocalOnly fallback (trend radar off: no network in tests)
+    let mut tcfg = orivon_core::trends::get_config(&pool);
+    tcfg.enabled = false;
+    orivon_core::trends::set_config(&pool, &tcfg, "test").unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let tick = rt
         .block_on(autonomous_loop::run_autonomous_tick(&pool, dir.path(), true))

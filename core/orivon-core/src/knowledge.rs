@@ -547,11 +547,12 @@ pub fn similar_strong_examples(db: &DbPool, topic: &str, n: usize) -> Vec<Script
 /// Text block appended to agent prompts. Empty when there is nothing learned yet.
 pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
     let cfg = get_config(db);
+    // The editorial charter defines the channel: always present.
+    let mut out = format!("\n\n{}", crate::trends::charter_text(db));
     if !cfg.inject_enabled {
-        return String::new();
+        return out;
     }
     let rules = playbook(db, false).unwrap_or_default();
-    let mut out = String::new();
     if !rules.is_empty() {
         out.push_str("\n\nPLAYBOOK DE LA CASA (aprendido de episodios anteriores; síguelo):\n");
         out.push_str(&playbook_text(&rules));
