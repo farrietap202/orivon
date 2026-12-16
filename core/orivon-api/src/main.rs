@@ -22,6 +22,7 @@ async fn main() -> anyhow::Result<()> {
         workspace_dir: workspace_dir.clone(),
         local_desktop_token,
     });
+    orivon_core::publisher::spawn_publisher_daemon(db.clone(), workspace_dir.clone());
     orivon_core::autonomous_loop::spawn_autonomous_daemon(db, workspace_dir);
     orivon_api::spawn_lan_discovery_beacon();
     let app = build_router(state);

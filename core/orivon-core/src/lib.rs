@@ -20,6 +20,7 @@ pub mod nodes;
 pub mod oauth;
 pub mod orchestrator;
 pub mod production;
+pub mod publisher;
 pub mod quality;
 pub mod remote_tunnel;
 pub mod runtime_tools;

@@ -402,6 +402,13 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
     // Phase 5: media quality (voice, stock clips, captions, music, thumbnails)
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN media_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    // Phase 6: real publishing queue
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN publish_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    for col in ["title TEXT NOT NULL DEFAULT ''", "caption TEXT NOT NULL DEFAULT ''", "privacy TEXT NOT NULL DEFAULT ''", "attempts INTEGER NOT NULL DEFAULT 0", "last_error TEXT NOT NULL DEFAULT ''", "next_attempt_at TEXT NOT NULL DEFAULT ''", "external_url TEXT NOT NULL DEFAULT ''", "published_at TEXT NOT NULL DEFAULT ''", "metrics_at TEXT NOT NULL DEFAULT ''"] {
+        let _ = conn.execute(&format!("ALTER TABLE scheduled_posts ADD COLUMN {col}"), []);
+    }
+    // Old drafts were never approved by the owner: they must not go out on their own.
+    let _ = conn.execute("UPDATE scheduled_posts SET status = 'awaiting_approval' WHERE status = 'draft_ready'", []);
 
     // Phase 4: trend radar + editorial charter
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN trends_config_json TEXT NOT NULL DEFAULT '{}'", []);

@@ -4,7 +4,6 @@ use crate::production;
 use crate::quality;
 use crate::scheduler;
 use crate::security;
-use crate::social;
 use crate::vector_store;
 use anyhow::Result;
 use chrono::{Datelike, Utc, Weekday};
@@ -204,21 +203,16 @@ pub async fn run_autonomous_tick(
         }
     }
     let mut sched_plat = None;
-    if qa.verdict == "approved" {
-        let draft = social::export_publish_draft_bundle(workspace_dir, &proj, "youtube")?;
-        if scheduler::schedule_post(
-            db,
-            &proj.id,
-            "youtube",
-            Utc::now() + chrono::Duration::hours(24),
-            day_label,
-            Some(draft),
-        )
-        .is_ok()
-        {
-            sched_plat = Some("youtube".into());
+    // Phase 6: approved episodes go to the real publishing queue (one post per enabled network,
+    // at that network's next posting slot; the owner approves them unless approval_mode = auto).
+    if qa.verdict == "approved" && crate::publisher::get_config(db).auto_schedule {
+        match crate::publisher::plan_project(db, workspace_dir, &proj.id, false, "ceo").await {
+            Ok(rep) if !rep.created.is_empty() => sched_plat = Some(rep.created.join("; ")),
+            Ok(rep) => tracing::info!("publish plan skipped: {:?}", rep.skipped),
+            Err(e) => tracing::warn!("publish plan failed: {e:#}"),
         }
     }
+    let _ = day_label;
 
     orchestrator::publish_event(
         db,

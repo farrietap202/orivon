@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
-  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN, mediaUrl } from './lib/api';
@@ -11,10 +11,11 @@ import { BrainCenter } from './components/BrainCenter';
 import { KnowledgeCenter } from './components/KnowledgeCenter';
 import { TrendsCenter } from './components/TrendsCenter';
 import { MediaCenter } from './components/MediaCenter';
+import { PublishCenter } from './components/PublishCenter';
 
 type PageKey =
   | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
-  | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
+  | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'publish' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 const DEPT_ES: Record<string, string> = {
   Executive: 'Dirección Ejecutiva',
@@ -247,6 +248,7 @@ export function App() {
     { key: 'intelligence', label: t.intelligence, icon: <Brain size={16} /> },
     { key: 'trends', label: t.trends, icon: <Globe size={16} /> },
     { key: 'media', label: t.media, icon: <Film size={16} /> },
+    { key: 'publish', label: t.publish, icon: <Send size={16} /> },
     { key: 'brain', label: t.brain, icon: <Sparkles size={16} /> },
     { key: 'learning', label: t.learning, icon: <TrendingUp size={16} /> },
     { key: 'models', label: t.models, icon: <Layers size={16} /> },
@@ -864,7 +866,6 @@ export function App() {
                             await apiPost(`/api/v1/oauth/${oauthPlat}/config`, { client_id: oauthClientId.trim(), client_secret: oauthClientSecret.trim() });
                             const st = await apiPost<any>(`/api/v1/oauth/${oauthPlat}/start`, {});
                             setOauthMsg(tr(`Autoriza aquí: ${st.auth_url}`, `Authorize here: ${st.auth_url}`));
-                            window.open(st.auth_url, '_blank');
                           }, tr('Ventana de autorización OAuth2 abierta', 'OAuth2 authorization opened'));
                         }}
                       >
@@ -1694,6 +1695,7 @@ export function App() {
         )}
 
         {page === 'media' && <MediaCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
+        {page === 'publish' && <PublishCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'trends' && <TrendsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 

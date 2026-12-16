@@ -9,7 +9,7 @@ use axum::{
 use chrono::Utc;
 use orivon_core::{
     agents, analytics, autonomous_loop, brain, claude, db::DbPool, evolution, gemini_images, hardware,
-    human_review, kling, knowledge, learning, media, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
+    human_review, kling, knowledge, learning, media, models, nodes, oauth, orchestrator, production, publisher, quality, remote_tunnel,
     runtime_tools, scheduler, security, social, trends, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
@@ -764,9 +764,14 @@ async fn oauth_start_ep(
     AxumPath(platform): AxumPath<String>,
 ) -> Result<Json<oauth::OAuthStartResponse>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
-    oauth::begin_oauth_pkce(&st.db, &st.workspace_dir, &platform)
-        .map(Json)
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+    let start = oauth::begin_oauth_pkce(&st.db, &st.workspace_dir, &platform).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    // The consent screen opens in the owner's real browser (the desktop webview cannot).
+    let _ = publisher::open_in_browser(&start.auth_url);
+    Ok(Json(start))
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 #[derive(Deserialize)]
@@ -784,12 +789,12 @@ async fn oauth_callback_ep(
         Ok(msg) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .body(Body::from(format!("<html><body style='font-family:sans-serif;background:#0b0f17;color:#f8fafc;padding:40px'><h2>Orivon OAuth2 Authorized</h2><p>{msg}</p><p>You may close this tab and return to Orivon Desktop.</p></body></html>")))
+            .body(Body::from(format!("<html><body style='font-family:sans-serif;background:#0b0f17;color:#f8fafc;padding:40px'><h2>Orivon: cuenta conectada</h2><p>{}</p><p>Ya puedes cerrar esta pestaña y volver a Orivon.</p></body></html>", html_escape(&msg))))
             .unwrap(),
         Err(e) => Response::builder()
             .status(StatusCode::BAD_REQUEST)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .body(Body::from(format!("<html><body style='font-family:sans-serif;background:#0b0f17;color:#f87171;padding:40px'><h2>OAuth2 Error</h2><p>{e}</p></body></html>")))
+            .body(Body::from(format!("<html><body style='font-family:sans-serif;background:#0b0f17;color:#f87171;padding:40px'><h2>Orivon: no se pudo conectar</h2><p>{}</p></body></html>", html_escape(&format!("{e:#}")))))
             .unwrap(),
     }
 }
@@ -803,6 +808,109 @@ async fn oauth_disconnect_ep(
     oauth::disconnect_oauth_platform(&st.db, &st.workspace_dir, &platform)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(serde_json::json!({"ok": true, "platform": platform})))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 6: publishing
+// ---------------------------------------------------------------------------------------------
+
+fn bad(e: impl std::fmt::Display) -> (StatusCode, Json<ApiError>) {
+    err_resp(StatusCode::BAD_REQUEST, e.to_string())
+}
+
+async fn get_publish_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let cfg = publisher::get_config(&st.db);
+    let queue = publisher::list_queue(&st.db, &cfg).map_err(bad)?;
+    Ok(Json(serde_json::json!({
+        "config": cfg,
+        "accounts": publisher::accounts_overview(&st.workspace_dir),
+        "queue": queue,
+        "redirect_base": "http://127.0.0.1:47821/api/v1/oauth",
+    })))
+}
+
+async fn set_publish_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<publisher::PublishConfig>,
+) -> Result<Json<publisher::PublishConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    publisher::set_config(&st.db, &body, "owner").map(Json).map_err(bad)
+}
+
+#[derive(Deserialize)]
+struct PublishPlanReq {
+    project_id: String,
+    #[serde(default)]
+    now: bool,
+}
+
+async fn publish_plan_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<PublishPlanReq>,
+) -> Result<Json<publisher::PlanReport>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    publisher::plan_project(&st.db, &st.workspace_dir, &body.project_id, body.now, "owner").await.map(Json).map_err(bad)
+}
+
+async fn publish_action_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath((id, action)): AxumPath<(String, String)>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    match action.as_str() {
+        "approve" => publisher::approve(&st.db, &id).map_err(bad)?,
+        "cancel" => publisher::cancel(&st.db, &id).map_err(bad)?,
+        "retry" => publisher::retry(&st.db, &id).map_err(bad)?,
+        "now" => {
+            publisher::publish_now(&st.db, &id).map_err(bad)?;
+            let out = publisher::publish_one(&st.db, &st.workspace_dir, &id).await.map_err(|e| bad(format!("{e:#}")))?;
+            return Ok(Json(serde_json::json!({ "ok": true, "outcome": out })));
+        }
+        _ => return Err(bad("acción desconocida")),
+    }
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct PublishEditReq {
+    title: String,
+    caption: String,
+}
+
+async fn publish_edit_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<PublishEditReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    publisher::edit_text(&st.db, &id, &body.title, &body.caption).map_err(bad)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct MetaTokenReq {
+    token: String,
+}
+
+async fn publish_meta_token_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<MetaTokenReq>,
+) -> Result<Json<publisher::MetaConnection>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    publisher::connect_meta(&st.db, &st.workspace_dir, &body.token).await.map(Json).map_err(|e| bad(format!("{e:#}")))
+}
+
+async fn publish_run_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let rep = publisher::process_due(&st.db, &st.workspace_dir).await;
+    let metrics = publisher::collect_metrics(&st.db, &st.workspace_dir).await.unwrap_or(0);
+    Ok(Json(serde_json::json!({ "report": rep, "metrics_collected": metrics })))
 }
 
 #[derive(Deserialize)]
@@ -1381,6 +1489,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/oauth/:platform/callback", get(oauth_callback_ep))
         .route("/api/v1/oauth/:platform/disconnect", post(oauth_disconnect_ep))
         .route("/api/v1/social/triage", post(social_triage_ep))
+        .route("/api/v1/publish", get(get_publish_ep).post(set_publish_ep))
+        .route("/api/v1/publish/plan", post(publish_plan_ep))
+        .route("/api/v1/publish/run", post(publish_run_ep))
+        .route("/api/v1/publish/meta-token", post(publish_meta_token_ep))
+        .route("/api/v1/publish/:id/edit", post(publish_edit_ep))
+        .route("/api/v1/publish/:id/:action", post(publish_action_ep))
         .route("/api/v1/tunnel/status", get(tunnel_status_ep))
         .route("/api/v1/tunnel/config", post(tunnel_config_ep))
         .route("/api/v1/tunnel/start", post(start_tunnel_ep))

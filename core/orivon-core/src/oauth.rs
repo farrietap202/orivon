@@ -9,6 +9,9 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use uuid::Uuid;
 
+/// Meta (Facebook Login for Business): Page + Instagram professional account publishing and insights.
+pub const META_SCOPES: &str = "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_insights,pages_show_list,pages_read_engagement,pages_manage_posts,business_management";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OAuthStartResponse {
     pub platform: String,
@@ -69,7 +72,13 @@ pub fn begin_oauth_pkce(db: &DbPool, workspace_dir: &Path, platform: &str) -> Re
     let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let mut hasher = Sha256::new();
     hasher.update(verifier.as_bytes());
-    let challenge = base64url(&hasher.finalize());
+    let digest = hasher.finalize();
+    // TikTok desktop PKCE wants the hex SHA-256 of the verifier; everyone else uses RFC 7636 base64url.
+    let challenge = if p == "tiktok" {
+        digest.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    } else {
+        base64url(&digest)
+    };
 
     let redirect_uri = format!("http://127.0.0.1:47821/api/v1/oauth/{p}/callback");
     let (auth_base, scopes) = match p.as_str() {
@@ -78,16 +87,16 @@ pub fn begin_oauth_pkce(db: &DbPool, workspace_dir: &Path, platform: &str) -> Re
             "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly",
         ),
         "facebook" => (
-            "https://www.facebook.com/v20.0/dialog/oauth",
-            "pages_manage_posts,pages_read_engagement,read_insights",
+            "https://www.facebook.com/v23.0/dialog/oauth",
+            META_SCOPES,
         ),
         "instagram" => (
-            "https://www.facebook.com/v20.0/dialog/oauth",
-            "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_insights",
+            "https://www.facebook.com/v23.0/dialog/oauth",
+            META_SCOPES,
         ),
         "tiktok" => (
             "https://www.tiktok.com/v2/auth/authorize/",
-            "user.info.basic,video.publish,video.upload",
+            "user.info.basic,video.publish,video.upload,video.list",
         ),
         _ => anyhow::bail!("Unsupported platform: {p}"),
     };
@@ -110,8 +119,9 @@ pub fn begin_oauth_pkce(db: &DbPool, workspace_dir: &Path, platform: &str) -> Re
             pct_encode(&challenge),
         )
     } else {
+        let extra = if p == "youtube" { "&access_type=offline&prompt=consent" } else { "" };
         format!(
-            "{auth_base}?client_id={}&response_type=code&scope={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256&access_type=offline&prompt=consent",
+            "{auth_base}?client_id={}&response_type=code&scope={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256{extra}",
             pct_encode(&client_id),
             pct_encode(scopes),
             pct_encode(&redirect_uri),
@@ -157,7 +167,7 @@ pub async fn complete_oauth_callback(
 
     let token_url = match p.as_str() {
         "youtube" => "https://oauth2.googleapis.com/token",
-        "facebook" | "instagram" => "https://graph.facebook.com/v20.0/oauth/access_token",
+        "facebook" | "instagram" => "https://graph.facebook.com/v23.0/oauth/access_token",
         "tiktok" => "https://open.tiktokapis.com/v2/oauth/token/",
         _ => anyhow::bail!("Unsupported platform"),
     };
@@ -172,7 +182,7 @@ pub async fn complete_oauth_callback(
             ("grant_type", "authorization_code"),
             ("code", code),
             ("redirect_uri", redirect_uri.as_str()),
-            ("client_id", client_id.as_str()),
+            (if p == "tiktok" { "client_key" } else { "client_id" }, client_id.as_str()),
             ("client_secret", client_secret.as_str()),
             ("code_verifier", code_verifier.as_str()),
         ])
@@ -184,43 +194,44 @@ pub async fn complete_oauth_callback(
         anyhow::bail!("Official token exchange failed: {txt}");
     }
     let json: serde_json::Value = resp.json().await?;
-    let access_token = json
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow::anyhow!("No access_token in official provider response"))?;
-
-    vault::store_secret(workspace_dir, &format!("oauth_{p}_access_token"), access_token)?;
-    if let Some(ref_tok) = json.get("refresh_token").and_then(|v| v.as_str()) {
-        vault::store_secret(workspace_dir, &format!("oauth_{p}_refresh_token"), ref_tok)?;
-    }
-
-    let can_schedule = matches!(p.as_str(), "youtube" | "facebook");
-    let can_comments = matches!(p.as_str(), "youtube" | "facebook" | "instagram");
-    {
-        let conn = db.lock().unwrap();
-        conn.execute(
-            "UPDATE social_accounts SET connected = 1, authorized = 1, can_publish = 1,
-             can_schedule = ?1, can_read_comments = ?2, can_reply_comments = ?2,
-             can_read_analytics = 1, audit_status = 'oauth_authorized', updated_at = ?3
-             WHERE platform = ?4",
-            params![can_schedule as i32, can_comments as i32, Utc::now().to_rfc3339(), p],
-        )?;
-    }
+    let message = match p.as_str() {
+        "facebook" | "instagram" => {
+            let token = json
+                .get("access_token")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("No access_token in official provider response"))?;
+            let mc = crate::publisher::connect_meta(db, workspace_dir, token).await?;
+            format!("Meta conectado: Página «{}», Instagram @{}", mc.page_name, mc.ig_username)
+        }
+        _ => {
+            crate::publisher::store_token_response(workspace_dir, &p, &json)?;
+            crate::publisher::mark_connected(db, &p, "")?;
+            let name = crate::publisher::refresh_identity(db, workspace_dir, &p).await.unwrap_or_default();
+            format!("{p} conectado {name}")
+        }
+    };
     security::record_audit(db, "owner", "oauth_connected", &p, true, "Official OAuth2 tokens stored in OS Vault")?;
-    Ok(format!("Successfully connected {p} via official OAuth2"))
+    Ok(message)
 }
 
 pub fn disconnect_oauth_platform(db: &DbPool, workspace_dir: &Path, platform: &str) -> Result<()> {
     let p = platform.to_lowercase();
     let _ = vault::delete_secret(workspace_dir, &format!("oauth_{p}_access_token"));
     let _ = vault::delete_secret(workspace_dir, &format!("oauth_{p}_refresh_token"));
+    let _ = vault::delete_secret(workspace_dir, &format!("oauth_{p}_expires_at"));
+    if matches!(p.as_str(), "instagram" | "facebook") {
+        // One Meta login serves both; disconnecting either removes the shared tokens.
+        for k in ["meta_user_token", "meta_user_expires_at", "meta_page_token", "meta_page_id", "meta_page_name", "meta_ig_user_id", "meta_ig_username"] {
+            let _ = vault::delete_secret(workspace_dir, k);
+        }
+    }
     {
         let conn = db.lock().unwrap();
         conn.execute(
             "UPDATE social_accounts SET connected = 0, authorized = 0, can_publish = 0,
              can_schedule = 0, can_read_comments = 0, can_reply_comments = 0,
              can_read_analytics = 0, audit_status = 'disconnected_by_owner', updated_at = ?1
-             WHERE platform = ?2",
+             WHERE platform = ?2 OR (?2 IN ('instagram','facebook') AND platform IN ('instagram','facebook'))",
             params![Utc::now().to_rfc3339(), p],
         )?;
     }

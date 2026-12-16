@@ -66,6 +66,7 @@ fn main() {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
+            orivon_core::publisher::spawn_publisher_daemon(db.clone(), data_dir.clone());
             orivon_core::autonomous_loop::spawn_autonomous_daemon(db.clone(), data_dir.clone());
             orivon_core::remote_tunnel::spawn_auto_tunnel_if_installed(db, data_dir);
             orivon_api::spawn_lan_discovery_beacon();

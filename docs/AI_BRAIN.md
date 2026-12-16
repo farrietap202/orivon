@@ -137,3 +137,16 @@ Prueba con red real: `$env:ORIVON_TEST_NET=1; cargo test -p orivon-core --test t
 - **Miniatura**: un cuadro del episodio, antes de los subtítulos, con el título en letra grande.
 - El ensamblado final degrada de a una función si algo falla: GPU → CPU, música → sin música,
   subtítulos → sin subtítulos. Si todo falla, recurre al render estático anterior.
+
+## Fase 6: publicación real en redes
+
+Módulo `core/orivon-core/src/publisher.rs`, página **Publicación** en la app.
+
+- **Cola:** cada episodio aprobado crea una publicación por red activada, en el siguiente horario libre de esa red (`hours`, `max_per_day`, zona horaria configurable). Por defecto cada publicación espera la aprobación del dueño (`approval_mode = owner`); en `auto` sale sola.
+- **Publicador:** revisa la cola cada minuto, sube lo que toca, reintenta con espera creciente (15, 30, 60 min…) hasta `max_attempts`, y respeta la parada de emergencia. Si la cuenta no está conectada, espera sin gastar intentos.
+- **YouTube:** subida reanudable (`videos.insert`), Shorts 9:16 por defecto, `containsSyntheticMedia` cuando `ai_label`. Sin la auditoría de la API de Google, los videos quedan privados.
+- **TikTok:** Content Posting API. Modo «Borradores» (bandeja del creador, funciona sin auditoría) o «Directo» (`is_aigc`, privacidad según `creator_info`). PKCE de escritorio con SHA-256 en hex.
+- **Instagram / Facebook:** Facebook Login para empresas; subida reanudable de Reels (`rupload.facebook.com`) desde el archivo local, sin URL pública. Un token de Meta (OAuth o pegado desde el Explorador de la API Graph) conecta ambos; con ID y secreto de la app se convierte en token de 60 días y se renueva solo.
+- **Textos:** el cerebro (tarea ligera) escribe título, descripción, caption y hashtags con el playbook; si falla, se usa una plantilla. El dueño puede editar antes de publicar.
+- **Métricas:** cada 6 h por publicación se leen vistas, likes, comentarios, compartidos y retención (YouTube Analytics, TikTok video.query, Instagram insights) y alimentan `metrics_windows` → aprendizaje (Fase 3).
+- **Pruebas:** `publisher::mock_api_tests` ejecuta las subidas reales contra un servidor falso que valida encabezados, rangos y marcas; `tests/publish_suite.rs` cubre la cola, la migración y las URLs de OAuth.
