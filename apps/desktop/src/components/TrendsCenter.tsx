@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '../lib/api';
 
+type NicheOption = { name: string; promise: string; audience: string; pillars: string[]; tone: string; why_viral: string; score: number; sample_titles: string[] };
 type Charter = { channel_promise: string; audience: string; pillars: string[]; tone: string; banned: string[] };
 type Config = {
   enabled: boolean;
@@ -47,6 +48,7 @@ export function TrendsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
   const [st, setSt] = useState<State | null>(null);
   const [cfg, setCfg] = useState<Config | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [niche, setNiche] = useState<{ options: NicheOption[]; recommended: number; provider: string } | null>(null);
   const [ytKey, setYtKey] = useState('');
   const [showClosed, setShowClosed] = useState(false);
   const [showCharter, setShowCharter] = useState(false);
@@ -209,10 +211,57 @@ export function TrendsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ margin: 0 }}>{tr('Línea editorial', 'Editorial line')}</h3>
+          <span style={{ flex: 1 }} />
+          <button
+            className="btn btn-primary"
+            style={{ marginRight: 8 }}
+            disabled={busy !== null}
+            onClick={() =>
+              run('niche', async () => {
+                setNiche(await apiPost('/api/v1/trends/niche/suggest', {}));
+              })
+            }
+          >
+            {busy === 'niche' && <span className="btn-spin" />}
+            {tr('Elegir nicho viral con IA', 'Pick viral niche with AI')}
+          </button>
           <button className="btn" onClick={() => setShowCharter(!showCharter)}>
             {showCharter ? tr('Cerrar', 'Close') : tr('Editar', 'Edit')}
           </button>
         </div>
+        {niche && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, margin: '10px 0' }}>
+            {niche.options.map((o, i) => (
+              <div key={i} style={{ border: '1px solid ' + (i === niche.recommended ? '#facc15' : 'var(--border)'), borderRadius: 10, padding: 10, fontSize: 13 }}>
+                <div style={{ fontWeight: 700 }}>
+                  {i === niche.recommended ? '⭐ ' : ''}
+                  {o.name} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>· {Math.round(o.score)}/100</span>
+                </div>
+                <div style={{ margin: '4px 0' }}>{o.promise}</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{o.why_viral}</div>
+                <div style={{ fontSize: 12, marginTop: 4 }}>{o.pillars.join(' · ')}</div>
+                <ul style={{ fontSize: 12, margin: '6px 0', paddingLeft: 18 }}>
+                  {o.sample_titles.slice(0, 3).map((t, k) => (
+                    <li key={k}>{t}</li>
+                  ))}
+                </ul>
+                <button
+                  className={i === niche.recommended ? 'btn btn-primary' : 'btn'}
+                  disabled={busy !== null}
+                  onClick={() =>
+                    run('apply', async () => {
+                      await apiPost('/api/v1/trends/niche/apply', o);
+                      setNiche(null);
+                    }, tr('Nicho aplicado: toda la empresa se alinea a él', 'Niche applied: the whole company follows it'))
+                  }
+                >
+                  {tr('Usar este nicho', 'Use this niche')}
+                </button>
+              </div>
+            ))}
+            <div style={{ fontSize: 11, color: 'var(--muted)', gridColumn: '1 / -1' }}>{tr('Propuesto por', 'Proposed by')} {niche.provider}</div>
+          </div>
+        )}
         {!showCharter ? (
           <div style={{ fontSize: 13, marginTop: 8 }}>
             <div>{ch.channel_promise}</div>

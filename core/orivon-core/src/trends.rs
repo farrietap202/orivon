@@ -772,3 +772,104 @@ pub fn take_next_topic(db: &DbPool) -> Result<Option<TopicProposal>> {
 pub fn store_signals_for_test(db: &DbPool, signals: &[TrendSignal]) {
     let _ = store_signals(db, signals);
 }
+
+// ---------------------------------------------------------------------------------------------
+// One viral niche chosen by the AI
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct NicheOption {
+    pub name: String,
+    pub promise: String,
+    pub audience: String,
+    pub pillars: Vec<String>,
+    pub tone: String,
+    pub why_viral: String,
+    pub score: f64,
+    pub sample_titles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct NicheReport {
+    pub options: Vec<NicheOption>,
+    pub recommended: usize,
+    pub provider: String,
+}
+
+/// Asks the brain (strategy route: Claude/Gemini when enabled, else local) for three single-niche
+/// channel concepts grounded in the live trend signals and the owner's reference style.
+pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
+    let signals = recent_signals(db, 72, 40).unwrap_or_default();
+    let listing: String = signals.iter().map(|s| format!("- {} ({}, {})\n", s.term, s.source, s.region)).collect();
+    let style = crate::visuals::get_config(db).style_notes;
+    let resp = crate::brain::think(
+        db,
+        ws,
+        crate::brain::BrainRequest {
+            agent_id: "strategy_director".into(),
+            task: crate::brain::TaskKind::Strategy,
+            system: format!(
+                "Eres el director de estrategia de un canal NUEVO de videos cortos verticales en español (TikTok, Reels, Shorts). \
+                 El canal debe enfocarse en UN SOLO nicho para crecer rápido. Formato visual fijo: animación 2D con tarjetas, \
+                 listas, comparaciones, contadores y un presentador animado (estilo: {style}). \
+                 Propón 3 NICHOS DE CANAL distintos con alto potencial viral y sostenible en 2026, que encajen con ese formato. \
+                 Un nicho es el TEMA GENERAL de todo el canal, del que saldrán cientos de videos (por ejemplo: \
+                 \"IA y herramientas tecnológicas explicadas fácil\", \"Humor de pareja y vida cotidiana\", \"Finanzas personales para jóvenes\"). \
+                 NO propongas títulos de episodios sueltos como nicho. \
+                 Responde SOLO JSON: {{\"options\":[{{\"name\":\"...\",\"promise\":\"una frase\",\"audience\":\"...\",\
+                 \"pillars\":[\"4 a 6 subtemas\"],\"tone\":\"...\",\"why_viral\":\"por qué funciona hoy\",\"score\":0-100,\
+                 \"sample_titles\":[\"3 títulos de ejemplo\"]}}],\"recommended\":0}}"
+            ),
+            prompt: format!("Señales de tendencia observadas (últimas 72 h):\n{listing}\nElige y justifica."),
+            want_json: true,
+        },
+    )
+    .await;
+    anyhow::ensure!(resp.ok, "la IA no respondió: {}", resp.skipped.join(" | "));
+    let j = crate::brain::extract_json(&resp.content).unwrap_or_default();
+    let mut options: Vec<NicheOption> = j["options"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<NicheOption>(v).ok())
+        .filter(|o| !o.name.trim().is_empty())
+        .collect();
+    if options.is_empty() {
+        // broken JSON from a small local model: rescue each well-formed option object
+        for v in crate::brain::extract_objects(&resp.content) {
+            if v.get("name").is_some() && v.get("promise").is_some() {
+                if let Ok(o) = serde_json::from_value::<NicheOption>(v) {
+                    if !o.name.trim().is_empty() && !options.iter().any(|x: &NicheOption| x.name == o.name) {
+                        options.push(o);
+                    }
+                }
+            }
+        }
+    }
+    options.truncate(3);
+    anyhow::ensure!(!options.is_empty(), "la IA no propuso nichos válidos");
+    let best = options.iter().enumerate().max_by(|a, b| a.1.score.partial_cmp(&b.1.score).unwrap_or(std::cmp::Ordering::Equal)).map(|(i, _)| i).unwrap_or(0);
+    let recommended = j["recommended"].as_u64().map(|r| r as usize).filter(|r| *r < options.len()).unwrap_or(best);
+    Ok(NicheReport { options, recommended, provider: format!("{}:{}", resp.provider, resp.model) })
+}
+
+/// Makes the chosen niche the channel's editorial line (everything downstream follows it).
+pub fn apply_niche(db: &DbPool, opt: &NicheOption, actor: &str) -> Result<TrendsConfig> {
+    let mut cfg = get_config(db);
+    cfg.charter.channel_promise = format!("{} — {}", opt.name.trim(), opt.promise.trim());
+    if !opt.audience.trim().is_empty() {
+        cfg.charter.audience = opt.audience.trim().into();
+    }
+    let pillars: Vec<String> = opt.pillars.iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).take(8).collect();
+    if !pillars.is_empty() {
+        cfg.charter.pillars = pillars;
+    }
+    if !opt.tone.trim().is_empty() {
+        cfg.charter.tone = opt.tone.trim().into();
+    }
+    let saved = set_config(db, &cfg, actor)?;
+    crate::security::record_audit(db, actor, "set_channel_niche", "trends", true, &opt.name)?;
+    Ok(saved)
+}

@@ -547,7 +547,14 @@ fn assemble_motion_mp4(
     }
 
     let subs = match opts.captions_ass {
-        Some(ass) => format!("subtitles='{}'", crate::media::ffmpeg_filter_path(ass)),
+        Some(ass) => {
+            // Poppins (bundled) is copied next to the captions so libass can use it.
+            let fonts = ass.parent().map(|p| p.join("fonts")).filter(|p| p.exists());
+            match fonts {
+                Some(fd) => format!("subtitles='{}':fontsdir='{}'", crate::media::ffmpeg_filter_path(ass), crate::media::ffmpeg_filter_path(&fd)),
+                None => format!("subtitles='{}'", crate::media::ffmpeg_filter_path(ass)),
+            }
+        }
         None => {
             let font_size = if height > width { 11 } else { 18 };
             let margin_v = if height > width { 70 } else { 30 };
@@ -952,8 +959,11 @@ fn render_project_media(
     let ass16 = out_dir.join("captions_16x9.ass");
     let ass9 = out_dir.join("captions_9x16.ass");
     let karaoke = media_cfg.karaoke_captions
-        && crate::media::write_karaoke_ass(&ass16, &caption_windows, 1920, 1080).is_ok()
-        && crate::media::write_karaoke_ass(&ass9, &caption_windows, 1080, 1920).is_ok();
+        && crate::media::write_karaoke_ass_at(&ass16, &caption_windows, 1920, 1080, media_cfg.caption_top).is_ok()
+        && crate::media::write_karaoke_ass_at(&ass9, &caption_windows, 1080, 1920, media_cfg.caption_top).is_ok();
+    if karaoke {
+        let _ = crate::media::install_fonts(&out_dir.join("fonts"));
+    }
     if karaoke && media_cfg.brand_watermark {
         let brand = crate::brand::NAME;
         let _ = crate::media::append_watermark(&ass16, brand, 1920, 1080);
@@ -1273,7 +1283,8 @@ pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str
 
     // Phase 5: real stock footage (Pexels) for the scenes Kling did not cover.
     let mcfg = crate::media::get_config(db);
-    if mcfg.stock_clips_enabled && crate::vault::has_secret(workspace_dir, "pexels_api_key") {
+    // The motion-2D (reel) style draws its own scenes; stock footage would break the look.
+    if mcfg.stock_clips_enabled && crate::visuals::get_config(db).style != "motion2d" && crate::vault::has_secret(workspace_dir, "pexels_api_key") {
         let mut used_ids = Vec::new();
         let mut fetched = 0;
         for scene in scenes.iter_mut().filter(|s| s.clip_path.is_none()) {

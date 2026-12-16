@@ -217,6 +217,20 @@ export function BrainCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
             onChange={(e) => setCfg({ ...cfg, claude_cli_daily_cap: Number(e.target.value) })}
             onBlur={() => saveBrain(cfg)}
           />
+          <button
+            className="btn"
+            disabled={busy !== null || !st.claude_cli.installed}
+            onClick={async () => {
+              try {
+                const r = await apiPost<{ message: string }>('/api/v1/brain/claude-login', {});
+                setTestOut((o) => ({ ...o, claude_cli: r.message }));
+              } catch (e: any) {
+                setTestOut((o) => ({ ...o, claude_cli: e.message || String(e) }));
+              }
+            }}
+          >
+            {tr('Iniciar sesión en Claude', 'Sign in to Claude')}
+          </button>
           <button className="btn" disabled={busy !== null || !st.claude_cli.installed} onClick={() => testProvider('claude_cli')}>
             {busy === 'test_claude_cli' && <span className="btn-spin" />}
             {tr('Probar', 'Test')}

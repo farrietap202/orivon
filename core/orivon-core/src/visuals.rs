@@ -39,7 +39,18 @@ pub struct VisualsConfig {
     pub brand_grade: bool,
     pub ai_steps: u32,
     pub max_images_per_video: u32,
+    /// "motion2d": animated cards + presenter (short-form reel look, rendered locally).
+    /// "images": AI images / free photos with camera moves.
+    pub style: String,
+    /// Owner's art direction, injected into the art director (it learns from it).
+    pub style_notes: String,
 }
+
+pub const DEFAULT_STYLE_NOTES: &str = "Estilo reels explicativos (como los ejemplos del dueño): fondo oscuro tecnológico, una idea por escena, \
+titular corto (máx. 6 palabras) con UNA palabra clave resaltada. Usa: list para enumeraciones o rankings (Top N), compare para contrastes \
+(lo malo arriba, lo bueno abajo), counter o stat para cifras y porcentajes, flow para causa → efecto o \"de X a Y\", stamp para mitos, errores o \
+\"no hagas esto\" (verdict bad) y aciertos (verdict good), character para preguntas, reacciones y remates de humor con el personaje Vorti. \
+No repitas el mismo layout en dos escenas seguidas. Humor cotidiano y cercano, lenguaje simple, nada de relleno.";
 
 impl Default for VisualsConfig {
     fn default() -> Self {
@@ -54,6 +65,8 @@ impl Default for VisualsConfig {
             brand_grade: true,
             ai_steps: 8,
             max_images_per_video: 10,
+            style: "motion2d".into(),
+            style_notes: DEFAULT_STYLE_NOTES.into(),
         }
     }
 }
@@ -73,6 +86,13 @@ pub fn set_config(db: &DbPool, cfg: &VisualsConfig, actor: &str) -> Result<Visua
     }
     c.ai_steps = c.ai_steps.clamp(4, 16);
     c.max_images_per_video = c.max_images_per_video.clamp(1, 20);
+    if !["motion2d", "images"].contains(&c.style.as_str()) {
+        c.style = "motion2d".into();
+    }
+    if c.style_notes.trim().is_empty() {
+        c.style_notes = DEFAULT_STYLE_NOTES.into();
+    }
+    c.style_notes = c.style_notes.chars().take(3000).collect();
     {
         let conn = db.lock().unwrap();
         conn.execute(
@@ -728,6 +748,9 @@ pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mu
     if !cfg.enabled {
         return notes;
     }
+    if cfg.style == "motion2d" {
+        return motion2d_scenes(db, ws, title, scenes, &cfg).await;
+    }
     let pending: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.clip_path.is_none()).map(|(i, _)| i).collect();
     if pending.is_empty() {
         return notes;
@@ -856,6 +879,109 @@ pub fn compose_frame(ffmpeg: &Path, src: &Path, out: &Path, w: u32, h: u32, grad
         .unwrap_or(false);
     anyhow::ensure!(ok && out.exists(), "ffmpeg no pudo componer {}", src.display());
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Motion 2D (reel style): art director plans one card per narration line
+// ---------------------------------------------------------------------------------------------
+
+/// Asks the art director (hybrid routing: Claude/Gemini if enabled, else local) for one card per
+/// scene. Returns specs normalized for rendering, plus whether the brain answered.
+pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec], cfg: &VisualsConfig) -> (Vec<crate::motion2d::CardScene>, bool) {
+    use crate::motion2d::{fallback_scene, CardScene};
+    let fallback: Vec<CardScene> = scenes.iter().enumerate().map(|(i, s)| fallback_scene(&s.narration, i)).collect();
+    let listing: String = scenes.iter().enumerate().map(|(i, s)| format!("{}. {}\n", i + 1, s.narration)).collect();
+    let system = format!(
+        "Eres el director de arte de un canal de videos cortos verticales en español. Para cada frase numerada diseña UNA escena animada.\n\
+         GUÍA DE ESTILO DEL DUEÑO:\n{}\n\
+         Layouts posibles: title, list, compare, counter, stat, flow, stamp, character.\n\
+         Campos: layout; headline (máx 6 palabras, en español); highlight (UNA palabra del headline); subtitle (opcional, corto); \
+         items (solo list, 2-5 elementos de máx 4 palabras); left y right (compare: malo/bueno; flow: origen/destino); number y unit (counter/stat, \
+         usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice Vorti, máx 10 palabras); \
+         badge (1-3 letras, opcional).\n\
+         Responde SOLO JSON: {{\"scenes\":[{{\"n\":1,\"layout\":\"...\",\"headline\":\"...\",\"highlight\":\"...\"}}]}}{}",
+        cfg.style_notes,
+        crate::knowledge::context_for(db, crate::brain::TaskKind::Light, title)
+    );
+    let resp = crate::brain::think(
+        db,
+        ws,
+        crate::brain::BrainRequest {
+            agent_id: "art_director".into(),
+            task: crate::brain::TaskKind::Light,
+            system,
+            prompt: format!("Video: {title}\n{listing}"),
+            want_json: true,
+        },
+    )
+    .await;
+    if !resp.ok {
+        return (fallback, false);
+    }
+    let Some(j) = crate::brain::extract_json(&resp.content) else { return (fallback, false) };
+    let items = j["scenes"].as_array().or_else(|| j.as_array()).cloned().unwrap_or_default();
+    let mut out = fallback;
+    let mut got = 0;
+    for (pos, it) in items.into_iter().enumerate() {
+        let n = it["n"].as_u64().or_else(|| it["n"].as_str().and_then(|x| x.trim().parse().ok())).unwrap_or(pos as u64 + 1) as usize;
+        if n == 0 || n > out.len() {
+            continue;
+        }
+        if let Ok(card) = serde_json::from_value::<CardScene>(it.clone()) {
+            out[n - 1] = card.normalized(&scenes[n - 1].narration);
+            got += 1;
+        }
+    }
+    (out, got > 0)
+}
+
+/// Renders every scene without a clip as an animated card clip (in parallel, off the async runtime).
+async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [SceneSpec], cfg: &VisualsConfig) -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(ff) = crate::runtime_tools::resolve_ffmpeg(ws) else {
+        notes.push("motion2d: FFmpeg no está instalado".into());
+        return notes;
+    };
+    let (cards, planned) = plan_cards(db, ws, title, scenes, cfg).await;
+    if !planned {
+        notes.push("motion2d: el director de arte no respondió; se usaron tarjetas automáticas".into());
+    }
+    let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+    let dir = ws.join("motion2d").join(&batch);
+    let jobs: Vec<(usize, crate::motion2d::CardScene, f32)> = scenes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.clip_path.is_none())
+        .map(|(i, s)| (i, cards[i].clone(), (s.duration_sec as f32).clamp(1.5, 12.0)))
+        .collect();
+    let dir2 = dir.clone();
+    let results = tokio::task::spawn_blocking(move || {
+        std::thread::scope(|sc| {
+            let handles: Vec<_> = jobs
+                .iter()
+                .map(|(i, card, dur)| {
+                    let (ff, dir) = (ff.clone(), dir2.clone());
+                    sc.spawn(move || {
+                        let out = dir.join(format!("scene_{}.mp4", i + 1));
+                        (*i, card.layout.clone(), crate::motion2d::render_scene_clip(&ff, card, *dur, 1000 + *i as u64, &dir, &out))
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect::<Vec<_>>()
+        })
+    })
+    .await
+    .unwrap_or_default();
+    for (i, layout, res) in results {
+        match res {
+            Ok(p) => {
+                scenes[i].clip_path = Some(p.to_string_lossy().to_string());
+                notes.push(format!("motion2d: escena {} {layout}", i + 1));
+            }
+            Err(e) => notes.push(format!("motion2d: escena {} falló ({e})", i + 1)),
+        }
+    }
+    notes
 }
 
 /// Owner preview: one image from the chosen source, composed as a final 9:16 frame.

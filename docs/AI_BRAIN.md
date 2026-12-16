@@ -169,3 +169,17 @@ Módulo `core/orivon-core/src/storage.rs`; tarjeta «Ubicación de los datos» e
 - Todo lo que guarda Orivon (base de datos, renders, imágenes, voces, modelos de IA, actualizaciones descargadas, borradores de publicación) vive en una sola carpeta de datos.
 - Un archivo puntero pequeño (`%LOCALAPPDATA%\Orivon\location.json` en Windows, `~/.orivon/location.json` en Mac) indica cuál es. `ORIVON_DATA_DIR` sigue teniendo prioridad para desarrollo y pruebas.
 - Cambiarla desde la app solo deja el cambio pendiente. Al reiniciar, antes de abrir la base de datos, se copia todo, se verifica cada archivo con SHA-256 y la base con `PRAGMA integrity_check`; solo entonces se cambia el puntero y se borra la carpeta anterior. Si algo falla, se sigue usando la carpeta actual y el motivo queda visible en la app.
+
+## Estilo «Animación 2D tipo reels» (motion2d)
+
+Módulo `core/orivon-core/src/motion2d.rs`; selector y guía de estilo en *Calidad de video*.
+
+- Inspirado en los reels de referencia del dueño (explicadores de IA/tecnología y humor cotidiano): fondo oscuro con bokeh, tarjetas con brillo, texto grande arriba con la palabra clave resaltada, un elemento nuevo cada 1–3 s.
+- Layouts: `title`, `list` (Top N con checks), `compare` (malo/bueno), `counter` y `stat` (cifra que sube + barra), `flow` (A → B), `stamp` (✓/✗ sobre un mito o error), `character` (Vorti hablando).
+- **Vorti**: presentador propio del canal (cabeza redonda, antena con la espiral de Vórtica, sudadera magenta→violeta); parpadea, habla y cambia de ánimo.
+- El **director de arte** (tarea ligera del cerebro: Claude/Gemini en modo híbrido, si no la IA local) elige un layout por frase siguiendo la **guía de estilo** editable; el playbook aprendido también se le inyecta. Si no responde, se usan tarjetas automáticas.
+- Render local con tiny-skia (Poppins, OFL) a 15 fps, codificado por FFmpeg; las escenas se renderizan en paralelo. Subtítulos arriba con Poppins ExtraBold.
+
+## Nicho único elegido por la IA
+
+*Tendencias → Elegir nicho viral con IA*: el director de estrategia analiza las señales reales de 72 h y la guía de estilo, propone 3 nichos de canal con pilares y títulos de ejemplo y recomienda uno. Al aplicarlo, la línea editorial (promesa, audiencia, pilares, tono) queda alineada y todos los agentes la siguen.

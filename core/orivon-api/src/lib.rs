@@ -1615,6 +1615,27 @@ async fn office_snapshot_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
     Ok(Json(snapshot))
 }
 
+async fn claude_login_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let msg = orivon_core::brain::open_claude_login(&st.db).map_err(|e| err_resp(StatusCode::CONFLICT, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true, "message": msg })))
+}
+
+async fn niche_suggest_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<orivon_core::trends::NicheReport>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::trends::suggest_niche(&st.db, &st.workspace_dir).await.map(Json).map_err(|e| err_resp(StatusCode::CONFLICT, format!("{e:#}")))
+}
+
+async fn niche_apply_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<orivon_core::trends::NicheOption>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let cfg = orivon_core::trends::apply_niche(&st.db, &body, "owner").map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true, "charter": cfg.charter })))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1690,6 +1711,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/gemini/consult", post(consult_gemini_brain_ep))
         .route("/api/v1/brain", get(get_brain_ep).post(set_brain_ep))
         .route("/api/v1/brain/test", post(test_brain_ep))
+        .route("/api/v1/brain/claude-login", post(claude_login_ep))
         .route("/api/v1/kling", get(get_kling_ep).post(set_kling_ep))
         .route("/api/v1/kling/test", post(test_kling_ep))
         .route("/api/v1/knowledge", get(get_knowledge_ep).post(set_knowledge_ep))
@@ -1703,6 +1725,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/trends/produce", post(produce_trend_ep))
         .route("/api/v1/media", get(get_media_ep).post(set_media_ep))
         .route("/api/v1/office", get(office_snapshot_ep))
+        .route("/api/v1/trends/niche/suggest", post(niche_suggest_ep))
+        .route("/api/v1/trends/niche/apply", post(niche_apply_ep))
         .route("/api/v1/storage", get(get_storage_ep))
         .route("/api/v1/storage/move", post(storage_move_ep))
         .route("/api/v1/storage/cancel", post(storage_cancel_ep))

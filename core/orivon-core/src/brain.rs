@@ -420,6 +420,31 @@ fn log_call(db: &DbPool, req: &BrainRequest, provider: &str, model: &str, ok: bo
 }
 
 /// Routes a task through the configured providers until one answers.
+/// Providers paused after a login/quota failure, so every task does not retry them (and wait)
+/// until the owner fixes it. A successful "Probar" clears the pause.
+static COOLDOWN: std::sync::Mutex<Vec<(String, Instant)>> = std::sync::Mutex::new(Vec::new());
+const COOLDOWN_SECS: u64 = 15 * 60;
+
+fn in_cooldown(provider: &str) -> bool {
+    let mut c = COOLDOWN.lock().unwrap();
+    c.retain(|(_, t)| t.elapsed().as_secs() < COOLDOWN_SECS);
+    c.iter().any(|(p, _)| p == provider)
+}
+
+fn set_cooldown(provider: &str, msg: &str) {
+    let l = msg.to_lowercase();
+    let persistent = l.contains("sesión iniciada") || l.contains("límite de uso") || l.contains("not logged in") || l.contains("api key") || l.contains("401") || l.contains("429") || l.contains("quota");
+    if persistent {
+        let mut c = COOLDOWN.lock().unwrap();
+        c.retain(|(p, _)| p != provider);
+        c.push((provider.to_string(), Instant::now()));
+    }
+}
+
+pub fn clear_cooldown(provider: &str) {
+    COOLDOWN.lock().unwrap().retain(|(p, _)| p != provider);
+}
+
 pub async fn think(db: &DbPool, workspace_dir: &Path, req: BrainRequest) -> BrainResponse {
     let started = Instant::now();
     if security::is_emergency_stop(db).unwrap_or(false) {
@@ -438,6 +463,10 @@ pub async fn think(db: &DbPool, workspace_dir: &Path, req: BrainRequest) -> Brai
     for provider in cfg.route_for(req.task) {
         if !cfg.enabled(&provider) {
             skipped.push(format!("{provider}: disabled"));
+            continue;
+        }
+        if in_cooldown(&provider) {
+            skipped.push(format!("{provider}: en pausa por un error de sesión o límite (se reintenta en 15 min)"));
             continue;
         }
         if let Some(cap) = cfg.daily_cap(&provider) {
@@ -475,6 +504,7 @@ pub async fn think(db: &DbPool, workspace_dir: &Path, req: BrainRequest) -> Brai
             }
             Err(e) => {
                 let msg = e.to_string();
+                set_cooldown(&provider, &msg);
                 log_call(db, &req, &provider, "", false, ms, 0, None, &msg);
                 skipped.push(format!("{provider}: {}", msg.chars().take(160).collect::<String>()));
             }
@@ -546,6 +576,10 @@ async fn run_cli(path: &Path, args: &[String], stdin_text: &str, cwd: &Path, tim
         .map_err(|_| anyhow::anyhow!("timed out after {}s", timeout.as_secs()))??;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     if !out.status.success() {
+        // CLIs that print a JSON result even when failing (Claude Code does): show its message.
+        if let Some(msg) = cli_json_error(&stdout) {
+            anyhow::bail!("{msg}");
+        }
         let stderr = String::from_utf8_lossy(&out.stderr);
         let detail = if stderr.trim().is_empty() { stdout.trim().to_string() } else { stderr.trim().to_string() };
         anyhow::bail!("exit {}: {}", out.status.code().unwrap_or(-1), detail.chars().take(300).collect::<String>());
@@ -555,6 +589,60 @@ async fn run_cli(path: &Path, args: &[String], stdin_text: &str, cwd: &Path, tim
 
 fn sandbox_dir(workspace_dir: &Path) -> PathBuf {
     workspace_dir.join("brain_sandbox")
+}
+
+/// Opens a terminal running Claude Code so the owner can sign in with /login (subscription).
+pub fn open_claude_login(db: &DbPool) -> Result<String> {
+    let cfg = get_config(db);
+    let path = find_cli("claude", &cfg.claude_cli_path).ok_or_else(|| anyhow::anyhow!("Claude Code no está instalado. Instálalo con: winget install Anthropic.ClaudeCode"))?;
+    let p = path.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/c", "start", "Claude Code - iniciar sesion", "cmd", "/k"])
+            .arg(&p)
+            .spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("osascript")
+            .args(["-e", &format!("tell application \"Terminal\" to do script \"'{}'\"", p.replace('\'', "'\\''")), "-e", "tell application \"Terminal\" to activate"])
+            .spawn()?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("x-terminal-emulator").args(["-e", &p]).spawn()?;
+    }
+    Ok("Se abrió Claude Code en una terminal: escribe /login, entra con tu cuenta y luego cierra la terminal.".into())
+}
+
+/// Turns a CLI JSON error result into a clear message (e.g. Claude Code not logged in).
+pub fn cli_json_error(stdout: &str) -> Option<String> {
+    let start = stdout.find('{')?;
+    let v: serde_json::Value = serde_json::from_str(stdout[start..].trim())
+        .ok()
+        .or_else(|| stdout.lines().rev().find_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok()))?;
+    if !v.get("is_error").and_then(|b| b.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let result = v.get("result").and_then(|r| r.as_str()).unwrap_or("");
+    let api_error = v.get("api_error").and_then(|r| r.as_str()).unwrap_or("");
+    Some(friendly_claude_error(result, api_error))
+}
+
+/// Owner-facing explanation for the usual Claude Code failures.
+pub fn friendly_claude_error(result: &str, api_error: &str) -> String {
+    let l = result.to_lowercase();
+    if api_error == "no_credential" || l.contains("not logged in") || l.contains("/login") {
+        return "Claude Code no tiene la sesión iniciada. Pulsa «Iniciar sesión en Claude»: se abre una terminal con Claude Code; escribe /login y entra con tu cuenta de Claude Pro o Max. Después vuelve a pulsar Probar.".into();
+    }
+    if l.contains("limit") && (l.contains("usage") || l.contains("reached") || l.contains("reset")) {
+        return format!("Llegaste al límite de uso de tu suscripción de Claude por ahora ({result}). Orivon usará el siguiente proveedor hasta que se renueve.");
+    }
+    if l.contains("model") && (l.contains("not found") || l.contains("invalid") || l.contains("not available") || l.contains("issue with the selected model")) {
+        return format!("El modelo de Claude configurado no está disponible para tu cuenta ({result}). Elige otro modelo en Cerebro IA.");
+    }
+    format!("Claude Code respondió con error: {}", if result.is_empty() { api_error } else { result })
 }
 
 /// Parses `claude -p --output-format json` output.
@@ -575,7 +663,13 @@ pub fn parse_claude_cli_json(stdout: &str) -> Result<(String, Option<f64>)> {
         v
     };
     if v.get("is_error").and_then(|b| b.as_bool()).unwrap_or(false) {
-        anyhow::bail!("Claude CLI error: {}", v.get("result").and_then(|r| r.as_str()).unwrap_or("unknown"));
+        anyhow::bail!(
+            "{}",
+            friendly_claude_error(
+                v.get("result").and_then(|r| r.as_str()).unwrap_or(""),
+                v.get("api_error").and_then(|r| r.as_str()).unwrap_or("")
+            )
+        );
     }
     let text = v.get("result").and_then(|r| r.as_str()).unwrap_or("").to_string();
     let cost = v.get("total_cost_usd").and_then(|c| c.as_f64());
@@ -854,6 +948,9 @@ pub async fn test_provider(db: &DbPool, workspace_dir: &Path, provider: &str, pr
     let ms = t0.elapsed().as_millis() as u64;
     match res {
         Ok(a) => {
+            if !a.content.trim().is_empty() {
+                clear_cooldown(provider);
+            }
             log_call(db, &req, provider, &a.model, !a.content.trim().is_empty(), ms, a.content.len(), a.cost_usd, "");
             BrainResponse { ok: !a.content.trim().is_empty(), provider: provider.into(), model: a.model, content: a.content, latency_ms: ms, cost_usd: a.cost_usd, skipped }
         }
@@ -863,4 +960,45 @@ pub async fn test_provider(db: &DbPool, workspace_dir: &Path, provider: &str, pr
             BrainResponse { ok: false, provider: provider.into(), model: String::new(), content: String::new(), latency_ms: ms, cost_usd: None, skipped }
         }
     }
+}
+
+/// Recovers every well-formed JSON object inside a possibly broken model answer (local models
+/// sometimes mix quote styles or glue several JSON fragments). Objects are returned outermost
+/// first; nested ones are included too, so callers filter by the keys they need.
+pub fn extract_objects(text: &str) -> Vec<serde_json::Value> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    for start in 0..bytes.len() {
+        if bytes[start] != b'{' {
+            continue;
+        }
+        let (mut depth, mut in_str, mut esc) = (0i32, false, false);
+        for (i, &b) in bytes.iter().enumerate().skip(start) {
+            if in_str {
+                if esc {
+                    esc = false;
+                } else if b == b'\\' {
+                    esc = true;
+                } else if b == b'"' {
+                    in_str = false;
+                }
+                continue;
+            }
+            match b {
+                b'"' => in_str = true,
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text[start..=i]) {
+                            out.push(v);
+                        }
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
 }

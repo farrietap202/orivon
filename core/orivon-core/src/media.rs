@@ -31,6 +31,8 @@ pub struct MediaConfig {
     pub stock_clips_enabled: bool,
     pub stock_max_per_video: u32,
     pub thumbnail_text: bool,
+    /// Captions at the top of the frame (short-form reel style) instead of the bottom.
+    pub caption_top: bool,
     /// Small brand name in the top corner of the burned-in captions layer.
     pub brand_watermark: bool,
 }
@@ -47,6 +49,7 @@ impl Default for MediaConfig {
             stock_clips_enabled: true,
             stock_max_per_video: 4,
             thumbnail_text: true,
+            caption_top: true,
             brand_watermark: true,
         }
     }
@@ -456,13 +459,37 @@ pub fn caption_chunks(text: &str) -> Vec<String> {
 /// Short-form captions: 2–3 word chunks with a pop-in, timed inside each scene's voice window
 /// proportionally to their length. `scene_windows` = (start, end, text) of the spoken part.
 pub fn write_karaoke_ass(path: &Path, scene_windows: &[(f64, f64, String)], width: u32, height: u32) -> Result<()> {
+    write_karaoke_ass_at(path, scene_windows, width, height, false)
+}
+
+/// Copies the bundled Poppins fonts into `dir` (for libass via fontsdir).
+pub fn install_fonts(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for (name, bytes) in crate::motion2d::FONT_FILES {
+        let p = dir.join(name);
+        if !p.exists() {
+            std::fs::write(p, bytes)?;
+        }
+    }
+    Ok(())
+}
+
+/// Karaoke captions; `top` puts them in the upper band (reel style, keyword highlighted).
+pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], width: u32, height: u32, top: bool) -> Result<()> {
     let vertical = height > width;
     let font_size = if vertical { (height as f64 * 0.052).round() } else { (height as f64 * 0.075).round() };
-    let margin_v = if vertical { (height as f64 * 0.30).round() } else { (height as f64 * 0.12).round() };
+    let margin_v = if top {
+        (height as f64 * if vertical { 0.12 } else { 0.08 }).round()
+    } else if vertical {
+        (height as f64 * 0.30).round()
+    } else {
+        (height as f64 * 0.12).round()
+    };
+    let align = if top { 8 } else { 2 };
     let mut s = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Pop,Arial Black,{font_size},&H00FFFFFF,&H0000E5FF,&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},2,60,60,{margin_v},1\n\n\
+         Style: Pop,Poppins ExtraBold,{font_size},&H00FFFFFF,&H0000E5FF,&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},{align},60,60,{margin_v},1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
         outline = (font_size * 0.09).round(),
         shadow = (font_size * 0.05).round(),

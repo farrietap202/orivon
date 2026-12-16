@@ -12,6 +12,8 @@ type Config = {
   brand_grade: boolean;
   ai_steps: number;
   max_images_per_video: number;
+  style: string;
+  style_notes: string;
 };
 type Status = {
   local_ai_supported: boolean;
@@ -31,6 +33,7 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
   const [busy, setBusy] = useState<string | null>(null);
   const [text, setText] = useState('A hummingbird hovering in front of a red flower, wings frozen mid-beat, macro shot');
   const [sample, setSample] = useState<{ url: string; label: string } | null>(null);
+  const [notes, setNotes] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -89,7 +92,31 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
 
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>{tr('Imágenes de las escenas', 'Scene images')}</h3>
+      <h3 style={{ marginTop: 0 }}>{tr('Estilo visual de los videos', 'Video visual style')}</h3>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13, marginBottom: 8 }}>
+        <select value={cfg.style} onChange={(e) => save({ ...cfg, style: e.target.value })}>
+          <option value="motion2d">{tr('Animación 2D tipo reels (tarjetas + Vorti)', '2D reel animation (cards + Vorti)')}</option>
+          <option value="images">{tr('Imágenes IA / fotos reales con movimiento', 'AI images / real photos with motion')}</option>
+        </select>
+        <span style={small}>
+          {cfg.style === 'motion2d'
+            ? tr('Tarjetas animadas, listas Top N, comparaciones, contadores, sellos ✓/✗ y el presentador Vorti; subtítulos arriba. Se genera en tu PC, gratis.', 'Animated cards, Top N lists, comparisons, counters, ✓/✗ stamps and the Vorti presenter; captions on top. Rendered on your PC, free.')
+            : tr('Cada escena usa una imagen de IA local o una foto libre.', 'Each scene uses a local AI image or a free photo.')}
+        </span>
+      </div>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>{tr('Guía de estilo (la IA la sigue y aprende de ella)', 'Style guide (the AI follows and learns from it)')}</div>
+      <textarea
+        rows={5}
+        style={{ width: '100%', marginTop: 4, fontSize: 12 }}
+        value={notes ?? cfg.style_notes}
+        onChange={(e) => setNotes(e.target.value)}
+      />
+      {notes !== null && notes !== cfg.style_notes && (
+        <button className="btn btn-primary" style={{ marginTop: 6 }} onClick={() => save({ ...cfg, style_notes: notes }).then(() => setNotes(null))}>
+          {tr('Guardar guía de estilo', 'Save style guide')}
+        </button>
+      )}
+      <h3>{tr('Imágenes de las escenas', 'Scene images')}</h3>
       <div style={small}>
         {tr(
           'Cada escena sin clip de video recibe una imagen real: generada por IA en tu tarjeta gráfica (gratis y privado) o una foto libre de Wikimedia Commons, NASA o Pexels. Solo se usan licencias que permiten uso comercial, y los créditos se agregan a la descripción.',
