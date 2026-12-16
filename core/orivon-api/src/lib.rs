@@ -631,8 +631,27 @@ async fn autonomy_status_ep(
     let cadence = scheduler::get_costa_rica_cadence(Utc::now());
     Ok(Json(serde_json::json!({
         "autonomy_enabled": enabled,
-        "cadence": cadence
+        "cadence": cadence,
+        "episodes_per_day": autonomous_loop::episodes_per_day(&st.db),
+        "produced_today": autonomous_loop::produced_today(&st.db),
+        "upcoming_posts": autonomous_loop::upcoming_posts(&st.db),
     })))
+}
+
+#[derive(Deserialize)]
+struct AutonomyConfigReq {
+    episodes_per_day: u32,
+}
+
+async fn autonomy_config_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<AutonomyConfigReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let n = autonomous_loop::set_episodes_per_day(&st.db, body.episodes_per_day, "owner")
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "episodes_per_day": n })))
 }
 
 #[derive(Deserialize)]
@@ -1586,6 +1605,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/updates/install", post(install_update_ep))
         .route("/api/v1/autonomy/status", get(autonomy_status_ep))
         .route("/api/v1/autonomy/toggle", post(autonomy_toggle_ep))
+        .route("/api/v1/autonomy/config", post(autonomy_config_ep))
         .route("/api/v1/autonomy/tick", post(autonomy_tick_ep))
         .route("/api/v1/vectors/search", get(vector_search_ep))
         .route("/api/v1/vault/status", get(vault_status_ep))

@@ -95,7 +95,9 @@ fn test_evolution_rollback_and_cr_weekend_guard() {
 
     let sun_utc = Utc.with_ymd_and_hms(2026, 12, 20, 18, 0, 0).unwrap();
     let cad = scheduler::get_costa_rica_cadence(sun_utc);
-    assert!(!cad.heavy_production_allowed);
+    // Weekends produce too now; the daily quota (episodes_per_day) is the limit.
+    assert!(cad.heavy_production_allowed);
+    assert!(cad.operational_phase.contains("Fin de semana"));
 }
 
 #[test]

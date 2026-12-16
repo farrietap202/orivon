@@ -13,5 +13,5 @@
 
 ## Pendientes (2026-12-15)
 
-- [ ] CI `python-services`: falla al instalar el paquete (setuptools "Multiple top-level packages discovered in a flat-layout"). Declarar los paquetes en `services/pyproject.toml`.
-- [ ] CI `Security & Secret Scan`: cargo-audit reporta 1 vulnerabilidad en una dependencia de Rust (actualizarla o justificarla) y el job no puede publicar resultados ("Resource not accessible by integration": faltan permisos `security-events: write`).
+- [x] CI `python-services`: falla al instalar el paquete (setuptools "Multiple top-level packages discovered in a flat-layout"). Declarar los paquetes en `services/pyproject.toml`.
+- [x] CI `Security & Secret Scan`: cargo-audit reporta 1 vulnerabilidad en una dependencia de Rust (actualizarla o justificarla) y el job no puede publicar resultados ("Resource not accessible by integration": faltan permisos `security-events: write`).

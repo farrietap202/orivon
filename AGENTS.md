@@ -12,7 +12,7 @@ This repository maintains persistent state across `PROJECT_STATE.md`, `ROADMAP.m
 - **04 — CTO** (`cto`): Hardware profiles, local model routing, node health, stability & crash recovery.
 
 ### Strategy & Research Department
-- **05 — Strategy Director** (`strategy_director`): Brand positioning for VektorLab and long-term editorial pillars.
+- **05 — Strategy Director** (`strategy_director`): Brand positioning for Vórtica and long-term editorial pillars.
 - **06 — Niche Researcher** (`niche_researcher`): International demand, sustainability, animation feasibility, low-risk niches.
 - **07 — Trend Researcher** (`trend_researcher`): Emerging topics from authorized sources without chasing short-lived noise.
 - **08 — Competitor Analyst** (`competitor_analyst`): Public format & pacing analysis without copying content.

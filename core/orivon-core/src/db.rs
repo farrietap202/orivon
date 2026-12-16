@@ -402,6 +402,8 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
     // Phase 5: media quality (voice, stock clips, captions, music, thumbnails)
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN media_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    // Daily production quota for the autonomous loop
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN episodes_per_day INTEGER NOT NULL DEFAULT 2", []);
     // Visuals: local AI images + free photos
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN visuals_config_json TEXT NOT NULL DEFAULT '{}'", []);
     // Phase 6: real publishing queue

@@ -132,7 +132,8 @@ fn test_full_enterprise_end_to_end() {
     // 7. Costa Rica Scheduler & Duplicate Prevention
     let wed_utc = Utc.with_ymd_and_hms(2026, 12, 16, 18, 0, 0).unwrap();
     let cadence = scheduler::get_costa_rica_cadence(wed_utc);
-    assert!(!cadence.heavy_production_allowed);
+    // Production is daily now (gated by the episodes_per_day quota), not by weekday.
+    assert!(cadence.heavy_production_allowed);
     let _post = scheduler::schedule_post(&pool, &proj.id, "youtube", wed_utc, "Wed_Release", None).unwrap();
     assert!(scheduler::schedule_post(&pool, &proj.id, "youtube", wed_utc, "Wed_Release", None).is_err());
 

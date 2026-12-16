@@ -1,3 +1,5 @@
+> **Actualizado 2026-12-16:** la marca de medios ahora es **Vórtica** (ver docs/BRAND.md). Las menciones a VektorLab abajo son históricas.
+
 # Orivon & VektorLab — Brand Manual
 
 ## 1. Two Distinct Brands

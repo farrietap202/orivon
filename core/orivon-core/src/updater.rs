@@ -392,6 +392,14 @@ pub async fn download_and_install_update(
 
     let updates_dir = workspace_dir.join("updates");
     std::fs::create_dir_all(&updates_dir)?;
+    // Old installers piled up (≈35–55 MB each): keep only the one being installed now.
+    if let Ok(rd) = std::fs::read_dir(&updates_dir) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy() != safe_name.as_str() && e.path().is_file() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
     let out_path = updates_dir.join(&safe_name);
     std::fs::write(&out_path, &bytes)?;
 

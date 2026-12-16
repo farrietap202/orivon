@@ -32,6 +32,48 @@ pub fn is_autonomy_enabled(db: &DbPool) -> bool {
         .unwrap_or(true)
 }
 
+/// Episodes the autonomous loop produces per day (Costa Rica day). Default 2.
+pub fn episodes_per_day(db: &DbPool) -> u32 {
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT episodes_per_day FROM company_state WHERE id = 1", [], |r| r.get::<_, i64>(0))
+        .map(|v| v.clamp(0, 24) as u32)
+        .unwrap_or(2)
+}
+
+pub fn set_episodes_per_day(db: &DbPool, n: u32, actor: &str) -> Result<u32> {
+    let n = n.min(24);
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE company_state SET episodes_per_day = ?1, updated_at = ?2 WHERE id = 1",
+            rusqlite::params![n as i64, Utc::now().to_rfc3339()],
+        )?;
+    }
+    security::record_audit(db, actor, "set_episodes_per_day", "daemon", true, &n.to_string())?;
+    Ok(n)
+}
+
+/// Episodes created since local (Costa Rica) midnight.
+pub fn produced_today(db: &DbPool) -> u32 {
+    let cr = Utc::now().with_timezone(&Costa_Rica);
+    let start = cr.date_naive().and_hms_opt(0, 0, 0).and_then(|n| n.and_local_timezone(Costa_Rica).earliest());
+    let Some(start) = start else { return 0 };
+    let since = start.with_timezone(&Utc).to_rfc3339();
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT COUNT(*) FROM projects WHERE created_at >= ?1", [since], |r| r.get::<_, i64>(0)).unwrap_or(0) as u32
+}
+
+/// Posts still waiting to go out (approval or schedule).
+pub fn upcoming_posts(db: &DbPool) -> u32 {
+    let conn = db.lock().unwrap();
+    conn.query_row(
+        "SELECT COUNT(*) FROM scheduled_posts WHERE status IN ('awaiting_approval', 'queued')",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap_or(0) as u32
+}
+
 pub fn set_autonomy_enabled(db: &DbPool, enabled: bool, actor: &str) -> Result<()> {
     {
         let conn = db.lock().unwrap();
@@ -87,24 +129,40 @@ pub async fn run_autonomous_tick(
         });
     }
 
-    if !force_production && !cadence.heavy_production_allowed {
-        orchestrator::publish_event(
-            db,
-            "autonomy.passive_monitor",
-            "coo",
-            serde_json::json!({"phase": cadence.operational_phase}),
-        )?;
-        return Ok(AutonomyTickReport {
+    // Daily quota instead of the old weekday window (which produced every 15 min on Mon/Tue and
+    // nothing the rest of the week). Also stop when the publishing queue is already full.
+    let quota = episodes_per_day(db);
+    let today = produced_today(db);
+    let backlog = upcoming_posts(db);
+    let skip = if quota == 0 {
+        Some("Producción automática desactivada (0 episodios por día)".to_string())
+    } else if today >= quota {
+        Some(format!("Cuota diaria alcanzada ({today}/{quota} episodios hoy)"))
+    } else if backlog >= quota.max(1) * 3 * 3 {
+        Some(format!("Cola de publicación llena ({backlog} publicaciones pendientes)"))
+    } else {
+        None
+    };
+    if !force_production {
+        if let Some(reason) = skip {
+            orchestrator::publish_event(
+                db,
+                "autonomy.passive_monitor",
+                "coo",
+                serde_json::json!({"phase": cadence.operational_phase, "reason": reason}),
+            )?;
+            return Ok(AutonomyTickReport {
             executed: false,
-            reason: format!("Passive window ({}) — no heavy production started without owner override", cadence.operational_phase),
-            costa_rica_phase: cadence.operational_phase,
-            llm_provider_used: "none".into(),
-            project_id: None,
-            quality_score: None,
-            verdict: None,
-            scheduled_platform: None,
-            originality_max_sim: None,
-        });
+                reason,
+                costa_rica_phase: cadence.operational_phase,
+                llm_provider_used: "none".into(),
+                project_id: None,
+                quality_score: None,
+                verdict: None,
+                scheduled_platform: None,
+                originality_max_sim: None,
+            });
+        }
     }
 
     let cr_wd = Utc::now().with_timezone(&Costa_Rica).weekday();
@@ -241,6 +299,8 @@ pub async fn run_autonomous_tick(
 
 pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
     tokio::spawn(async move {
+        // Local brain ready from the start (Ollama often does not launch by itself after a reboot).
+        crate::local_llm::ensure_ollama().await;
         let mut interval = tokio::time::interval(Duration::from_secs(900));
         // Skip immediate startup tick so booting stays instantaneous
         interval.tick().await;

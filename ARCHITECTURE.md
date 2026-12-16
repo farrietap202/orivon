@@ -39,4 +39,4 @@ Orivon is structured as a local-first, modular multi-platform enterprise operati
 3. **Pure-Rust Deterministic Media Fallback**: Even before optional external tools (FFmpeg/Blender/ComfyUI) are installed, `orivon-core` can synthesize valid playable baseline H.264/MP4-compatible or MJPEG-in-MP4/ISO-BMFF video + PCM/WAV/MP4 audio + valid PNG thumbnails so the full production, inspection, and quality pipeline is testable offline out of the box, and upgrades seamlessly to FFmpeg/ComfyUI/Blender when present.
 4. **Dual-Brand Separation**:
    - **Orivon**: Software OS / enterprise control plane.
-   - **VektorLab**: Flagship autonomous media brand (*Visual Science & Hidden Phenomena*).
+   - **Vórtica**: Flagship autonomous media brand (*Lo que gira sin que lo veas*; formerly VektorLab / PrismaOculto).

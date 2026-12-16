@@ -22,3 +22,8 @@ ml = [
     "soundfile>=0.12.1",
     "numpy>=1.26.0",
 ]
+
+# The folder itself is the "services" package (app.py uses relative imports).
+[tool.setuptools]
+package-dir = { "services" = "." }
+packages = ["services", "services.ai", "services.analytics", "services.audio", "services.learning", "services.publishing", "services.video"]

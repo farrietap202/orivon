@@ -565,11 +565,28 @@ export function App() {
             {autonomy && (
               <div className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ margin: 0 }}>{tr('Bucle de Operación Autónoma (Lun–Mié CR)', 'Autonomous Operation Loop (Mon–Wed CR)')}</h3>
+                  <h3 style={{ margin: 0 }}>{tr('Bucle de Operación Autónoma (todos los días)', 'Autonomous Operation Loop (daily)')}</h3>
                   <span className="badge">{autonomy.autonomy_enabled ? tr('DEMONIO ACTIVO', 'DAEMON ACTIVE') : tr('EN PAUSA', 'PAUSED')}</span>
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-                  {autonomy.cadence?.operational_phase} • {tr('Ventana de Producción Pesada:', 'Heavy Production Window:')} {autonomy.cadence?.heavy_production_allowed ? tr('Sí', 'Yes') : tr('No (Jue–Dom pasivo)', 'No (Thu–Sun passive)')}
+                  {autonomy.cadence?.operational_phase} • {tr('Hoy:', 'Today:')} {autonomy.produced_today ?? 0}/{autonomy.episodes_per_day ?? 2} {tr('episodios', 'episodes')} • {tr('En cola:', 'Queued:')} {autonomy.upcoming_posts ?? 0}
+                </div>
+                <div style={{ fontSize: 12, marginTop: 6, display: 'flex', gap: 6, alignItems: 'center' }}>
+                  {tr('Episodios por día:', 'Episodes per day:')}
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    style={{ width: 60 }}
+                    defaultValue={autonomy.episodes_per_day ?? 2}
+                    onBlur={(e) =>
+                      runAction('autonomy_quota', async () => {
+                        await apiPost('/api/v1/autonomy/config', { episodes_per_day: Math.max(0, Math.min(24, parseInt(e.target.value, 10) || 0)) });
+                        await refreshCurrent('dashboard');
+                      }, tr('Cuota diaria guardada', 'Daily quota saved'))
+                    }
+                  />
+                  <span style={{ color: 'var(--muted)' }}>{tr('0 = solo cuando pulses “Ejecutar ciclo”', '0 = only when you press “Run cycle”')}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                   <button

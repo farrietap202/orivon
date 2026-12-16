@@ -9,6 +9,78 @@ pub struct LocalLlmResponse {
     pub live_daemon_used: bool,
 }
 
+static LAST_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// True when the Ollama server answers on 127.0.0.1:11434.
+pub async fn ollama_up() -> bool {
+    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(2)).build() else { return false };
+    matches!(c.get("http://127.0.0.1:11434/api/version").send().await, Ok(r) if r.status().is_success())
+}
+
+/// Starts Ollama when it is installed but not running (e.g. after a reboot it did not launch),
+/// then waits up to ~25 s for it. On Windows the tray app is preferred because it applies the
+/// owner's Ollama settings (model folder, etc.). Never starts it more than once a minute.
+pub async fn ensure_ollama() -> bool {
+    if ollama_up().await {
+        return true;
+    }
+    let recently = LAST_START.lock().unwrap().map(|t| t.elapsed() < Duration::from_secs(60)).unwrap_or(false);
+    if !recently {
+        *LAST_START.lock().unwrap() = Some(std::time::Instant::now());
+        let started = start_ollama_process();
+        tracing::info!("ollama was down; start attempted: {started}");
+        if !started {
+            return false;
+        }
+    }
+    for _ in 0..25 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if ollama_up().await {
+            return true;
+        }
+    }
+    false
+}
+
+/// Ollama must outlive Orivon and never hold Orivon's console/pipes open.
+fn detached(mut c: std::process::Command) -> std::process::Command {
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c
+}
+
+fn start_ollama_process() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(la) = std::env::var("LOCALAPPDATA") {
+            let dir = std::path::Path::new(&la).join("Programs").join("Ollama");
+            let app = dir.join("ollama app.exe");
+            if app.exists() && detached(std::process::Command::new(&app)).spawn().is_ok() {
+                return true;
+            }
+            let exe = dir.join("ollama.exe");
+            if exe.exists() {
+                return detached(crate::hardware::quiet_cmd(&exe)).arg("serve").spawn().is_ok();
+            }
+        }
+        false
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if std::process::Command::new("open").args(["-a", "Ollama"]).status().map(|s| s.success()).unwrap_or(false) {
+            return true;
+        }
+        ["/usr/local/bin/ollama", "/opt/homebrew/bin/ollama"]
+            .iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .map(|p| detached(std::process::Command::new(p)).arg("serve").spawn().is_ok())
+            .unwrap_or(false)
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        detached(std::process::Command::new("ollama")).arg("serve").spawn().is_ok()
+    }
+}
+
 /// Probes Ollama (`127.0.0.1:11434`) or llama.cpp (`127.0.0.1:8080`) and falls back transparently
 /// to deterministic structured local synthesis when no local inference daemon is running.
 pub async fn generate_local_reasoning(
@@ -18,7 +90,8 @@ pub async fn generate_local_reasoning(
     user_prompt: &str,
 ) -> LocalLlmResponse {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        // A cold 7B model load (e.g. right after image generation freed the GPU) can take a while.
+        .timeout(Duration::from_secs(180))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 

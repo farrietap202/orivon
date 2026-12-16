@@ -515,6 +515,7 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
 // ---------------------------------------------------------------------------------------------
 
 async fn call_local(cfg: &BrainConfig, req: &BrainRequest) -> Result<ProviderAnswer> {
+    local_llm::ensure_ollama().await;
     let mut r = local_llm::generate_local_reasoning("ollama", &cfg.local_model, &req.system, &req.prompt).await;
     if !r.live_daemon_used && cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME {
         // The house model may have been removed from Ollama: fall back to its base model.

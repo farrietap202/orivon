@@ -36,11 +36,13 @@ pub struct ScheduledPost {
 pub fn get_costa_rica_cadence(now_utc: DateTime<Utc>) -> WeeklyCadenceStatus {
     let cr_now = now_utc.with_timezone(&Costa_Rica);
     let wd = cr_now.weekday();
+    // Production now runs every day under a daily quota (see autonomous_loop::episodes_per_day);
+    // the weekday only labels the week's focus.
     let (phase, heavy) = match wd {
-        Weekday::Mon => ("Monday — Intelligence & Planning", true),
-        Weekday::Tue => ("Tuesday — Active Audiovisual Production", true),
-        Weekday::Wed => ("Wednesday — QA Finalization & Weekly Scheduling (No new creative starts)", false),
-        _ => ("Thu–Sun — Passive Ops, Scheduled Releases & Telemetry", false),
+        Weekday::Mon => ("Lunes — planificación y tendencias", true),
+        Weekday::Tue | Weekday::Wed | Weekday::Thu => ("Producción y publicación diaria", true),
+        Weekday::Fri => ("Viernes — producción y revisión de métricas", true),
+        _ => ("Fin de semana — producción y publicación diaria", true),
     };
 
     let days_since_wed = (wd.num_days_from_monday() as i64 - Weekday::Wed.num_days_from_monday() as i64).rem_euclid(7);

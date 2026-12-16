@@ -18,3 +18,9 @@
 ## ADR-005: Synchronized Multiplatform Releases
 - **Context**: Windows `.exe` and Android `.apk` were built and uploaded by hand to `farrietap202/orivon-releases`; macOS DMGs never reached it, and the version lived in 9 places.
 - **Decision**: Root `VERSION` is the single source (`scripts/bump-version.mjs`). A tag push runs one workflow that builds Windows, macOS (Apple Silicon + Intel) and Android in parallel and publishes all assets in one release only if every build succeeds. Android keeps the existing signing key so installed apps keep updating. See `docs/RELEASING.md`.
+
+## ADR-0XX: Media brand renamed to Vórtica (2026-12-16)
+- **Decision**: The media channel is **Vórtica** (golden-spiral mark, handles @vortica). Supersedes VektorLab / PrismaOculto in ADR-001. Orivon stays the platform name. See docs/BRAND.md.
+
+## ADR-0XX: Daily production quota (2026-12-16)
+- **Decision**: The autonomous loop produces every day up to `episodes_per_day` (default 2) and pauses when the publishing queue holds ~3 days of posts. Replaces the Mon/Tue-only window, which produced every 15 minutes on those days and nothing the rest of the week.
