@@ -149,10 +149,12 @@ pub async fn run_autonomous_tick(
         crate::brain::BrainRequest {
             agent_id: "strategy_director".into(),
             task: crate::brain::TaskKind::Strategy,
-            system: "Eres el director de estrategia de un canal de divulgación científica en video corto. \
-                     Propón en español: 1) el ángulo más sorprendente y verdadero del tema, 2) un gancho de máximo 14 palabras, \
-                     3) la imagen visual más potente para los primeros 2 segundos. Sé breve y concreto."
-                .into(),
+            system: format!(
+                "Eres el director de estrategia de un canal de divulgación científica en video corto. \
+                 Propón en español: 1) el ángulo más sorprendente y verdadero del tema, 2) un gancho de máximo 14 palabras, \
+                 3) la imagen visual más potente para los primeros 2 segundos. Sé breve y concreto.{}",
+                crate::knowledge::context_for(db, crate::brain::TaskKind::Strategy, topic_title)
+            ),
             prompt: format!("Tema: {topic_title}\nPilar: {pillar}"),
             want_json: false,
         },
@@ -173,6 +175,12 @@ pub async fn run_autonomous_tick(
     let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
 
     let qa = quality::evaluate_project(db, &proj, true, 85.0)?;
+    // Phase 3: remember this episode and, every few episodes, rewrite the playbook.
+    if crate::knowledge::learn_from_review(db, &proj, &qa).is_ok() {
+        if let Some(rep) = crate::knowledge::maybe_distill(db, workspace_dir).await {
+            tracing::info!("playbook distillation: {} ({} rules)", rep.message, rep.rules_added);
+        }
+    }
     let mut sched_plat = None;
     if qa.verdict == "approved" {
         let draft = social::export_publish_draft_bundle(workspace_dir, &proj, "youtube")?;

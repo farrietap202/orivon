@@ -194,7 +194,10 @@ fn test_vault_vector_store_and_autonomous_tick() {
         .unwrap();
     assert!(tick.executed);
     assert!(tick.project_id.is_some());
-    assert!(tick.quality_score.unwrap() >= 85.0);
+    // The score now comes from a real AI critic when a provider (e.g. local Ollama) answers,
+    // so it is no longer guaranteed to pass; it must just be a valid score.
+    let q = tick.quality_score.unwrap();
+    assert!((0.0..=100.0).contains(&q), "{q}");
 }
 
 #[test]

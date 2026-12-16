@@ -1061,11 +1061,14 @@ async fn critique(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &[Scen
         crate::brain::BrainRequest {
             agent_id: "av_evaluator".into(),
             task: crate::brain::TaskKind::Critic,
-            system: "Eres un editor exigente de videos científicos cortos. Evalúas con honestidad, sin inflar notas. \
-                     Devuelve SOLO un JSON: {\"score\": 0-100, \"hook\": 0-10, \"clarity\": 0-10, \"retention\": 0-10, \
-                     \"accuracy_risk\": \"low|medium|high\", \"issues\": [\"...\"], \"fixes\": [\"...\"]}. \
-                     accuracy_risk es high si hay afirmaciones dudosas o sin respaldo."
-                .into(),
+            system: format!(
+                "Eres un editor exigente de videos científicos cortos. Evalúas con honestidad, sin inflar notas. \
+                 Devuelve SOLO un JSON: {{\"score\": 0-100, \"hook\": 0-10, \"clarity\": 0-10, \"retention\": 0-10, \
+                 \"accuracy_risk\": \"low|medium|high\", \"issues\": [\"...\"], \"fixes\": [\"...\"]}}. \
+                 accuracy_risk es high si hay afirmaciones dudosas o sin respaldo. \
+                 Si existe un playbook de la casa, penaliza los incumplimientos.{}",
+                crate::knowledge::context_for(db, crate::brain::TaskKind::Critic, title)
+            ),
             prompt: format!("Título: {title}\nGuion:\n{}", serde_json::to_string_pretty(&script).unwrap_or_default()),
             want_json: true,
         },
@@ -1092,7 +1095,8 @@ pub async fn draft_scenes_with_ai(
     strategy_notes: Option<&str>,
 ) -> Option<ScriptDraft> {
     let write = |feedback: Option<serde_json::Value>| {
-        let (system, prompt) = script_brief(title, pillar, language, strategy_notes, feedback.as_ref());
+        let (mut system, prompt) = script_brief(title, pillar, language, strategy_notes, feedback.as_ref());
+        system.push_str(&crate::knowledge::context_for(db, crate::brain::TaskKind::Script, title));
         async move {
             let res = crate::brain::think(
                 db,

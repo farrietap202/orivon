@@ -9,7 +9,7 @@ use axum::{
 use chrono::Utc;
 use orivon_core::{
     agents, analytics, autonomous_loop, brain, claude, db::DbPool, evolution, gemini_images, hardware,
-    human_review, kling, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
+    human_review, kling, knowledge, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
     runtime_tools, scheduler, security, social, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
@@ -169,6 +169,9 @@ async fn produce_ep(
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if knowledge::learn_from_review(&st.db, &proj, &qa).is_ok() {
+        let _ = knowledge::maybe_distill(&st.db, &st.workspace_dir).await;
+    }
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
 
@@ -1097,6 +1100,94 @@ async fn test_kling_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> R
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Knowledge (Phase 3): example memory, playbook, house model
+// ---------------------------------------------------------------------------------------------
+
+async fn get_knowledge_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let ie = |e: anyhow::Error| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    let _ = knowledge::refresh_performance(&st.db);
+    let examples: Vec<serde_json::Value> = knowledge::list_examples(&st.db, 40)
+        .map_err(ie)?
+        .into_iter()
+        .map(|e| {
+            let strength = e.strength();
+            let mut v = serde_json::to_value(&e).unwrap_or_default();
+            v["strength"] = serde_json::json!(strength);
+            v
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "config": knowledge::get_config(&st.db),
+        "summary": knowledge::summary(&st.db).map_err(ie)?,
+        "playbook": knowledge::playbook(&st.db, true).map_err(ie)?,
+        "examples": examples,
+        "house_model": knowledge::LOCAL_MODEL_NAME,
+    })))
+}
+
+async fn set_knowledge_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<knowledge::KnowledgeConfig>,
+) -> Result<Json<knowledge::KnowledgeConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    knowledge::set_config(&st.db, &body, "owner").map(Json).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+async fn distill_knowledge_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<knowledge::DistillReport>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    Ok(Json(knowledge::distill(&st.db, &st.workspace_dir).await))
+}
+
+async fn build_house_model_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    match knowledge::build_local_model(&st.db).await {
+        Ok(m) => Ok(Json(serde_json::json!({"ok": true, "model": m}))),
+        Err(e) => Ok(Json(serde_json::json!({"ok": false, "message": e.to_string()}))),
+    }
+}
+
+#[derive(Deserialize)]
+struct RuleReq {
+    id: Option<String>,
+    active: Option<bool>,
+    area: Option<String>,
+    rule: Option<String>,
+}
+
+async fn knowledge_rule_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<RuleReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let br = |e: anyhow::Error| err_resp(StatusCode::BAD_REQUEST, e.to_string());
+    if let (Some(id), Some(active)) = (body.id.as_deref(), body.active) {
+        knowledge::set_rule_active(&st.db, id, active).map_err(br)?;
+        return Ok(Json(serde_json::json!({"ok": true})));
+    }
+    let rule = knowledge::add_owner_rule(&st.db, body.area.as_deref().unwrap_or("general"), body.rule.as_deref().unwrap_or("")).map_err(br)?;
+    Ok(Json(serde_json::json!({"ok": true, "rule": rule})))
+}
+
+#[derive(Deserialize)]
+struct RateReq {
+    project_id: String,
+    rating: i64,
+}
+
+async fn rate_example_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<RateReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    knowledge::rate_example(&st.db, &body.project_id, body.rating).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1167,6 +1258,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/brain/test", post(test_brain_ep))
         .route("/api/v1/kling", get(get_kling_ep).post(set_kling_ep))
         .route("/api/v1/kling/test", post(test_kling_ep))
+        .route("/api/v1/knowledge", get(get_knowledge_ep).post(set_knowledge_ep))
+        .route("/api/v1/knowledge/distill", post(distill_knowledge_ep))
+        .route("/api/v1/knowledge/house-model", post(build_house_model_ep))
+        .route("/api/v1/knowledge/rule", post(knowledge_rule_ep))
+        .route("/api/v1/knowledge/rate", post(rate_example_ep))
         .layer(cors)
         .with_state(state)
 }

@@ -8,10 +8,11 @@ import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN, mediaUrl } from './lib/api';
 import { Lang, STRINGS } from './lib/i18n';
 import { VirtualOfficeHQ } from './components/VirtualOfficeHQ';
 import { BrainCenter } from './components/BrainCenter';
+import { KnowledgeCenter } from './components/KnowledgeCenter';
 
 type PageKey =
   | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
-  | 'intelligence' | 'brain' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
+  | 'intelligence' | 'brain' | 'learning' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 const DEPT_ES: Record<string, string> = {
   Executive: 'Dirección Ejecutiva',
@@ -243,6 +244,7 @@ export function App() {
     { key: 'analytics', label: t.analytics, icon: <TrendingUp size={16} /> },
     { key: 'intelligence', label: t.intelligence, icon: <Brain size={16} /> },
     { key: 'brain', label: t.brain, icon: <Sparkles size={16} /> },
+    { key: 'learning', label: t.learning, icon: <TrendingUp size={16} /> },
     { key: 'models', label: t.models, icon: <Layers size={16} /> },
     { key: 'hardware', label: t.hardware, icon: <Cpu size={16} /> },
     { key: 'claude', label: t.claude, icon: <Sliders size={16} /> },
@@ -1686,6 +1688,8 @@ export function App() {
             </div>
           </div>
         )}
+
+        {page === 'learning' && <KnowledgeCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'brain' && <BrainCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 

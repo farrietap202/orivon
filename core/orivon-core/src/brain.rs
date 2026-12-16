@@ -515,7 +515,12 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
 // ---------------------------------------------------------------------------------------------
 
 async fn call_local(cfg: &BrainConfig, req: &BrainRequest) -> Result<ProviderAnswer> {
-    let r = local_llm::generate_local_reasoning("ollama", &cfg.local_model, &req.system, &req.prompt).await;
+    let mut r = local_llm::generate_local_reasoning("ollama", &cfg.local_model, &req.system, &req.prompt).await;
+    if !r.live_daemon_used && cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME {
+        // The house model may have been removed from Ollama: fall back to its base model.
+        let base = crate::knowledge::get_config_base_model();
+        r = local_llm::generate_local_reasoning("ollama", &base, &req.system, &req.prompt).await;
+    }
     anyhow::ensure!(r.live_daemon_used, "Ollama not reachable on 127.0.0.1:11434");
     Ok(ProviderAnswer { model: r.model, content: r.content, cost_usd: None })
 }

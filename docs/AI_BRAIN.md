@@ -66,3 +66,29 @@ teléfonos siguen usando tokens de emparejamiento.
 $env:ORIVON_TEST_FFMPEG = "$env:LOCALAPPDATA\Orivon\data\bin\ffmpeg.exe"
 cargo test -p orivon-core --test motion_render_probe -- --nocapture
 ```
+
+# Aprendizaje continuo (Fase 3)
+
+`core/orivon-core/src/knowledge.rs`, página **Aprendizaje** de la app.
+
+1. **Memoria de episodios** (`script_examples`): después de cada revisión de calidad se guarda el
+   guion, el proveedor que lo escribió, la nota y los problemas que señaló el crítico, el
+   veredicto de calidad, tu 👍/👎 y, cuando haya métricas en `metrics_windows`, un puntaje de
+   rendimiento (60 % retención y 40 % vistas frente a la mediana del canal). La "fuerza" de cada
+   episodio combina todo, y tu calificación pesa más que la del crítico.
+2. **Playbook**: cada `distill_every` episodios (5 por defecto) el supervisor de aprendizaje,
+   usando el cerebro, reescribe hasta `max_rules` reglas concretas a partir de los mejores y
+   peores episodios y de los problemas que más repite el crítico. Las reglas anteriores se
+   retiran sin borrarse, y las reglas que escribe el dueño nunca se retiran.
+3. **Inyección**: el director de estrategia, el guionista y el crítico reciben el playbook.
+   El guionista además recibe los 2 episodios propios más parecidos y fuertes. Esto aplica a
+   cualquier proveedor que responda: Claude, Gemini o local.
+4. **Modelo de la casa** (`orivon-writer`): se crea en Ollama a partir del modelo base, con el
+   playbook como prompt de sistema y los mejores guiones como ejemplos (`/api/create`).
+   El proveedor local pasa a usarlo y, si deja de existir, vuelve al modelo base.
+
+No se entrenan pesos con salidas de Claude ni de Gemini: todo es aprendizaje en contexto
+(prompt y ejemplos), y `learning::record_learning` sigue bloqueando `real_model_training`
+cuando el origen es un modelo de terceros.
+
+Prueba con Ollama real: `$env:ORIVON_TEST_OLLAMA=1; cargo test -p orivon-core --test knowledge_suite -- --nocapture`

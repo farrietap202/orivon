@@ -400,6 +400,32 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin_expires_at TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
+    // Phase 3: knowledge (example memory, playbook, local custom model)
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN knowledge_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN knowledge_last_distill_at TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE learnings ADD COLUMN active INTEGER NOT NULL DEFAULT 1", []);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS script_examples (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            pillar TEXT NOT NULL,
+            language TEXT NOT NULL,
+            narration_json TEXT NOT NULL,
+            writer TEXT NOT NULL,
+            critic_score REAL,
+            hook_score REAL,
+            accuracy_risk TEXT,
+            critic_issues_json TEXT NOT NULL DEFAULT '[]',
+            qa_total REAL NOT NULL DEFAULT 0,
+            qa_verdict TEXT NOT NULL DEFAULT '',
+            perf_score REAL,
+            owner_rating INTEGER,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_script_examples_created ON script_examples (created_at);",
+    )?;
+
     // Phase 2: AI brain router (Claude Code CLI / Gemini / local) + Kling video jobs
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN brain_config_json TEXT NOT NULL DEFAULT '{}'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN kling_config_json TEXT NOT NULL DEFAULT '{}'", []);
