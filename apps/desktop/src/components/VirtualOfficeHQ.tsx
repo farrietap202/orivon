@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RES, buildOfficeBackground, drawMonitor, drawPerson, drawAmbientOverlay } from './officeArt';
 
 interface AgentData {
   id: string;
@@ -354,221 +355,29 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
     simRef.current = nextSim;
   }, [deskSlots]);
 
-  // Build cached offscreen static office floorplan (zero per-frame redraw overhead for architecture/desks/furniture)
+  // Local hour drives window light and lamps; the static layer is rebuilt when it changes.
+  const [hour, setHour] = useState(() => new Date().getHours());
+  const hourRef = useRef(hour);
+  hourRef.current = hour;
   useEffect(() => {
-    const off = document.createElement('canvas');
-    off.width = CANVAS_W;
-    off.height = CANVAS_H;
-    const octx = off.getContext('2d');
-    if (!octx) return;
+    const id = window.setInterval(() => setHour(new Date().getHours()), 5 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
-    // 1. Outer architectural shell (single unified office room)
-    octx.fillStyle = '#070b14';
-    octx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-    // Main continuous floor (warm slate wood-tile finish inside outer perimeter wall)
-    octx.fillStyle = '#111827';
-    octx.strokeStyle = '#334155';
-    octx.lineWidth = 4;
-    octx.beginPath();
-    octx.roundRect(18, 28, CANVAS_W - 36, CANVAS_H - 94, 14);
-    octx.fill();
-    octx.stroke();
-
-    // Subtle floor parquet / acoustic carpet planks
-    octx.strokeStyle = 'rgba(148,163,184,0.05)';
-    octx.lineWidth = 1;
-    for (let x = 36; x < CANVAS_W - 24; x += 36) {
-      octx.beginPath();
-      octx.moveTo(x, 30);
-      octx.lineTo(x, CANVAS_H - 68);
-      octx.stroke();
-    }
-    for (let y = 44; y < CANVAS_H - 68; y += 36) {
-      octx.beginPath();
-      octx.moveTo(20, y);
-      octx.lineTo(CANVAS_W - 20, y);
-      octx.stroke();
-    }
-
-    // Panoramic glass skyline windows along top wall
-    for (let wx = 44; wx < CANVAS_W - 90; wx += 108) {
-      const grad = octx.createLinearGradient(wx, 14, wx, 34);
-      grad.addColorStop(0, '#0ea5e955');
-      grad.addColorStop(1, '#1e293b');
-      octx.fillStyle = grad;
-      octx.fillRect(wx, 18, 88, 14);
-      octx.strokeStyle = '#38bdf8';
-      octx.lineWidth = 1;
-      octx.strokeRect(wx, 18, 88, 14);
-    }
-
-    // Central open-plan promenade & collaborative lounge rug
-    octx.fillStyle = '#182235';
-    octx.fillRect(30, 256, CANVAS_W - 60, 52);
-    // Dashed architectural walkway line
-    octx.strokeStyle = 'rgba(34,211,238,0.18)';
-    octx.setLineDash([8, 6]);
-    octx.beginPath();
-    octx.moveTo(42, 282);
-    octx.lineTo(CANVAS_W - 42, 282);
-    octx.stroke();
-    octx.setLineDash([]);
-
-    // Central shared briefing table & coffee bar in promenade center
-    octx.fillStyle = '#1e293b';
-    octx.strokeStyle = '#475569';
-    octx.lineWidth = 1.5;
-    octx.beginPath();
-    octx.roundRect(140, 265, 130, 34, 10);
-    octx.fill();
-    octx.stroke();
-    octx.fillStyle = '#38bdf8';
-    octx.font = 'bold 9px Inter, sans-serif';
-    octx.textAlign = 'center';
-    octx.fillText(lang === 'es' ? 'MESA DE REUNIÓN' : 'BRIEFING TABLE', 205, 285);
-
-    // Coffee station on right side of promenade
-    octx.fillStyle = '#292524';
-    octx.strokeStyle = '#78716c';
-    octx.beginPath();
-    octx.roundRect(850, 265, 118, 34, 8);
-    octx.fill();
-    octx.stroke();
-    octx.fillStyle = '#fbbf24';
-    octx.fillText(lang === 'es' ? 'ZONA CAFÉ & RELAX' : 'COFFEE LOUNGE', 909, 285);
-    octx.textAlign = 'left';
-
-    // 2. Open-plan low glass zone partitions (NOT isolated closed rooms)
-    ZONES.forEach((z) => {
-      // Soft tinted zone rug
-      octx.fillStyle = z.accent + '0f';
-      octx.beginPath();
-      octx.roundRect(z.x, z.y, z.w, z.h, 8);
-      octx.fill();
-
-      // Low frosted glass divider lines with open walkways
-      octx.strokeStyle = z.accent + '55';
-      octx.lineWidth = 2;
-      // Top-left L corner + header rail
-      octx.beginPath();
-      octx.moveTo(z.x, z.y + z.h * 0.45);
-      octx.lineTo(z.x, z.y + 8);
-      octx.lineTo(z.x + z.w * 0.72, z.y + 8);
-      octx.stroke();
-
-      // Zone floor plaque
-      octx.fillStyle = z.accent + '28';
-      octx.beginPath();
-      octx.roundRect(z.x + 8, z.y + 8, 178, 20, 6);
-      octx.fill();
-      octx.fillStyle = '#f1f5f9';
-      octx.font = 'bold 10.5px Inter, sans-serif';
-      octx.fillText(lang === 'es' ? z.titleEs : z.titleEn, z.x + 15, z.y + 21);
-
-      // Corner indoor potted plant
-      octx.fillStyle = '#14532d';
-      octx.beginPath();
-      octx.arc(z.x + z.w - 16, z.y + 18, 8, 0, Math.PI * 2);
-      octx.fill();
-      octx.fillStyle = '#22c55e';
-      octx.beginPath();
-      octx.arc(z.x + z.w - 18, z.y + 15, 4.5, 0, Math.PI * 2);
-      octx.fill();
-    });
-
-    // 3. Detailed workstations (ergonomic chair, desk surface, keyboard, coffee mug)
-    deskSlots.forEach(({ hx, hy, zone }) => {
-      // Ergonomic swivel chair under employee
-      octx.fillStyle = '#0f172a';
-      octx.strokeStyle = '#475569';
-      octx.lineWidth = 1;
-      octx.beginPath();
-      octx.roundRect(hx - 10, hy - 3, 20, 14, 5);
-      octx.fill();
-      octx.stroke();
-
-      // Architectural desk top (oak/graphite border)
-      octx.fillStyle = '#273549';
-      octx.strokeStyle = '#64748b';
-      octx.lineWidth = 1.2;
-      octx.beginPath();
-      octx.roundRect(hx - 23, hy - 28, 46, 17, 4);
-      octx.fill();
-      octx.stroke();
-
-      // Front wooden accent strip
-      octx.fillStyle = zone.accent + '88';
-      octx.fillRect(hx - 21, hy - 13, 42, 2);
-
-      // Keyboard & mousepad
-      octx.fillStyle = '#0f172a';
-      octx.fillRect(hx - 9, hy - 18, 14, 4);
-      octx.fillStyle = '#334155';
-      octx.fillRect(hx + 8, hy - 18, 6, 4);
-
-      // Coffee mug
-      octx.fillStyle = '#e2e8f0';
-      octx.beginPath();
-      octx.arc(hx - 17, hy - 20, 2.5, 0, Math.PI * 2);
-      octx.fill();
-    });
-
-    // 4. Static shells of Multifunction Office Printers
-    PRINTERS.forEach((pr) => {
-      octx.fillStyle = '#334155';
-      octx.strokeStyle = '#94a3b8';
-      octx.lineWidth = 1.5;
-      octx.beginPath();
-      octx.roundRect(pr.x - 22, pr.y - 16, 44, 30, 5);
-      octx.fill();
-      octx.stroke();
-
-      // Top scanner lid
-      octx.fillStyle = '#1e293b';
-      octx.fillRect(pr.x - 16, pr.y - 12, 32, 14);
-      // Output tray
-      octx.fillStyle = '#0f172a';
-      octx.fillRect(pr.x - 12, pr.y + 4, 24, 7);
-
-      octx.fillStyle = '#cbd5e1';
-      octx.font = 'bold 8.5px Inter, sans-serif';
-      octx.textAlign = 'center';
-      octx.fillText(
-        pr.id === 'printer-north'
-          ? lang === 'es' ? 'IMPRESORA N.' : 'NORTH PRINTER'
-          : lang === 'es' ? 'IMPRESORA S.' : 'SOUTH PRINTER',
-        pr.x,
-        pr.y + 24
-      );
-      octx.textAlign = 'left';
-    });
-
-    // 5. Office Trash Bins (`Papelera`)
-    BINS.forEach((b) => {
-      octx.fillStyle = '#1e293b';
-      octx.strokeStyle = '#64748b';
-      octx.lineWidth = 1.4;
-      octx.beginPath();
-      octx.arc(b.x, b.y, 9, 0, Math.PI * 2);
-      octx.fill();
-      octx.stroke();
-      octx.fillStyle = '#020617';
-      octx.beginPath();
-      octx.arc(b.x, b.y, 6, 0, Math.PI * 2);
-      octx.fill();
-      // Paper scrap icon inside bin
-      octx.fillStyle = '#cbd5e1';
-      octx.fillRect(b.x - 3, b.y - 2, 4, 4);
-      octx.fillStyle = '#94a3b8';
-      octx.font = '8px Inter, sans-serif';
-      octx.textAlign = 'center';
-      octx.fillText(lang === 'es' ? 'Papelera' : 'Bin', b.x, b.y + 17);
-      octx.textAlign = 'left';
-    });
-
-    staticBgRef.current = off;
-  }, [deskSlots, lang]);
+  // Build cached offscreen static office (floor, walls, light, desks, furniture) at 2x resolution:
+  // zero per-frame cost for everything that does not move.
+  useEffect(() => {
+    staticBgRef.current = buildOfficeBackground(
+      CANVAS_W,
+      CANVAS_H,
+      ZONES,
+      deskSlots.map(({ hx, hy, zone, agent }) => ({ hx, hy, zone, code: agent.code })),
+      PRINTERS,
+      BINS,
+      lang,
+      hour
+    );
+  }, [deskSlots, lang, hour]);
 
   // Keep logical background progression alive while user visits other tabs (zero canvas draw cost!)
   useEffect(() => {
@@ -793,21 +602,15 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      // Blit static pre-rendered office background
+      // Blit the static office (device pixels), then draw the moving parts in logical units.
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(bg, 0, 0);
+      ctx.setTransform(RES, 0, 0, RES, 0, 0);
 
-      // Dynamic Glowing Desk Monitors + animated mini waveforms when working
+      // Monitors: screen content + glow; brighter while the agent is at the desk working.
       sim.forEach((a) => {
         const active = a.data.enabled && !emergency;
-        ctx.fillStyle = active ? '#0c4a6e' : '#334155';
-        ctx.fillRect(a.homeX - 11, a.homeY - 26, 22, 6);
-        if (active) {
-          ctx.fillStyle = a.state === 'working' ? '#22d3ee' : '#38bdf8';
-          const barW = 4 + ((tickCount + a.data.code) % 3) * 2;
-          ctx.fillRect(a.homeX - 9, a.homeY - 25, barW, 2);
-          ctx.fillStyle = '#a855f7';
-          ctx.fillRect(a.homeX + 1, a.homeY - 24, 6, 2);
-        }
+        drawMonitor(ctx, a.homeX, a.homeY, active, active && a.state === 'working', tickCount, a.data.code);
       });
 
       // Dynamic Printer LEDs & emerging paper sheet animation
@@ -880,73 +683,18 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
           ctx.stroke();
         }
 
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.beginPath();
-        ctx.ellipse(px, a.y + 11, 9, 3.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Walking legs
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(px - 5, py + 7 + stride * 0.4, 4, 5);
-        ctx.fillRect(px + 1, py + 7 - stride * 0.4, 4, 5);
-
-        // Torso / uniform by department
-        ctx.fillStyle = a.data.enabled ? a.color : '#475569';
-        ctx.beginPath();
-        ctx.roundRect(px - 8.5, py - 4, 17, 13, 4.5);
-        ctx.fill();
-
-        // Typing arms forward when seated at desk
-        if (a.state === 'working' && active) {
-          const tap = ((tickCount + a.data.code) % 4) < 2 ? -1 : 1;
-          ctx.fillStyle = a.color;
-          ctx.fillRect(px - 9, py - 5 + tap, 3, 5);
-          ctx.fillRect(px + 6, py - 5 - tap, 3, 5);
-        }
-
-        // Executive collar tie OR Audiovisual headphones/badge detail
-        if (a.data.department === 'Executive') {
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillRect(px - 2, py - 3, 4, 3);
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(px - 1, py, 2, 6);
-        } else if (a.data.department === 'Audiovisual') {
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(px, py - 10, 7.2, Math.PI, 0);
-          ctx.stroke();
-        } else if (a.data.department === 'Intelligence & Quality') {
-          // Badge on chest
-          ctx.fillStyle = '#93c5fd';
-          ctx.fillRect(px + 2, py - 1, 4, 3);
-        }
-
-        // Head with deterministic skin tone
-        const skin = SKIN_TONES[a.data.code % SKIN_TONES.length];
-        ctx.fillStyle = skin;
-        ctx.beginPath();
-        ctx.arc(px, py - 9.5, 6.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Hair cap
-        const hair = HAIR_COLORS[a.data.code % HAIR_COLORS.length];
-        ctx.fillStyle = hair;
-        ctx.beginPath();
-        ctx.arc(px, py - 11.5, 6.1, Math.PI * 1.05, Math.PI * 1.95);
-        ctx.fill();
-
-        // Eyes (+ glasses for Intelligence & QA)
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(px - 2.8, py - 10, 1.8, 1.8);
-        ctx.fillRect(px + 1.2, py - 10, 1.8, 1.8);
-        if (a.data.department === 'Intelligence & Quality') {
-          ctx.strokeStyle = '#e2e8f0';
-          ctx.lineWidth = 0.8;
-          ctx.strokeRect(px - 3.6, py - 10.8, 3.2, 2.6);
-          ctx.strokeRect(px + 0.5, py - 10.8, 3.2, 2.6);
-        }
+        drawPerson(
+          ctx,
+          px,
+          py,
+          { shirt: a.color, code: a.data.code, dept: a.data.department, enabled: a.data.enabled },
+          {
+            walking,
+            facingAway: a.state === 'working' && Math.hypot(a.x - a.homeX, a.y - a.homeY) < 3,
+            stride,
+            typing: a.state === 'working' && active ? (((tickCount + a.data.code) % 4) < 2 ? -0.8 : 0.8) : 0,
+          }
+        );
 
         // Status LED
         ctx.fillStyle = emergency
@@ -972,9 +720,11 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
         ctx.textAlign = 'left';
       });
 
+      drawAmbientOverlay(ctx, CANVAS_W, CANVAS_H, hourRef.current);
+
       // Bottom Studio Telemetry Strip
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#22d3ee';
+      ctx.fillStyle = 'rgba(12,14,20,0.88)';
+      ctx.strokeStyle = 'rgba(255,181,71,0.55)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.roundRect(18, CANVAS_H - 54, CANVAS_W - 36, 38, 8);
@@ -1171,8 +921,8 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
       <div className="card" style={{ padding: 10, overflow: 'hidden' }}>
         <canvas
           ref={canvasRef}
-          width={CANVAS_W}
-          height={CANVAS_H}
+          width={CANVAS_W * RES}
+          height={CANVAS_H * RES}
           onClick={handleCanvasClick}
           onMouseMove={handleCanvasMove}
           style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 8, cursor: 'pointer' }}

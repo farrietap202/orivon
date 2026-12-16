@@ -13,3 +13,4 @@
 - 2026-12-16 Fase 6: publicación real en YouTube, TikTok, Instagram y Facebook con APIs oficiales, cola con horarios, aprobación del dueño o automática, reintentos, métricas de vuelta al aprendizaje, página Publicación. Ver docs/AI_BRAIN.md.
 - 2026-12-16 Marca: el canal pasa a llamarse Vórtica (logo espiral áurea, @vortica). Marca de agua en los videos. Ver docs/BRAND.md.
 - 2026-12-16 Imágenes reales en las escenas: IA local (Z-Image-Turbo) y fotos libres (Wikimedia Commons, NASA, Pexels) con créditos automáticos. Ver docs/AI_BRAIN.md.
+- 2026-12-16 Oficina 2D más realista: piso de roble, ventanales con luz según la hora, escritorios con sombras, lounge con sofá, personas con volumen; capa estática a 2x cacheada (sin costo por cuadro).
