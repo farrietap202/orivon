@@ -12,6 +12,8 @@ import { KnowledgeCenter } from './components/KnowledgeCenter';
 import { TrendsCenter } from './components/TrendsCenter';
 import { MediaCenter } from './components/MediaCenter';
 import { PublishCenter } from './components/PublishCenter';
+import { StorageCard } from './components/StorageCard';
+import { invoke } from '@tauri-apps/api/core';
 
 type PageKey =
   | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
@@ -237,6 +239,28 @@ export function App() {
   useEffect(() => {
     refreshCurrent(page, dashboard ? 0 : 5);
   }, [page]);
+
+  // While a data-folder move runs at startup the API is not up yet: show its progress and
+  // reconnect as soon as it finishes.
+  const [movingData, setMovingData] = useState<string | null>(null);
+  useEffect(() => {
+    if (dashboard) return;
+    let wasMoving = false;
+    const timer = setInterval(async () => {
+      try {
+        const p = await invoke<string | null>('get_storage_progress');
+        setMovingData(p ?? null);
+        if (p) wasMoving = true;
+        else if (wasMoving) {
+          wasMoving = false;
+          refreshCurrent(page, 20);
+        }
+      } catch {
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [dashboard]);
 
   const navItems: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
     { key: 'office', label: t.office, icon: <Building2 size={16} /> },
@@ -473,6 +497,7 @@ export function App() {
           </div>
         )}
 
+        {movingData && <div className="card">⏳ {movingData}</div>}
         {loading && !dashboard && <div className="card">{t.loading}</div>}
 
         <div style={{ display: page === 'office' ? 'block' : 'none' }}>
@@ -1236,6 +1261,7 @@ export function App() {
 
         {page === 'hardware' && hardware && (
           <div className="grid" style={{ gap: 16 }}>
+            <StorageCard lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <h3 style={{ margin: 0 }}>{tr('Motor de Inteligencia de Hardware', 'Hardware Intelligence Engine')}</h3>

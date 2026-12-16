@@ -6,9 +6,9 @@ use tokio::net::TcpListener;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
-    let workspace_dir = std::env::var("ORIVON_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("./orivon_data"));
+    // Same folder as the desktop app (ORIVON_DATA_DIR still wins for dev/tests).
+    let workspace_dir: PathBuf = orivon_core::storage::apply_pending_move();
+    std::fs::create_dir_all(&workspace_dir)?;
     let db_path = workspace_dir.join("orivon.db");
     let db = orivon_core::bootstrap_enterprise(&db_path)?;
 

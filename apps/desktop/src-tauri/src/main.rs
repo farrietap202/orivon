@@ -22,48 +22,36 @@ fn get_orivon_status() -> serde_json::Value {
     })
 }
 
-fn resolve_data_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("ORIVON_DATA_DIR") {
-        let trimmed = custom.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            let trimmed = local_app_data.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed).join("Orivon").join("data");
-            }
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        if let Ok(home) = std::env::var("HOME") {
-            let trimmed = home.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed).join(".orivon").join("data");
-            }
-        }
-    }
-    PathBuf::from("./orivon_data")
+/// Progress of a data-folder move running at startup (the window shows it while it lasts).
+#[tauri::command]
+fn get_storage_progress() -> Option<String> {
+    orivon_core::storage::move_progress()
+}
+
+/// Restarts the app so a pending data-folder move runs.
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.restart();
 }
 
 fn main() {
-    let data_dir = resolve_data_dir();
-    std::fs::create_dir_all(&data_dir).ok();
-    let db_path = data_dir.join("orivon.db");
-    let db = orivon_core::bootstrap_enterprise(&db_path).expect("bootstrap Orivon DB");
-
-    let local_token = orivon_core::security::local_desktop_token(&data_dir);
-    let state = Arc::new(AppState {
-        db: db.clone(),
-        workspace_dir: data_dir.clone(),
-        local_desktop_token: local_token.clone(),
-    });
+    // The folder in use now; if the owner asked to move it, the move runs in the API thread
+    // below (before the database opens) while the window already shows its progress.
+    let current_dir = orivon_core::storage::current_data_dir();
+    std::fs::create_dir_all(&current_dir).ok();
+    // The token file travels with the data, so it is the same before and after a move.
+    let local_token = orivon_core::security::local_desktop_token(&current_dir);
+    let token_for_api = local_token.clone();
 
     std::thread::spawn(move || {
+        let data_dir: PathBuf = orivon_core::storage::apply_pending_move();
+        std::fs::create_dir_all(&data_dir).ok();
+        let db = orivon_core::bootstrap_enterprise(&data_dir.join("orivon.db")).expect("bootstrap Orivon DB");
+        let state = Arc::new(AppState {
+            db: db.clone(),
+            workspace_dir: data_dir.clone(),
+            local_desktop_token: token_for_api,
+        });
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
             orivon_core::publisher::spawn_publisher_daemon(db.clone(), data_dir.clone());
@@ -87,7 +75,7 @@ fn main() {
 
     tauri::Builder::default()
         .manage(LocalToken(local_token))
-        .invoke_handler(tauri::generate_handler![get_orivon_status, get_local_token])
+        .invoke_handler(tauri::generate_handler![get_orivon_status, get_local_token, get_storage_progress, restart_app])
         .run(tauri::generate_context!())
         .expect("error running Orivon Desktop");
 }

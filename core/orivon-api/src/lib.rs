@@ -1502,6 +1502,45 @@ async fn visual_sample_ep(
         .unwrap())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Data folder (location and moving it)
+// ---------------------------------------------------------------------------------------------
+
+async fn get_storage_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<orivon_core::storage::StorageInfo>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let ws = st.workspace_dir.clone();
+    tokio::task::spawn_blocking(move || orivon_core::storage::info(&ws))
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct StorageMoveReq {
+    path: String,
+}
+
+async fn storage_move_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<StorageMoveReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let ws = st.workspace_dir.clone();
+    let msg = tokio::task::spawn_blocking(move || orivon_core::storage::request_move(&ws, &body.path))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    let _ = security::record_audit(&st.db, "owner", "storage_move_requested", "storage", true, &msg);
+    Ok(Json(serde_json::json!({ "ok": true, "message": msg })))
+}
+
+async fn storage_cancel_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::storage::cancel_move().map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1588,6 +1627,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/trends/proposal", post(trend_proposal_ep))
         .route("/api/v1/trends/produce", post(produce_trend_ep))
         .route("/api/v1/media", get(get_media_ep).post(set_media_ep))
+        .route("/api/v1/storage", get(get_storage_ep))
+        .route("/api/v1/storage/move", post(storage_move_ep))
+        .route("/api/v1/storage/cancel", post(storage_cancel_ep))
         .route("/api/v1/visuals", get(get_visuals_ep).post(set_visuals_ep))
         .route("/api/v1/visuals/install", post(install_visuals_ep))
         .route("/api/v1/visuals/sample", post(visual_sample_ep))

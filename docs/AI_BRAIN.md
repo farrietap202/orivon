@@ -161,3 +161,11 @@ Módulo `core/orivon-core/src/visuals.rs`, panel «Imágenes de las escenas» en
 - **Fotos libres:** Wikimedia Commons (solo dominio público, CC0 y CC BY; se rechazan SA, NC, ND y GFDL), NASA (temas espaciales) y Pexels (si hay clave). Filtro de relevancia: el título de la foto debe mencionar el tema. Búsquedas de respaldo más amplias.
 - **Encuadre:** recorte exacto cuando la proporción coincide; si no, fondo difuminado. En vertical, las fotos horizontales ocupan ~62 % de la altura. Color Vórtica y viñeta opcionales.
 - **Créditos:** se guardan con el episodio y se agregan al texto de cada publicación («Imágenes: …»).
+
+## Ubicación de los datos
+
+Módulo `core/orivon-core/src/storage.rs`; tarjeta «Ubicación de los datos» en el *Centro de Hardware*.
+
+- Todo lo que guarda Orivon (base de datos, renders, imágenes, voces, modelos de IA, actualizaciones descargadas, borradores de publicación) vive en una sola carpeta de datos.
+- Un archivo puntero pequeño (`%LOCALAPPDATA%\Orivon\location.json` en Windows, `~/.orivon/location.json` en Mac) indica cuál es. `ORIVON_DATA_DIR` sigue teniendo prioridad para desarrollo y pruebas.
+- Cambiarla desde la app solo deja el cambio pendiente. Al reiniciar, antes de abrir la base de datos, se copia todo, se verifica cada archivo con SHA-256 y la base con `PRAGMA integrity_check`; solo entonces se cambia el puntero y se borra la carpeta anterior. Si algo falla, se sigue usando la carpeta actual y el motivo queda visible en la app.

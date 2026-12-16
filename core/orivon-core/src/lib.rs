@@ -28,6 +28,7 @@ pub mod runtime_tools;
 pub mod scheduler;
 pub mod security;
 pub mod social;
+pub mod storage;
 pub mod updater;
 pub mod vault;
 pub mod vector_store;
