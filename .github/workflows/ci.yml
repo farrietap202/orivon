@@ -40,6 +40,9 @@ jobs:
         run: |
           npm ci
           npm run build
+          # The Android app ships the same office bundle: it must match the source.
+          npm run build:office
+          git diff --exit-code -- ../android/app/src/main/assets/office
 
   python-services:
     runs-on: ubuntu-latest

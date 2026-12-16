@@ -1560,6 +1560,61 @@ async fn storage_cancel_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) 
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Isometric office: one snapshot with everything the office view needs (desktop and Android)
+// ---------------------------------------------------------------------------------------------
+
+static GPU_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+async fn office_snapshot_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let db = st.db.clone();
+    let snapshot = tokio::task::spawn_blocking(move || {
+        let agents = orivon_core::agents::list_agents(&db).unwrap_or_default();
+        let events = orchestrator::list_events(&db, 30).unwrap_or_default();
+        let (_, brain_recent) = orivon_core::brain::usage_summary(&db).unwrap_or_default();
+        let rules = knowledge::playbook(&db, false).unwrap_or_default();
+        let examples = knowledge::list_examples(&db, 24).unwrap_or_default();
+        let projects: Vec<serde_json::Value> = production::list_projects(&db)
+            .unwrap_or_default()
+            .into_iter()
+            .take(8)
+            .map(|p| serde_json::json!({ "id": p.id, "title": p.title, "status": p.status, "created_at": p.created_at }))
+            .collect();
+        let gpu = GPU_NAME
+            .get_or_init(|| orivon_core::hardware::detect_hardware(None).map(|h| h.gpu_name).unwrap_or_default())
+            .clone();
+        let pub_cfg = publisher::get_config(&db);
+        let queue = publisher::list_queue(&db, &pub_cfg).unwrap_or_default();
+        let count = |st: &str| queue.iter().filter(|q| q.status == st).count();
+        serde_json::json!({
+            "agents": agents.iter().map(|a| serde_json::json!({
+                "id": a.id, "code": a.code, "name": a.name, "department": a.department,
+                "responsibility": a.responsibility, "enabled": a.enabled, "status": a.status,
+            })).collect::<Vec<_>>(),
+            "events": events.iter().map(|e| serde_json::json!({
+                "topic": e.topic, "agent": e.source_agent, "at": e.created_at,
+                "summary": e.payload.get("title").or(e.payload.get("reason")).or(e.payload.get("verdict")).cloned().unwrap_or_default(),
+            })).collect::<Vec<_>>(),
+            "brain": brain_recent.iter().take(20).map(|c| serde_json::json!({
+                "agent": c.agent_id, "task": c.task, "provider": c.provider, "ok": c.ok, "at": c.created_at,
+            })).collect::<Vec<_>>(),
+            "knowledge": {
+                "rules": rules.iter().take(30).map(|r| serde_json::json!({ "id": r.id, "area": r.area, "text": r.rule })).collect::<Vec<_>>(),
+                "examples": examples.iter().map(|e| serde_json::json!({ "id": e.id, "title": e.title, "pillar": e.pillar, "score": e.critic_score })).collect::<Vec<_>>(),
+            },
+            "projects": projects,
+            "publishing": { "awaiting": count("awaiting_approval"), "queued": count("queued"), "published": count("published") },
+            "emergency": security::is_emergency_stop(&db).unwrap_or(false),
+            "gpu": gpu,
+            "brand": orivon_core::brand::NAME,
+        })
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(snapshot))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1647,6 +1702,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/trends/proposal", post(trend_proposal_ep))
         .route("/api/v1/trends/produce", post(produce_trend_ep))
         .route("/api/v1/media", get(get_media_ep).post(set_media_ep))
+        .route("/api/v1/office", get(office_snapshot_ep))
         .route("/api/v1/storage", get(get_storage_ep))
         .route("/api/v1/storage/move", post(storage_move_ep))
         .route("/api/v1/storage/cancel", post(storage_cancel_ep))

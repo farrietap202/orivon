@@ -424,72 +424,13 @@ fun OrivonRemoteApp(client: OrivonClient) {
                     }
                 }
                 3 -> {
-                    var tick by remember { mutableIntStateOf(0) }
-                    LaunchedEffect(Unit) {
-                        while (true) {
-                            delay(550L)
-                            tick = (tick + 1) % 1000
-                        }
-                    }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text("Oficina Virtual HQ (${agents.size} Empleados)", fontWeight = FontWeight.Bold)
-                                    Text("Sala única en vivo • bajo consumo", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
-                                    Spacer(Modifier.height(8.dp))
-                                    Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
-                                        drawRect(Color(0xFF0B1220))
-                                        drawRoundRect(
-                                            color = Color(0xFF131D2E),
-                                            topLeft = Offset(6f, 6f),
-                                            size = Size(size.width - 12f, size.height - 12f),
-                                            cornerRadius = CornerRadius(14f, 14f)
-                                        )
-                                        val rw = (size.width - 28f) / 3f
-                                        val rh = (size.height - 28f) / 2f
-                                        val zoneColors = listOf(
-                                            Color(0xFF06B6D4), Color(0xFF8B5CF6), Color(0xFFEC4899),
-                                            Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF3B82F6)
-                                        )
-                                        for (r in 0 until 6) {
-                                            val col = r % 3
-                                            val row = r / 3
-                                            val rx = 10f + col * (rw + 4f)
-                                            val ry = 10f + row * (rh + 4f)
-                                            val count = if (r == 3) 9 else if (r == 5) 8 else 5
-                                            for (i in 0 until count) {
-                                                val ax = rx + 16f + (i % 4) * ((rw - 24f) / 4f)
-                                                val ay = ry + 20f + (i / 4) * 20f + (if ((tick + i) % 5 == 0) -3f else 0f)
-                                                drawCircle(zoneColors[r], radius = 5.5f, center = Offset(ax, ay))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        items(agents) { ag ->
-                            val enabled = ag.optBoolean("enabled", true)
-                            Card(Modifier.fillMaxWidth()) {
-                                Row(
-                                    Modifier.padding(10.dp).fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("#${ag.optInt("code")} ${ag.optString("name")}", fontWeight = FontWeight.SemiBold)
-                                        Text("${ag.optString("department")} • ${ag.optString("assigned_model")}", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    OutlinedButton(onClick = {
-                                        scope.launch {
-                                            try {
-                                                client.postJson("/api/v1/agents/${ag.optString("id")}/toggle", JSONObject().put("enabled", !enabled))
-                                                refresh()
-                                            } catch (e: Exception) { statusMsg = e.message ?: "Error" }
-                                        }
-                                    }) { Text(if (enabled) "Pausar" else "Activar") }
-                                }
-                            }
-                        }
+                    // Same isometric office as the desktop app (shared engine in assets/office).
+                    Box(Modifier.fillMaxSize()) {
+                        OfficeView(
+                            client = client,
+                            onSelectAgent = { id -> statusMsg = "Empleado seleccionado: " + (agents.firstOrNull { it.optString("id") == id }?.optString("name") ?: id) },
+                            onStatus = { msg -> statusMsg = msg }
+                        )
                     }
                 }
                 4 -> {

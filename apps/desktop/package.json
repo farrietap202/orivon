@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:office": "vite build --config vite.office.config.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.0",

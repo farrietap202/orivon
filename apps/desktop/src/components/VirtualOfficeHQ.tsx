@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RES, buildOfficeBackground, drawMonitor, drawPerson, drawAmbientOverlay } from './officeArt';
+import { IsoOffice, OfficeSnapshot } from '../office/isoOffice';
+import { apiGet } from '../lib/api';
 
 interface AgentData {
   id: string;
@@ -188,6 +190,28 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
   const isProduceRunning = busyProduce;
   const [downloadedSheetId, setDownloadedSheetId] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isoRef = useRef<HTMLDivElement | null>(null);
+  const isoOffice = useRef<IsoOffice | null>(null);
+
+  // Mount the isometric office once; it keeps its own render loop and panels.
+  useEffect(() => {
+    if (!isoRef.current) return;
+    const office = new IsoOffice(isoRef.current, {
+      lang,
+      onSelectAgent: (id) => setSelectedId(id),
+      onProp: (id) => {
+        if (id === 'printer-north' || id === 'printer-south') {
+          setActivePrinterId(id);
+          setActiveBinId(null);
+        }
+      },
+    });
+    isoOffice.current = office;
+    return () => {
+      office.destroy();
+      isoOffice.current = null;
+    };
+  }, []);
   const staticBgRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<SimAgent[]>([]);
   const printFlashRef = useRef<Record<'printer-north' | 'printer-south', number>>({
@@ -224,6 +248,38 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
   const emergency = Boolean(dashboard?.emergency_stop);
   const selectedAgent = agents.find((a) => a.id === selectedId) || null;
   const selectedSim = simRef.current.find((s) => s.data.id === selectedId) || null;
+
+  // Office data (agents, real brain activity, events, knowledge) every 10 s while visible.
+  useEffect(() => {
+    const office = isoOffice.current;
+    if (!office) return;
+    if (!isVisible) {
+      office.stop();
+      return;
+    }
+    office.start();
+    let alive = true;
+    const pull = async () => {
+      try {
+        const snap = await apiGet<OfficeSnapshot>('/api/v1/office');
+        if (alive) office.setData(snap);
+      } catch {
+        /* the rest of the page reports connection problems */
+      }
+    };
+    pull();
+    const id = window.setInterval(pull, 10000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [isVisible]);
+  useEffect(() => {
+    isoOffice.current?.setLang(lang);
+  }, [lang]);
+  useEffect(() => {
+    isoOffice.current?.select(selectedId);
+  }, [selectedId]);
 
   // Seed real printed sheets from actual projects & learnings so printers store genuine enterprise info
   useEffect(() => {
@@ -917,16 +973,9 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
         <span className="badge">{printedSheets.length} {lang === 'es' ? 'hojas impresas' : 'printed sheets'}</span>
       </div>
 
-      {/* Main Single-Room Open Office Canvas */}
-      <div className="card" style={{ padding: 10, overflow: 'hidden' }}>
-        <canvas
-          ref={canvasRef}
-          width={CANVAS_W * RES}
-          height={CANVAS_H * RES}
-          onClick={handleCanvasClick}
-          onMouseMove={handleCanvasMove}
-          style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 8, cursor: 'pointer' }}
-        />
+      {/* Isometric multi-floor office (same engine as the Android app) */}
+      <div className="card" style={{ padding: 6, overflow: 'hidden' }}>
+        <div ref={isoRef} style={{ width: '100%', height: 'min(72vh, 760px)', minHeight: 460 }} />
       </div>
 
       {/* Employee Inspector + Live Feed */}
