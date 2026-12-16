@@ -45,7 +45,7 @@ pub fn seed_37_agents(db: &DbPool) -> Result<()> {
         ("cfo", 3, "CFO", "Executive", "Controls token budgets, 35/35/20/10 weekly split, costs, and ROI", "qwen2.5-3b-instruct-q4", &["audit_budget", "forecast_cost", "request_spend_approval"], &["ceo"]),
         ("cto", 4, "CTO", "Executive", "Supervises hardware profiles, model routing, node stability, and recovery", "qwen2.5-7b-instruct-q4", &["probe_hardware", "route_model", "recover_tasks"], &["ceo"]),
 
-        ("strategy_director", 5, "Director de Estrategia", "Strategy & Research", "Defines PrismaOculto positioning, content pillars, and international focus", "qwen2.5-7b-instruct-q4", &["define_pillar", "read_memory"], &["ceo"]),
+        ("strategy_director", 5, "Director de Estrategia", "Strategy & Research", "Defines Vórtica positioning, content pillars, and international focus", "qwen2.5-7b-instruct-q4", &["define_pillar", "read_memory"], &["ceo"]),
         ("niche_researcher", 6, "Investigador de Nichos", "Strategy & Research", "Evaluates sustainable, high-demand international niches", "qwen2.5-7b-instruct-q4", &["score_niche", "read_memory"], &["strategy_director"]),
         ("trend_researcher", 7, "Investigador de Tendencias", "Strategy & Research", "Detects emerging topics from authorized public feeds", "qwen2.5-3b-instruct-q4", &["scan_authorized_trends", "read_memory"], &["niche_researcher"]),
         ("competitor_analyst", 8, "Analista de Competencia", "Strategy & Research", "Studies public pacing and formats without copying content", "qwen2.5-3b-instruct-q4", &["analyze_public_formats"], &["niche_researcher"]),

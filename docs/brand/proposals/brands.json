@@ -1,0 +1,30 @@
+[
+  {
+    "id": "vortica",
+    "name": "Vórtica",
+    "bg": "#0E0B2E",
+    "fg": "#F6F1FF",
+    "tag": "Lo que gira sin que lo veas"
+  },
+  {
+    "id": "ocelo",
+    "name": "Ocelo",
+    "bg": "#05141A",
+    "fg": "#E8FFFA",
+    "tag": "El ojo que ve lo oculto"
+  },
+  {
+    "id": "fovea",
+    "name": "Fóvea",
+    "bg": "#111312",
+    "fg": "#F2FFE0",
+    "tag": "Donde todo se ve nítido"
+  },
+  {
+    "id": "kuar",
+    "name": "Kúar",
+    "bg": "#120A10",
+    "fg": "#FFF1EC",
+    "tag": "Ciencia en su partícula mínima"
+  }
+]

@@ -1,6 +1,7 @@
 pub mod agents;
 pub mod analytics;
 pub mod audio;
+pub mod brand;
 pub mod autonomous_loop;
 pub mod brain;
 pub mod claude;

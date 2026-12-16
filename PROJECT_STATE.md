@@ -2,7 +2,7 @@
 
 - **Current Version**: `v0.2.2` (Full Windows Desktop UX & Button Audit: every action button across all 13 modules + sidebar + update modal now transitions cleanly to busy state with spinner and double-click lock, unified error handling & floating toast notifications, silent cold-start retry, per-episode Studio review state, 37-agent department/text filter, active Claude mode highlight, clipboard Copy buttons for Tunnel URL & PIN, and zero leftover Vektor dialogue strings)
 - **Platform Brand**: Orivon
-- **Media Brand**: PrismaOculto (*Ciencia Visual y Fenómenos Ocultos*)
+- **Media Brand**: Vórtica (*Lo que gira sin que lo veas* — ver docs/BRAND.md)
 - **Repository**: `https://github.com/farrietap202/orivon` (private)
 - **Release Pipeline**: Single `VERSION` source + tag-triggered workflow that publishes Windows, macOS (Apple Silicon + Intel) and Android together to `farrietap202/orivon-releases` (see `docs/RELEASING.md`). Desktop updater verifies `SHA256SUMS.txt`.
 
@@ -11,3 +11,4 @@
 - 2026-12-15 Fase 4: radar de tendencias (Google Trends, Wikipedia, YouTube opcional, Gemini con búsqueda), línea editorial inyectada en todos los agentes, propuestas puntuadas con chequeo de señal real, ciclo autónomo toma tendencias aprobadas/autoaprobadas, página Tendencias. Repo hecho público (minutos de Actions gratis). Ver docs/AI_BRAIN.md.
 - 2026-12-16 Fase 5: voz neural Piper escena por escena (SHA-256 fijado), clips Pexels, subtítulos dinámicos ASS, música con ducking, miniatura con texto, página Calidad de video. Ver docs/AI_BRAIN.md.
 - 2026-12-16 Fase 6: publicación real en YouTube, TikTok, Instagram y Facebook con APIs oficiales, cola con horarios, aprobación del dueño o automática, reintentos, métricas de vuelta al aprendizaje, página Publicación. Ver docs/AI_BRAIN.md.
+- 2026-12-16 Marca: el canal pasa a llamarse Vórtica (logo espiral áurea, @vortica). Marca de agua en los videos. Ver docs/BRAND.md.

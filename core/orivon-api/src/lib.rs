@@ -56,7 +56,7 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
         "platform": "Orivon",
-        "media_brand": "PrismaOculto",
+        "media_brand": "Vórtica",
         "version": updater::APP_VERSION,
         "lan_endpoint": format!("http://{lan_ip}:47821")
     }))
@@ -76,7 +76,7 @@ pub fn spawn_lan_discovery_beacon() {
                     let lan_ip = security::detect_local_lan_ip();
                     let reply = serde_json::json!({
                         "service": "orivon",
-                        "brand": "PrismaOculto",
+                        "brand": "Vórtica",
                         "version": updater::APP_VERSION,
                         "endpoint": format!("http://{lan_ip}:47821"),
                         "update_repo": updater::DEFAULT_UPDATE_REPO
@@ -104,8 +104,8 @@ async fn get_dashboard(
 
     Ok(Json(serde_json::json!({
         "platform_brand": "Orivon",
-        "media_brand": "PrismaOculto",
-        "niche": "Visual Science & Hidden Phenomena",
+        "media_brand": "Vórtica",
+        "niche": "Ciencia visual: lo que mueve el mundo sin que lo veas",
         "emergency_stop": emergency_stop,
         "agents_total": agents_list.len(),
         "agents_active": agents_list.iter().filter(|a| a.enabled).count(),

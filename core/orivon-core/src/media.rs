@@ -31,6 +31,8 @@ pub struct MediaConfig {
     pub stock_clips_enabled: bool,
     pub stock_max_per_video: u32,
     pub thumbnail_text: bool,
+    /// Small brand name in the top corner of the burned-in captions layer.
+    pub brand_watermark: bool,
 }
 
 impl Default for MediaConfig {
@@ -45,6 +47,7 @@ impl Default for MediaConfig {
             stock_clips_enabled: true,
             stock_max_per_video: 4,
             thumbnail_text: true,
+            brand_watermark: true,
         }
     }
 }
@@ -510,6 +513,32 @@ pub fn write_thumbnail_ass(path: &Path, text: &str, width: u32, height: u32) -> 
         sh = (fs * 0.06).round(),
     );
     std::fs::write(path, s)?;
+    Ok(())
+}
+
+/// Adds a discreet brand watermark (top-right, semi-transparent) to an existing captions ASS file.
+pub fn append_watermark(path: &Path, text: &str, width: u32, height: u32) -> Result<()> {
+    let s = std::fs::read_to_string(path)?;
+    let fs = (width.min(height) as f64 * 0.034).round();
+    let margin = (width.min(height) as f64 * 0.045).round();
+    let style = format!(
+        "Style: Brand,Arial Black,{fs},&H70FFFFFF,&H70FFFFFF,&H90101010,&HFF000000,1,0,0,0,100,100,2,0,1,{o},0,9,{margin},{margin},{margin},1",
+        o = (fs * 0.06).round().max(1.0)
+    );
+    let mut out = String::with_capacity(s.len() + 256);
+    let mut inserted = false;
+    for line in s.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if !inserted && line.starts_with("Style:") {
+            out.push_str(&style);
+            out.push('\n');
+            inserted = true;
+        }
+    }
+    anyhow::ensure!(inserted, "ASS file has no style section");
+    out.push_str(&format!("Dialogue: 1,0:00:00.00,9:59:59.00,Brand,,0,0,0,,{}\n", ass_escape(&text.to_uppercase())));
+    std::fs::write(path, out)?;
     Ok(())
 }
 

@@ -247,7 +247,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
             createdAt: p.created_at || new Date().toISOString(),
             summary: `Nicho: ${p.niche} | Potencial viral estimado: ${Math.round(p.viral_prediction_score || 0)}% | Estado: ${p.status}`,
             content:
-              `PROYECTO: ${p.title}\nID: ${p.id}\nMARCA: PrismaOculto\nPILAR: ${p.pillar}\nPOTENCIAL PREDICTIVO INTERNO: ${p.viral_prediction_score}%\n\nGUION Y ESCENAS:\n${bodyLines || JSON.stringify(p.script, null, 2)}`,
+              `PROYECTO: ${p.title}\nID: ${p.id}\nMARCA: Vórtica\nPILAR: ${p.pillar}\nPOTENCIAL PREDICTIVO INTERNO: ${p.viral_prediction_score}%\n\nGUION Y ESCENAS:\n${bodyLines || JSON.stringify(p.script, null, 2)}`,
           });
         }
       });
@@ -276,12 +276,12 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
         seeded.push({
           id: 'brief-daily-0',
           printerId: 'printer-north',
-          title: 'Acta Operativa Semanal — Orivon / PrismaOculto',
+          title: 'Acta Operativa Semanal — Orivon / Vórtica',
           author: '#01 CEO & #02 COO',
           department: 'Dirección Ejecutiva',
           createdAt: new Date().toISOString(),
           summary: `${dashboard.agents_active}/${dashboard.agents_total} agentes activos • Zona: America/Costa_Rica`,
-          content: `ACTA EJECUTIVA ORIVON\nMarca Audiovisual: PrismaOculto (${dashboard.niche})\nAgentes Activos: ${dashboard.agents_active}/${dashboard.agents_total}\nProyectos: ${dashboard.projects_count}\nPublicaciones Programadas: ${dashboard.scheduled_posts_count}\nVentana Costa Rica: ${dashboard?.cadence?.operational_phase || 'Activa'}`,
+          content: `ACTA EJECUTIVA ORIVON\nMarca Audiovisual: Vórtica (${dashboard.niche})\nAgentes Activos: ${dashboard.agents_active}/${dashboard.agents_total}\nProyectos: ${dashboard.projects_count}\nPublicaciones Programadas: ${dashboard.scheduled_posts_count}\nVentana Costa Rica: ${dashboard?.cadence?.operational_phase || 'Activa'}`,
         });
       }
 
@@ -725,7 +725,7 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
               a.timer = fpsMode === 15 ? 24 : 48;
               const pid = a.targetPrinterId || 'printer-north';
               printFlashRef.current[pid] = 28;
-              const topic = projects[0]?.title || 'PrismaOculto Visual Science';
+              const topic = projects[0]?.title || 'Vórtica Visual Science';
               const sheetTitle =
                 lang === 'es'
                   ? `Reporte #${String(a.data.code).padStart(2, '0')} (${a.data.name})`
@@ -983,11 +983,11 @@ export const VirtualOfficeHQ: React.FC<Props> = ({
       ctx.fillStyle = '#22d3ee';
       ctx.font = 'bold 11.5px Inter, sans-serif';
       const activeCount = sim.filter((s) => s.data.enabled).length;
-      const latestProj = projects[0]?.title || (lang === 'es' ? 'PrismaOculto Listo para Operar' : 'PrismaOculto Ready');
+      const latestProj = projects[0]?.title || (lang === 'es' ? 'Vórtica Listo para Operar' : 'Vórtica Ready');
       const bannerTxt =
         lang === 'es'
-          ? `PRISMAOCULTO SALA ÚNICA EN VIVO  •  ${activeCount}/37 Empleados Activos  •  Hojas impresas: ${printedSheets.length}  •  Último: ${latestProj}  •  ${emergency ? 'PARADA DE EMERGENCIA' : 'OPERACIÓN LISTA'}`
-          : `PRISMAOCULTO LIVE OPEN FLOOR  •  ${activeCount}/37 Agents Online  •  Printed Sheets: ${printedSheets.length}  •  Latest: ${latestProj}  •  ${emergency ? 'EMERGENCY STOP' : 'READY'}`;
+          ? `VÓRTICA SALA ÚNICA EN VIVO  •  ${activeCount}/37 Empleados Activos  •  Hojas impresas: ${printedSheets.length}  •  Último: ${latestProj}  •  ${emergency ? 'PARADA DE EMERGENCIA' : 'OPERACIÓN LISTA'}`
+          : `VÓRTICA LIVE OPEN FLOOR  •  ${activeCount}/37 Agents Online  •  Printed Sheets: ${printedSheets.length}  •  Latest: ${latestProj}  •  ${emergency ? 'EMERGENCY STOP' : 'READY'}`;
       ctx.fillText(bannerTxt.slice(0, 125), 34, CANVAS_H - 31);
 
       // Speech bubbles rendered on top

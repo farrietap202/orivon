@@ -243,7 +243,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                             val gemBrainOn = geminiImg?.optBoolean("brain_enabled", false) ?: false
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Marca: ${dashboard?.optString("media_brand", "PrismaOculto")}", fontWeight = FontWeight.Bold)
+                                    Text("Marca: ${dashboard?.optString("media_brand", "Vórtica")}", fontWeight = FontWeight.Bold)
                                     Text("Empleados Activos: ${dashboard?.optInt("agents_active", 0)} / ${dashboard?.optInt("agents_total", 37)}")
                                     Text("Producciones: ${dashboard?.optInt("projects_count", 0)}")
                                     Text("GPU: ${hardware?.optString("gpu_name", "Sin conectar")} (${hardware?.optString("profile", "-")})")

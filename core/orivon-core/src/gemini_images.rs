@@ -460,7 +460,7 @@ pub async fn generate_image_if_enabled(
     // ask Gemini 3.8 Flash (text tier) to craft a crisp 1280x720 SVG scientific illustration.
     if saw_quota || saw_not_found {
         let svg_prompt = format!(
-            "Crea una ilustración científica vectorial SVG profesional en formato 16:9 (viewBox=\"0 0 1280 720\") con fondo oscuro cinematográfico (#090D16), gradientes vibrantes cian/violeta/ámbar y detalles geométricos limpios para el canal PrismaOculto sobre: {prompt}. Devuelve ÚNICAMENTE el código XML empezando por <svg y terminando en </svg>, sin bloques markdown."
+            "Crea una ilustración científica vectorial SVG profesional en formato 16:9 (viewBox=\"0 0 1280 720\") con fondo oscuro cinematográfico (#090D16), gradientes vibrantes cian/violeta/ámbar y detalles geométricos limpios para el canal Vórtica sobre: {prompt}. Devuelve ÚNICAMENTE el código XML empezando por <svg y terminando en </svg>, sin bloques markdown."
         );
         let text_models = ["gemini-3.1-flash-lite", cfg.brain_model.as_str(), "gemini-3.5-flash-lite", "gemini-3.8-flash"];
         for tm in text_models {
@@ -561,7 +561,7 @@ pub async fn consult_gemini_brain(
         let local = local_llm::generate_local_reasoning(
             "ollama",
             "qwen2.5:7b",
-            &format!("Eres el agente {agent_id} de Orivon/PrismaOculto. Aplica las reglas aprendidas previamente.{context_block}"),
+            &format!("Eres el agente {agent_id} de Orivon/Vórtica. Aplica las reglas aprendidas previamente.{context_block}"),
             prompt,
         )
         .await;
@@ -606,7 +606,7 @@ pub async fn consult_gemini_brain(
     candidates.retain(|m| !m.trim().is_empty() && seen.insert(m.clone()));
 
     let sys_instruction = format!(
-        "Eres consultor experto para el agente '{agent_id}' de la empresa audiovisual autónoma PrismaOculto (Orivon). \
+        "Eres consultor experto para el agente '{agent_id}' de la empresa audiovisual autónoma Vórtica (Orivon). \
          Tarea: {task_kind}. Responde en español, de forma directa y accionable. \
          Al final incluye una línea empezando por 'REGLA APRENDIBLE:' con 1 principio concreto reutilizable en futuras producciones locales."
     );

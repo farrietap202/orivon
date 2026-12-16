@@ -101,7 +101,7 @@ export function App() {
   const [geminiModel, setGeminiModel] = useState('gemini-3.1-flash-lite-image');
   const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-3.1-flash-lite');
   const [geminiKey, setGeminiKey] = useState('');
-  const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo PrismaOculto');
+  const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo Vórtica');
   const [geminiMsg, setGeminiMsg] = useState<string | null>(null);
   const [geminiPreviewNonce, setGeminiPreviewNonce] = useState<number>(0);
   const [geminiTaskKind, setGeminiTaskKind] = useState('hook_strategy');
@@ -296,7 +296,7 @@ export function App() {
     await runAction(
       'produce',
       async () => {
-        showToast('info', tr('Produciendo episodio PrismaOculto (guion IA, voz, MP4 16:9 y 9:16)...', 'Producing PrismaOculto episode...'));
+        showToast('info', tr('Produciendo episodio Vórtica (guion IA, voz, MP4 16:9 y 9:16)...', 'Producing Vórtica episode...'));
         const res = await apiPost<any>('/api/v1/projects/produce', {
           title: newTitle.trim(),
           pillar: lang === 'es' ? 'Física Invisible' : 'Invisible Physics',
@@ -399,7 +399,10 @@ export function App() {
           <img src="/brand/orivon-icon.svg" alt="Orivon" style={{ width: 32, height: 32 }} />
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>ORIVON</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tr('Canal: PrismaOculto', 'Media: PrismaOculto')}</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <img src="/brand/vortica-mark.svg" alt="" style={{ width: 14, height: 14, borderRadius: '50%' }} />
+              {tr('Canal: Vórtica', 'Media: Vórtica')}
+            </div>
           </div>
         </div>
 
@@ -514,7 +517,7 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Lanzar Producción Autónoma PrismaOculto', 'Launch Autonomous PrismaOculto Production')}</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Lanzar Producción Autónoma Vórtica', 'Launch Autonomous Vórtica Production')}</h3>
               <div style={{ display: 'flex', gap: 10 }}>
                 <input
                   value={newTitle}
@@ -895,7 +898,7 @@ export function App() {
                   </div>
                 </div>
                 <div className="card">
-                  <h4 style={{ marginTop: 0 }}>{tr('Incorporación PrismaOculto y Clasificación Comunitaria', 'PrismaOculto Onboarding & Community Triage')}</h4>
+                  <h4 style={{ marginTop: 0 }}>{tr('Incorporación Vórtica y Clasificación Comunitaria', 'Vórtica Onboarding & Community Triage')}</h4>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
                     {tr('País:', 'Country:')} {calendar.onboarding?.country} • {tr('Usuarios sugeridos:', 'Handles:')} {calendar.onboarding?.candidate_handles?.join(', ')}
                   </div>

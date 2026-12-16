@@ -11,6 +11,7 @@ type Config = {
   stock_clips_enabled: boolean;
   stock_max_per_video: number;
   thumbnail_text: boolean;
+  brand_watermark: boolean;
 };
 type Status = {
   piper_installed: boolean;
@@ -201,6 +202,10 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
           <label>
             <input type="checkbox" checked={cfg.thumbnail_text} disabled={busy !== null} onChange={() => save({ ...cfg, thumbnail_text: !cfg.thumbnail_text })} />{' '}
             {tr('Miniatura con el gancho en letra grande', 'Thumbnail with the hook in large type')}
+          </label>
+          <label>
+            <input type="checkbox" checked={cfg.brand_watermark} disabled={busy !== null} onChange={() => save({ ...cfg, brand_watermark: !cfg.brand_watermark })} />{' '}
+            {tr('Marca de agua «VÓRTICA» discreta en la esquina', 'Discreet “VÓRTICA” watermark in the corner')}
           </label>
           <div>
             <label>

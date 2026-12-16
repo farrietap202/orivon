@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 CREATE TABLE IF NOT EXISTS company_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     platform_brand TEXT NOT NULL DEFAULT 'Orivon',
-    media_brand TEXT NOT NULL DEFAULT 'PrismaOculto',
+    media_brand TEXT NOT NULL DEFAULT 'Vórtica',
     niche TEXT NOT NULL DEFAULT 'Visual Science & Hidden Phenomena',
     timezone TEXT NOT NULL DEFAULT 'America/Costa_Rica',
     emergency_stop INTEGER NOT NULL DEFAULT 0,
@@ -526,9 +526,9 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         "UPDATE company_state SET update_repo = 'farrietap202/orivon-releases' WHERE id = 1 AND update_repo = 'farrietap202/orivon' AND TRIM(update_token) = ''",
         [],
     );
-    // 3) Rename legacy media brand VektorLab -> PrismaOculto in existing DBs
+    // 3) Rename legacy media brands (VektorLab, PrismaOculto) to Vórtica in existing DBs
     let _ = conn.execute(
-        "UPDATE company_state SET media_brand = 'PrismaOculto', niche = 'Ciencia Visual y Fenómenos Ocultos' WHERE id = 1 AND media_brand = 'VektorLab'",
+        "UPDATE company_state SET media_brand = 'Vórtica', niche = 'Ciencia visual: lo que mueve el mundo sin que lo veas' WHERE id = 1 AND media_brand IN ('VektorLab', 'PrismaOculto')",
         [],
     );
     Ok(())

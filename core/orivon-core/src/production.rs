@@ -117,7 +117,7 @@ fn title_seed(text: &str) -> u64 {
     h
 }
 
-/// Renders distinct PrismaOculto vector/wave keyframe PNG graphics uniquely styled per project seed & scene.
+/// Renders distinct Vórtica vector/wave keyframe PNG graphics uniquely styled per project seed & scene.
 pub fn write_scene_keyframe_png_seeded(
     path: &Path,
     width: u32,
@@ -939,6 +939,11 @@ fn render_project_media(
     let karaoke = media_cfg.karaoke_captions
         && crate::media::write_karaoke_ass(&ass16, &caption_windows, 1920, 1080).is_ok()
         && crate::media::write_karaoke_ass(&ass9, &caption_windows, 1080, 1920).is_ok();
+    if karaoke && media_cfg.brand_watermark {
+        let brand = crate::brand::NAME;
+        let _ = crate::media::append_watermark(&ass16, brand, 1920, 1080);
+        let _ = crate::media::append_watermark(&ass9, brand, 1080, 1920);
+    }
     let thumb_ass = out_dir.join("thumbnail.ass");
     let thumb_text = media_cfg.thumbnail_text && crate::media::write_thumbnail_ass(&thumb_ass, title, 1280, 720).is_ok();
 
@@ -1039,10 +1044,10 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
     } else {
         // Dynamic unique script synthesized specifically around ANY custom title provided by owner/agent
         [
-            (if es { format!("Hoy en PrismaOculto descubrimos el secreto científico detrás de: {title}.") } else { format!("Today on PrismaOculto we uncover the hidden science behind: {title}.") }, "slow_push_in", 5.0),
+            (if es { format!("Hoy en Vórtica descubrimos el secreto científico detrás de: {title}.") } else { format!("Today on Vórtica we uncover the hidden science behind: {title}.") }, "slow_push_in", 5.0),
             (if es { format!("Aunque a simple vista parece cotidiano, {title} obedece a fuerzas invisibles que transforman energía en patrones exactos.") } else { format!("Though it looks ordinary, {title} is driven by invisible forces shaping precise patterns.") }, "pan_right_parallax", 7.0),
             (if es { format!("Cuando observamos {title} en cámara lenta y escala microscópica, aparece un mecanismo sorprendente que casi nadie nota.") } else { format!("Inspecting {title} at microscopic scale reveals a counterintuitive mechanism.") }, "orbit_3d", 7.0),
-            (if es { format!("Comprender {title} no solo despierta curiosidad: impulsa nuevas tecnologías que usamos cada día. Síguenos en PrismaOculto.") } else { format!("Understanding {title} inspires real-world engineering every day. Follow PrismaOculto.") }, "pull_out_reveal", 6.0),
+            (if es { format!("Comprender {title} no solo despierta curiosidad: impulsa nuevas tecnologías que usamos cada día. Síguenos en Vórtica.") } else { format!("Understanding {title} inspires real-world engineering every day. Follow Vórtica.") }, "pull_out_reveal", 6.0),
         ]
     };
 
@@ -1054,7 +1059,7 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
             engine: engine.to_string(),
             duration_sec: dur,
             narration,
-            visual_prompt: format!("PrismaOculto visual scene {} for {}", i + 1, title),
+            visual_prompt: format!("Vórtica visual scene {} for {}", i + 1, title),
             camera_motion: motion.into(),
             bg_rgb: pal[i % 4],
             clip_path: None,
@@ -1356,7 +1361,7 @@ pub fn produce_episode_with_scenes(
         render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &crate::media::get_config(db))?;
 
     let script = serde_json::json!({
-        "brand": "PrismaOculto",
+        "brand": "Vórtica",
         "title": title,
         "pillar": pillar,
         "language": language,
