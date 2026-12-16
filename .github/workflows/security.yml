@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "0 6 * * 1"
 
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   secret-scan:
     runs-on: ubuntu-latest
@@ -17,7 +21,14 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Cargo Audit
-        uses: rustsec/audit-check@v2
+      # cargo-audit runs directly (no check-run API needed). Real vulnerabilities fail the job;
+      # "unmaintained" notices (e.g. chrono) are reported as warnings only.
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit
+      - name: Cargo Audit (workspace)
+        run: cargo audit
+      - name: Cargo Audit (desktop app)
+        working-directory: apps/desktop/src-tauri
+        run: cargo audit
