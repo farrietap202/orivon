@@ -13,7 +13,9 @@ async fn main() -> anyhow::Result<()> {
     let db = orivon_core::bootstrap_enterprise(&db_path)?;
 
     let local_desktop_token = std::env::var("ORIVON_LOCAL_TOKEN")
-        .unwrap_or_else(|_| "orivon-local-dev-token".to_string());
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| orivon_core::security::local_desktop_token(&workspace_dir));
 
     let state = Arc::new(AppState {
         db: db.clone(),

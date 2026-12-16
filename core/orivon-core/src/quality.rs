@@ -85,13 +85,40 @@ pub fn evaluate_project(
 
     let scene_count = project.storyboard.len();
     let visual_score = if mp4_16_ok && png_ok { 14.0 } else { 4.0 };
-    let originality_score = if scene_count >= 4 { 14.0 } else { 8.0 };
-    let narrative_score = if scene_count >= 3 { 13.5 } else { 7.0 };
-    let hook_score = project
-        .storyboard
-        .first()
-        .map(|s| if s.narration.split_whitespace().count() >= 5 { 13.5 } else { 8.0 })
-        .unwrap_or(5.0);
+    // Creative categories come from the AI critic's review when there is one (brain router:
+    // Claude / Gemini / local). Without a critic only structural heuristics are available,
+    // and the feedback says so.
+    let critic = project.script.get("critic").filter(|c| c.is_object());
+    let critic_sub = |key: &str| critic.and_then(|c| c.get(key)).and_then(|v| v.as_f64()).map(|v| v.clamp(0.0, 10.0));
+    let accuracy_high = critic
+        .and_then(|c| c.get("accuracy_risk"))
+        .and_then(|r| r.as_str())
+        == Some("high");
+    let (originality_score, narrative_score, hook_score) = if let Some(c) = critic {
+        let overall = c.get("score").and_then(|s| s.as_f64()).unwrap_or(70.0).clamp(0.0, 100.0);
+        (
+            15.0 * critic_sub("retention").unwrap_or(overall / 10.0) / 10.0,
+            15.0 * critic_sub("clarity").unwrap_or(overall / 10.0) / 10.0,
+            15.0 * critic_sub("hook").unwrap_or(overall / 10.0) / 10.0,
+        )
+    } else {
+        feedback.push("No AI critic review available: creative scores are structural heuristics only".into());
+        (
+            if scene_count >= 4 { 14.0 } else { 8.0 },
+            if scene_count >= 3 { 13.5 } else { 7.0 },
+            project
+                .storyboard
+                .first()
+                .map(|s| if s.narration.split_whitespace().count() >= 5 { 13.5 } else { 8.0 })
+                .unwrap_or(5.0),
+        )
+    };
+    if accuracy_high {
+        feedback.push("AI critic flagged a high factual-accuracy risk: revise before publishing".into());
+    }
+    if let Some(issues) = critic.and_then(|c| c.get("issues")).and_then(|i| i.as_array()) {
+        feedback.extend(issues.iter().filter_map(|i| i.as_str()).take(5).map(|i| format!("Critic: {i}")));
+    }
     let audio_score = 9.0;
     let editing_score = if mp4_16_ok { 9.0 } else { 3.0 };
     let brand_score = 9.0;
@@ -110,7 +137,7 @@ pub fn evaluate_project(
 
     let verdict = if !legal_compliant {
         "blocked_legal"
-    } else if total_score >= min_threshold && mp4_16_ok && mp4_9_ok && png_ok && srt_ok {
+    } else if total_score >= min_threshold && mp4_16_ok && mp4_9_ok && png_ok && srt_ok && !accuracy_high {
         "approved"
     } else if project.regen_count >= 2 {
         "fallback_reserve"

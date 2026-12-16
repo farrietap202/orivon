@@ -1,6 +1,4 @@
-use crate::claude;
 use crate::db::DbPool;
-use crate::hardware;
 use crate::orchestrator;
 use crate::production;
 use crate::quality;
@@ -143,31 +141,25 @@ pub async fn run_autonomous_tick(
         .copied()
         .unwrap_or_else(|| topics[existing.len() % topics.len()]);
 
-    let gem_cfg = crate::gemini_images::get_config(db, workspace_dir);
-    let llm_provider_used = if gem_cfg.brain_enabled {
-        let g = crate::gemini_images::consult_gemini_brain(
-            db,
-            workspace_dir,
-            "strategy_director",
-            "hook_strategy",
-            &format!("Propón un gancho científico irresistible y estructura visual para: {topic_title}"),
-            true,
-        )
-        .await;
-        g.provider
-    } else {
-        let llm_res = claude::consult_claude_live(
-            db,
-            workspace_dir,
-            "strategy_director",
-            day_label,
-            "Eres director de estrategia de PrismaOculto. Propón un gancho científico de 1 frase en español.",
-            topic_title,
-            false,
-        )
-        .await;
-        llm_res.provider
-    };
+    // Strategy director proposes the angle; its answer now feeds the scriptwriter
+    // (it used to be discarded and only the provider name was kept).
+    let strategy = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "strategy_director".into(),
+            task: crate::brain::TaskKind::Strategy,
+            system: "Eres el director de estrategia de un canal de divulgación científica en video corto. \
+                     Propón en español: 1) el ángulo más sorprendente y verdadero del tema, 2) un gancho de máximo 14 palabras, \
+                     3) la imagen visual más potente para los primeros 2 segundos. Sé breve y concreto."
+                .into(),
+            prompt: format!("Tema: {topic_title}\nPilar: {pillar}"),
+            want_json: false,
+        },
+    )
+    .await;
+    let llm_provider_used = if strategy.ok { format!("{}:{}", strategy.provider, strategy.model) } else { "none".to_string() };
+    let _ = day_label;
 
     let orig = vector_store::check_originality(db, topic_title, 0.92)?;
     let final_title = if orig.original && !existing_lower.contains(&topic_title.to_lowercase()) {
@@ -176,20 +168,8 @@ pub async fn run_autonomous_tick(
         format!("{topic_title} (Parte #{})", existing.len() + 1)
     };
 
-    let hw = hardware::detect_hardware(Some(db))?;
-    let engine = production::select_production_engine(&hw);
-    let ai_scenes = production::draft_scenes_with_ai(db, workspace_dir, &final_title, pillar, engine, "es").await;
-    let proj = production::produce_episode_with_scenes(db, &hw, workspace_dir, &final_title, pillar, "es", ai_scenes)?;
-    if let Some(ref thumb) = proj.thumbnail_path {
-        let _ = crate::gemini_images::generate_image_if_enabled(
-            db,
-            workspace_dir,
-            &format!("Cinematic 16:9 scientific visual thumbnail for PrismaOculto episode: {final_title}"),
-            "16:9",
-            std::path::Path::new(thumb),
-        )
-        .await;
-    }
+    let notes = strategy.ok.then_some(strategy.content.as_str());
+    let proj = production::run_full_production(db, workspace_dir, &final_title, pillar, "es", notes).await?;
     let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
 
     let qa = quality::evaluate_project(db, &proj, true, 85.0)?;

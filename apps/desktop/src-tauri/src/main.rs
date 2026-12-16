@@ -5,6 +5,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
+struct LocalToken(String);
+
+/// Gives the UI the per-installation API token (never hard-coded in the frontend bundle).
+#[tauri::command]
+fn get_local_token(state: tauri::State<'_, LocalToken>) -> String {
+    state.0.clone()
+}
+
 #[tauri::command]
 fn get_orivon_status() -> serde_json::Value {
     serde_json::json!({
@@ -48,10 +56,11 @@ fn main() {
     let db_path = data_dir.join("orivon.db");
     let db = orivon_core::bootstrap_enterprise(&db_path).expect("bootstrap Orivon DB");
 
+    let local_token = orivon_core::security::local_desktop_token(&data_dir);
     let state = Arc::new(AppState {
         db: db.clone(),
         workspace_dir: data_dir.clone(),
-        local_desktop_token: "orivon-local-dev-token".into(),
+        local_desktop_token: local_token.clone(),
     });
 
     std::thread::spawn(move || {
@@ -76,7 +85,8 @@ fn main() {
     });
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_orivon_status])
+        .manage(LocalToken(local_token))
+        .invoke_handler(tauri::generate_handler![get_orivon_status, get_local_token])
         .run(tauri::generate_context!())
         .expect("error running Orivon Desktop");
 }

@@ -400,6 +400,42 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin_expires_at TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
+    // Phase 2: AI brain router (Claude Code CLI / Gemini / local) + Kling video jobs
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN brain_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN kling_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS brain_calls (
+            id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            agent_id TEXT NOT NULL,
+            task TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL DEFAULT '',
+            ok INTEGER NOT NULL,
+            latency_ms INTEGER NOT NULL DEFAULT 0,
+            prompt_chars INTEGER NOT NULL DEFAULT 0,
+            output_chars INTEGER NOT NULL DEFAULT 0,
+            cost_usd REAL,
+            error TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_brain_calls_provider_day ON brain_calls (provider, created_at);
+        CREATE TABLE IF NOT EXISTS kling_jobs (
+            id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            project_id TEXT,
+            scene_index INTEGER,
+            task_id TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            duration_sec INTEGER NOT NULL,
+            aspect_ratio TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            status TEXT NOT NULL,
+            video_path TEXT,
+            est_cost_usd REAL NOT NULL DEFAULT 0,
+            error TEXT NOT NULL DEFAULT ''
+        );",
+    )?;
 
     // Automatic migration for existing installations:
     // 1) Replace retired/invalid Gemini models with verified live 2026 models

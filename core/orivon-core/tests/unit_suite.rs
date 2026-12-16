@@ -353,3 +353,43 @@ fn test_release_assets_and_checksums_match_unified_workflow() {
     assert_eq!(updater::expected_sha256_from_sums(&sums, &names[4]).unwrap(), "b".repeat(64));
     assert!(updater::expected_sha256_from_sums(&sums, "other.exe").is_none());
 }
+
+#[test]
+fn test_kling_hmac_matches_rfc4231_and_jwt_shape() {
+    // RFC 4231 test case 2.
+    let mac = orivon_core::kling::hmac_sha256(b"Jefe", b"what do ya want for nothing?");
+    let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(hex, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    let jwt = orivon_core::kling::jwt_hs256("ak", "sk", 1_700_000_000);
+    let parts: Vec<&str> = jwt.split('.').collect();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[0], "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9");
+    assert!(!jwt.contains('=') && !jwt.contains('+') && !jwt.contains('/'));
+}
+
+#[test]
+fn test_brain_parsers_and_json_extraction() {
+    let (text, cost) = orivon_core::brain::parse_claude_cli_json(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"hola","total_cost_usd":0.01}"#,
+    )
+    .unwrap();
+    assert_eq!(text, "hola");
+    assert_eq!(cost, Some(0.01));
+    assert!(orivon_core::brain::parse_claude_cli_json(r#"{"type":"result","is_error":true,"result":"limit"}"#).is_err());
+    assert_eq!(
+        orivon_core::brain::parse_antigravity_cli_json(r#"{"status":"SUCCESS","response":"ok","error":null}"#).unwrap(),
+        "ok"
+    );
+    assert!(orivon_core::brain::parse_antigravity_cli_json(r#"{"status":"ERROR","response":"","error":"quota"}"#).is_err());
+    let v = orivon_core::brain::extract_json("Claro:\n```json\n[{\"narration\":\"a\"}]\n```").unwrap();
+    assert!(v.is_array());
+}
+
+#[test]
+fn test_camera_motion_exprs_cover_all_moves() {
+    for m in ["slow_push_in", "pull_out_reveal", "pan_right_parallax", "pan_left", "orbit_3d", "tilt_up", "unknown"] {
+        let (z, x, y) = orivon_core::production::camera_motion_exprs(m, 150);
+        assert!(!z.is_empty() && !x.is_empty() && !y.is_empty(), "{m}");
+        assert!(!z.contains('\''), "{m}: quotes would break the filter");
+    }
+}

@@ -367,3 +367,24 @@ pub fn redeem_pairing_pin(db: &DbPool, pin: &str, device_name: &str) -> Result<S
     }
     issue_device_session(db, device_name, "android_ceo", false)
 }
+
+/// Per-installation secret used by the desktop UI to call the local API.
+/// Replaces the old hard-coded token, which anyone on the LAN (or any web page, through CORS)
+/// could have used because the API listens on 0.0.0.0 for Android pairing.
+/// Stored in `<data dir>/desktop_token.txt`; created on first run.
+pub fn local_desktop_token(workspace_dir: &std::path::Path) -> String {
+    let path = workspace_dir.join("desktop_token.txt");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let t = existing.trim();
+        if t.len() >= 32 {
+            return t.to_string();
+        }
+    }
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let token = hex::encode(bytes);
+    let _ = std::fs::create_dir_all(workspace_dir);
+    let _ = std::fs::write(&path, &token);
+    token
+}

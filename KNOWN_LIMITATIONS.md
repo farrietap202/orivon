@@ -14,3 +14,8 @@
    - Preliminary web/GitHub searches found no conflicting open-source AI video OS named "Orivon" or channel named "VektorLab", which is not a formal legal trademark search.
 5. **macOS Notarization**:
    - DMGs are ad-hoc signed but not notarized (no Apple Developer account yet). First launch requires right-click → Open or `xattr -cr /Applications/Orivon.app`.
+
+6. **Cerebro IA:** Claude por suscripción depende de que Claude Code esté instalado y con sesión
+   iniciada en esta PC, y consume los límites del plan del dueño. Antigravity CLI es experimental.
+   El costo de Kling es una estimación local hasta conciliarlo con la facturación de Kling.
+   El aprendizaje de la IA local a partir de los resultados aprobados corresponde a la Fase 3.

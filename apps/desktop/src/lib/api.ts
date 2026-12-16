@@ -1,5 +1,21 @@
 export const BASE_URL = 'http://127.0.0.1:47821';
-export const LOCAL_TOKEN = 'orivon-local-dev-token';
+import { invoke } from '@tauri-apps/api/core';
+
+/**
+ * Per-installation API token, handed over by the desktop shell (see get_local_token in
+ * src-tauri). Exported as a live binding so every importer sees the value after initApi().
+ * Outside Tauri (plain `npm run dev` in a browser) set VITE_ORIVON_TOKEN to the contents of
+ * <data dir>/desktop_token.txt.
+ */
+export let LOCAL_TOKEN = '';
+
+export async function initApi(): Promise<void> {
+  try {
+    LOCAL_TOKEN = await invoke<string>('get_local_token');
+  } catch {
+    LOCAL_TOKEN = (import.meta as any).env?.VITE_ORIVON_TOKEN ?? '';
+  }
+}
 
 export function mediaUrl(projectId: string, kind: 'video_16_9' | 'video_9_16' | 'thumbnail' | 'audio' | 'subtitles', cacheBust?: string | number) {
   const q = new URLSearchParams({ token: LOCAL_TOKEN });

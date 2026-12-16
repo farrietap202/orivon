@@ -5,3 +5,5 @@
 - **Media Brand**: PrismaOculto (*Ciencia Visual y Fenómenos Ocultos*)
 - **Repository**: `https://github.com/farrietap202/orivon` (private)
 - **Release Pipeline**: Single `VERSION` source + tag-triggered workflow that publishes Windows, macOS (Apple Silicon + Intel) and Android together to `farrietap202/orivon-releases` (see `docs/RELEASING.md`). Desktop updater verifies `SHA256SUMS.txt`.
+
+- 2026-12-15 Fase 2: router "Cerebro IA" (Claude por suscripción vía Claude Code CLI, Gemini API con grounding, Antigravity experimental, Claude API, Ollama), cliente Kling con presupuesto, render 1080p con movimiento por escena, guionista + crítico, QA con nota del crítico, token local por instalación. Ver docs/AI_BRAIN.md.

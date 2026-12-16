@@ -8,8 +8,8 @@ use axum::{
 };
 use chrono::Utc;
 use orivon_core::{
-    agents, analytics, autonomous_loop, claude, db::DbPool, evolution, gemini_images, hardware,
-    human_review, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
+    agents, analytics, autonomous_loop, brain, claude, db::DbPool, evolution, gemini_images, hardware,
+    human_review, kling, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
     runtime_tools, scheduler, security, social, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
@@ -162,31 +162,11 @@ async fn produce_ep(
     if security::is_emergency_stop(&st.db).unwrap_or(false) {
         return Err(err_resp(StatusCode::CONFLICT, "Global Emergency Stop is active"));
     }
-    let hw = hardware::detect_hardware(Some(&st.db)).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let lang = body.language.as_deref().unwrap_or("es");
     let pillar = body.pillar.as_deref().unwrap_or("Física Invisible");
-    let engine = production::select_production_engine(&hw);
-    let ai_scenes = production::draft_scenes_with_ai(&st.db, &st.workspace_dir, &body.title, pillar, engine, lang).await;
-    let proj = production::produce_episode_with_scenes(
-        &st.db,
-        &hw,
-        &st.workspace_dir,
-        &body.title,
-        pillar,
-        lang,
-        ai_scenes,
-    )
-    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if let Some(ref thumb) = proj.thumbnail_path {
-        let _ = gemini_images::generate_image_if_enabled(
-            &st.db,
-            &st.workspace_dir,
-            &format!("PrismaOculto science visual thumbnail: {}", body.title),
-            "16:9",
-            std::path::Path::new(thumb),
-        )
-        .await;
-    }
+    let proj = production::run_full_production(&st.db, &st.workspace_dir, &body.title, pillar, lang, None)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
@@ -1043,9 +1023,90 @@ async fn consult_gemini_brain_ep(
     Ok(Json(res))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Brain router (Claude Code CLI / Gemini / local) and Kling
+// ---------------------------------------------------------------------------------------------
+
+async fn get_brain_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let cfg = brain::get_config(&st.db);
+    let status = brain::provider_status(&st.db, &st.workspace_dir).await;
+    let (usage, recent) = brain::usage_summary(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let routes: serde_json::Map<String, serde_json::Value> = brain::TaskKind::all()
+        .iter()
+        .map(|t| (t.as_str().to_string(), serde_json::json!(cfg.route_for(*t))))
+        .collect();
+    Ok(Json(serde_json::json!({
+        "config": cfg,
+        "status": status,
+        "usage": usage,
+        "recent": recent,
+        "effective_routes": routes,
+    })))
+}
+
+async fn set_brain_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<brain::BrainConfig>,
+) -> Result<Json<brain::BrainConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    brain::set_config(&st.db, &body, "owner").map(Json).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct BrainTestReq {
+    provider: String,
+    prompt: Option<String>,
+}
+
+async fn test_brain_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<BrainTestReq>,
+) -> Result<Json<brain::BrainResponse>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    Ok(Json(brain::test_provider(&st.db, &st.workspace_dir, &body.provider, body.prompt.as_deref().unwrap_or("")).await))
+}
+
+async fn get_kling_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let jobs = kling::list_jobs(&st.db, 20).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "config": kling::get_config(&st.db),
+        "credentials_set": kling::credentials_set(&st.workspace_dir),
+        "spent_this_month_usd": kling::spent_this_month_usd(&st.db),
+        "jobs": jobs,
+    })))
+}
+
+async fn set_kling_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<kling::KlingConfig>,
+) -> Result<Json<kling::KlingConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    kling::set_config(&st.db, &body, "owner").map(Json).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+async fn test_kling_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    match kling::test_credentials(&st.workspace_dir).await {
+        Ok(msg) => Ok(Json(serde_json::json!({"ok": true, "message": msg}))),
+        Err(e) => Ok(Json(serde_json::json!({"ok": false, "message": e.to_string()}))),
+    }
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
+    // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
+    // Android and paired nodes use native HTTP clients, which CORS does not affect.
     let cors = CorsLayer::new()
-        .allow_origin(Any)
+        .allow_origin(tower_http::cors::AllowOrigin::list([
+            header::HeaderValue::from_static("http://tauri.localhost"),
+            header::HeaderValue::from_static("https://tauri.localhost"),
+            header::HeaderValue::from_static("tauri://localhost"),
+            header::HeaderValue::from_static("http://localhost:1420"),
+        ]))
         .allow_methods(Any)
         .allow_headers(Any);
     Router::new()
@@ -1102,6 +1163,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/gemini/images/test", post(test_gemini_images_ep))
         .route("/api/v1/gemini/images/preview", get(preview_gemini_image_ep))
         .route("/api/v1/gemini/consult", post(consult_gemini_brain_ep))
+        .route("/api/v1/brain", get(get_brain_ep).post(set_brain_ep))
+        .route("/api/v1/brain/test", post(test_brain_ep))
+        .route("/api/v1/kling", get(get_kling_ep).post(set_kling_ep))
+        .route("/api/v1/kling/test", post(test_kling_ep))
         .layer(cors)
         .with_state(state)
 }

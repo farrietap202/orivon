@@ -18,6 +18,9 @@ pub struct SceneSpec {
     pub visual_prompt: String,
     pub camera_motion: String,
     pub bg_rgb: [u8; 3],
+    /// Generated video clip (Kling) used instead of the animated still for this scene.
+    #[serde(default)]
+    pub clip_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -381,6 +384,169 @@ fn assemble_mp4_with_ffmpeg(
     Ok(ok)
 }
 
+const MOTION_FPS: u32 = 30;
+
+/// FFmpeg zoompan expressions (zoom, x, y) for a scene's camera move over `frames` frames.
+/// The source is pre-scaled 2x so the virtual camera has room to move without visible blur.
+pub fn camera_motion_exprs(motion: &str, frames: u32) -> (String, String, String) {
+    let d = frames.max(1);
+    let center_x = "iw/2-(iw/zoom/2)".to_string();
+    let center_y = "ih/2-(ih/zoom/2)".to_string();
+    match motion {
+        "pull_out_reveal" => (format!("1.14-0.14*on/{d}"), center_x, center_y),
+        "pan_right_parallax" => ("1.12".into(), format!("(iw-iw/zoom)*on/{d}"), center_y),
+        "pan_left" => ("1.12".into(), format!("(iw-iw/zoom)*(1-on/{d})"), center_y),
+        "orbit_3d" => (
+            format!("1.08+0.04*sin(PI*on/{d})"),
+            format!("iw/2-(iw/zoom/2)+iw*0.03*sin(2*PI*on/{d})"),
+            format!("ih/2-(ih/zoom/2)+ih*0.02*cos(2*PI*on/{d})"),
+        ),
+        "tilt_up" => ("1.12".into(), center_x, format!("(ih-ih/zoom)*(1-on/{d})")),
+        // slow_push_in and anything unknown
+        _ => (format!("1+0.14*on/{d}"), center_x, center_y),
+    }
+}
+
+fn run_ffmpeg_quiet(ffmpeg_bin: &Path, args: &[String]) -> bool {
+    let mut cmd = crate::hardware::quiet_cmd(ffmpeg_bin);
+    cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).args(args);
+    cmd.status().map(|s| s.success()).unwrap_or(false)
+}
+
+fn encoder_args(hw_encoders: &[String], gpu: bool) -> Vec<String> {
+    if gpu {
+        if let Some((codec, opts)) = pick_gpu_h264_encoder(hw_encoders) {
+            let mut v = vec!["-c:v".to_string(), codec.to_string()];
+            v.extend(opts.iter().map(|s| s.replace("4M", "8M")));
+            return v;
+        }
+    }
+    ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19"].iter().map(|s| s.to_string()).collect()
+}
+
+/// Renders one silent scene segment of exactly `dur` seconds at `width`x`height`, 30 fps:
+/// a generated clip (letterboxed over a blurred copy of itself, last frame held if short),
+/// or the keyframe with a virtual camera move.
+fn render_segment(
+    ffmpeg_bin: &Path,
+    frame: &Path,
+    scene: &SceneSpec,
+    dur: f64,
+    out: &Path,
+    width: u32,
+    height: u32,
+    hw_encoders: &[String],
+) -> bool {
+    let frames = (dur * MOTION_FPS as f64).round().max(1.0) as u32;
+    let clip = scene.clip_path.as_ref().map(PathBuf::from).filter(|p| p.exists());
+    let (input_args, vf): (Vec<String>, String) = match clip {
+        Some(clip) => (
+            vec!["-i".into(), clip.to_string_lossy().to_string()],
+            format!(
+                "[0:v]split[a][b];\
+                 [a]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:2[bg];\
+                 [b]scale={width}:{height}:force_original_aspect_ratio=decrease[fg];\
+                 [bg][fg]overlay=(W-w)/2:(H-h)/2,fps={MOTION_FPS},tpad=stop_mode=clone:stop_duration={dur:.2},format=yuv420p"
+            ),
+        ),
+        None => {
+            let (z, x, y) = camera_motion_exprs(&scene.camera_motion, frames);
+            (
+                vec!["-loop".into(), "1".into(), "-i".into(), frame.to_string_lossy().to_string()],
+                format!(
+                    "scale={sw}:{sh}:flags=lanczos,zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={MOTION_FPS},format=yuv420p",
+                    sw = width * 2,
+                    sh = height * 2
+                ),
+            )
+        }
+    };
+    let try_encode = |gpu: bool| -> bool {
+        let mut args: Vec<String> = vec!["-y".into()];
+        args.extend(input_args.iter().cloned());
+        args.extend(["-filter_complex".into(), vf.clone(), "-t".into(), format!("{dur:.3}"), "-an".into()]);
+        args.extend(encoder_args(hw_encoders, gpu));
+        args.extend(["-r".into(), MOTION_FPS.to_string(), "-pix_fmt".into(), "yuv420p".into()]);
+        args.push(out.to_string_lossy().to_string());
+        run_ffmpeg_quiet(ffmpeg_bin, &args) && out.exists()
+    };
+    try_encode(true) || try_encode(false)
+}
+
+/// 1080p assembly with motion: one segment per scene, concatenated, then narration mix and
+/// burned captions in a final pass. Returns false on any failure so the caller can fall back.
+#[allow(clippy::too_many_arguments)]
+fn assemble_motion_mp4(
+    ffmpeg_bin: &Path,
+    seg_dir: &Path,
+    tag: &str,
+    frames: &[PathBuf],
+    scenes: &[SceneSpec],
+    audio_wav: &Path,
+    srt_path: &Path,
+    out_mp4: &Path,
+    width: u32,
+    height: u32,
+    hw_encoders: &[String],
+) -> bool {
+    if std::fs::create_dir_all(seg_dir).is_err() || frames.len() != scenes.len() || scenes.is_empty() {
+        return false;
+    }
+    let mut list_body = String::new();
+    for (i, (frame, scene)) in frames.iter().zip(scenes).enumerate() {
+        let seg = seg_dir.join(format!("{tag}_{:02}.mp4", i + 1));
+        if !render_segment(ffmpeg_bin, frame, scene, scene.duration_sec.max(1.0), &seg, width, height, hw_encoders) {
+            return false;
+        }
+        let escaped = seg.to_string_lossy().replace('\\', "/").replace('\'', "\\'");
+        list_body.push_str(&format!("file '{escaped}'\n"));
+    }
+    let list = seg_dir.join(format!("{tag}_segments.txt"));
+    let joined = seg_dir.join(format!("{tag}_joined.mp4"));
+    if std::fs::write(&list, list_body).is_err() {
+        return false;
+    }
+    let concat_ok = run_ffmpeg_quiet(
+        ffmpeg_bin,
+        &[
+            "-y".into(), "-f".into(), "concat".into(), "-safe".into(), "0".into(),
+            "-i".into(), list.to_string_lossy().to_string(),
+            "-c".into(), "copy".into(), joined.to_string_lossy().to_string(),
+        ],
+    );
+    if !concat_ok {
+        return false;
+    }
+
+    let srt_escaped = srt_path.to_string_lossy().replace('\\', "/").replace(':', "\\:").replace('\'', "\\'");
+    let font_size = if height > width { 11 } else { 18 };
+    let margin_v = if height > width { 70 } else { 30 };
+    let subs = format!(
+        "subtitles='{srt_escaped}':force_style='FontName=Arial,FontSize={font_size},Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00090D16,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV={margin_v}'"
+    );
+    let final_pass = |vf: Option<&str>, gpu: bool| -> bool {
+        let mut args: Vec<String> = vec![
+            "-y".into(), "-i".into(), joined.to_string_lossy().to_string(),
+            "-i".into(), audio_wav.to_string_lossy().to_string(),
+        ];
+        if let Some(vf) = vf {
+            args.extend(["-vf".into(), vf.to_string()]);
+        }
+        args.extend(encoder_args(hw_encoders, gpu));
+        args.extend(
+            ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]
+                .iter()
+                .map(|s| s.to_string()),
+        );
+        args.push(out_mp4.to_string_lossy().to_string());
+        run_ffmpeg_quiet(ffmpeg_bin, &args) && out_mp4.exists()
+    };
+    let with_subs = srt_path.exists();
+    (with_subs && (final_pass(Some(&subs), true) || final_pass(Some(&subs), false)))
+        || final_pass(None, true)
+        || final_pass(None, false)
+}
+
 /// Writes a spec-compliant playable Baseline H.264 MP4 fallback (pure Rust ISO BMFF + I_PCM).
 pub fn write_playable_mp4(path: &Path, width: u32, height: u32, fps: u32, seconds: u32, accent: [u8; 3]) -> Result<String> {
     if let Some(parent) = path.parent() {
@@ -691,8 +857,8 @@ fn render_project_media(
         sc.duration_sec = (sc.duration_sec * scale_factor).max(2.5);
         let f16 = out_dir.join(format!("scene_{}_16x9.png", i + 1));
         let f9 = out_dir.join(format!("scene_{}_9x16.png", i + 1));
-        write_scene_keyframe_png_seeded(&f16, 640, 360, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
-        write_scene_keyframe_png_seeded(&f9, 360, 640, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+        write_scene_keyframe_png_seeded(&f16, 960, 540, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+        write_scene_keyframe_png_seeded(&f9, 540, 960, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
         frames_16_9.push(f16);
         frames_9_16.push(f9);
         durations.push(sc.duration_sec);
@@ -708,8 +874,14 @@ fn render_project_media(
 
     let mut used_ffmpeg = false;
     if let Some(ffmpeg_bin) = runtime_tools::resolve_ffmpeg(workspace_dir) {
-        let ok16 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &srt_file, &mp4_16_9, 1280, 720, hw_encoders)?;
-        let ok9 = assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &srt_file, &mp4_9_16, 720, 1280, hw_encoders)?;
+        // 1080p with camera motion per scene (and Kling clips where available)...
+        let seg_dir = out_dir.join("segments");
+        let ok16 = assemble_motion_mp4(&ffmpeg_bin, &seg_dir, "16x9", &frames_16_9, &synced_scenes, &audio_wav, &srt_file, &mp4_16_9, 1920, 1080, hw_encoders);
+        let ok9 = assemble_motion_mp4(&ffmpeg_bin, &seg_dir, "9x16", &frames_9_16, &synced_scenes, &audio_wav, &srt_file, &mp4_9_16, 1080, 1920, hw_encoders);
+        let _ = std::fs::remove_dir_all(&seg_dir);
+        // ...falling back to the static slideshow if anything in that path fails.
+        let ok16 = ok16 || assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &srt_file, &mp4_16_9, 1280, 720, hw_encoders)?;
+        let ok9 = ok9 || assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &srt_file, &mp4_9_16, 720, 1280, hw_encoders)?;
         used_ffmpeg = ok16 && ok9;
     }
 
@@ -807,12 +979,109 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
             visual_prompt: format!("PrismaOculto visual scene {} for {}", i + 1, title),
             camera_motion: motion.into(),
             bg_rgb: pal[i % 4],
+            clip_path: None,
         })
         .collect()
 }
 
-/// Uses local Ollama GPU (`qwen2.5:7b`) or optional Gemini Brain (`gemini-3.1-flash-lite`)
-/// to draft 4 original, non-repetitive storyboard scenes for any episode title.
+/// Result of the AI writers' room: scenes plus the critic's review and who wrote them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScriptDraft {
+    pub scenes: Vec<SceneSpec>,
+    /// Critic JSON: {"score":0-100,"hook":0-10,"clarity":0-10,"accuracy_risk":"low|medium|high","issues":[...],"fixes":[...]}
+    pub critic: Option<serde_json::Value>,
+    pub writer: String,
+    pub critic_provider: Option<String>,
+    pub rewrites: u32,
+}
+
+fn parse_scenes(raw: &serde_json::Value, title: &str, engine: &str) -> Option<Vec<SceneSpec>> {
+    let arr = raw
+        .as_array()
+        .cloned()
+        .or_else(|| raw.get("scenes").and_then(|s| s.as_array()).cloned())?;
+    let pal = palette_for_seed(title_seed(title));
+    let mut out = Vec::new();
+    for (i, item) in arr.into_iter().take(6).enumerate() {
+        let narr = item.get("narration").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if narr.is_empty() {
+            continue;
+        }
+        out.push(SceneSpec {
+            index: out.len() + 1,
+            engine: engine.to_string(),
+            duration_sec: item.get("duration_sec").and_then(|v| v.as_f64()).unwrap_or(6.0).clamp(3.0, 12.0),
+            narration: narr,
+            visual_prompt: item
+                .get("visual_prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("cinematic scientific visualization")
+                .to_string(),
+            camera_motion: item.get("camera_motion").and_then(|v| v.as_str()).unwrap_or("slow_push_in").to_string(),
+            bg_rgb: pal[i % 4],
+            clip_path: None,
+        });
+    }
+    (out.len() >= 3).then_some(out)
+}
+
+fn script_brief(title: &str, pillar: &str, language: &str, strategy_notes: Option<&str>, feedback: Option<&serde_json::Value>) -> (String, String) {
+    let lang_name = if language.starts_with("es") { "español neutro, claro y atrapante" } else { "clear, engaging English" };
+    let system = format!(
+        "Eres el guionista principal de un canal de divulgación científica en formato vertical corto (Shorts/Reels/TikTok, 25-55 s). \
+         Escribes en {lang_name}. Reglas: el gancho de la escena 1 es una pregunta o afirmación sorprendente de máximo 14 palabras; \
+         cada escena aporta un dato nuevo; nada de relleno ni exageraciones falsas; cierra con un remate memorable. \
+         Devuelve SOLO un JSON array de 4 a 6 objetos con estas claves: \
+         narration (texto hablado de la escena), \
+         visual_prompt (en INGLÉS, descripción cinematográfica concreta para un generador de video: sujeto, acción, cámara, luz; sin texto en pantalla), \
+         camera_motion (uno de: slow_push_in, pull_out_reveal, pan_right_parallax, pan_left, orbit_3d, tilt_up), \
+         duration_sec (3 a 10)."
+    );
+    let mut prompt = format!("Tema del episodio: \"{title}\"\nPilar editorial: {pillar}\n");
+    if let Some(notes) = strategy_notes.filter(|n| !n.trim().is_empty()) {
+        prompt.push_str(&format!("\nNotas del director de estrategia (úsalas si mejoran el guion):\n{}\n", notes.trim()));
+    }
+    if let Some(fb) = feedback {
+        prompt.push_str(&format!(
+            "\nUn crítico revisó tu versión anterior. Reescribe corrigiendo TODO esto:\n{}\n",
+            serde_json::to_string_pretty(fb).unwrap_or_default()
+        ));
+    }
+    (system, prompt)
+}
+
+async fn critique(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &[SceneSpec]) -> Option<(serde_json::Value, String)> {
+    let script: Vec<serde_json::Value> = scenes
+        .iter()
+        .map(|s| serde_json::json!({"narration": s.narration, "visual_prompt": s.visual_prompt, "duration_sec": s.duration_sec}))
+        .collect();
+    let res = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "av_evaluator".into(),
+            task: crate::brain::TaskKind::Critic,
+            system: "Eres un editor exigente de videos científicos cortos. Evalúas con honestidad, sin inflar notas. \
+                     Devuelve SOLO un JSON: {\"score\": 0-100, \"hook\": 0-10, \"clarity\": 0-10, \"retention\": 0-10, \
+                     \"accuracy_risk\": \"low|medium|high\", \"issues\": [\"...\"], \"fixes\": [\"...\"]}. \
+                     accuracy_risk es high si hay afirmaciones dudosas o sin respaldo."
+                .into(),
+            prompt: format!("Título: {title}\nGuion:\n{}", serde_json::to_string_pretty(&script).unwrap_or_default()),
+            want_json: true,
+        },
+    )
+    .await;
+    if !res.ok {
+        return None;
+    }
+    let v = crate::brain::extract_json(&res.content)?;
+    v.get("score").and_then(|s| s.as_f64())?;
+    Some((v, format!("{}:{}", res.provider, res.model)))
+}
+
+/// Writers' room: the brain router drafts the script (Claude via the owner's Claude Code CLI
+/// when enabled, then Gemini, then local Ollama), a critic scores it, and one rewrite happens
+/// if the score is below 75 or the accuracy risk is high.
 pub async fn draft_scenes_with_ai(
     db: &DbPool,
     workspace_dir: &Path,
@@ -820,80 +1089,126 @@ pub async fn draft_scenes_with_ai(
     pillar: &str,
     engine: &str,
     language: &str,
-) -> Option<Vec<SceneSpec>> {
-    let lang_name = if language.starts_with("es") { "español neutro claro y atrapante" } else { "clear engaging English" };
-    let sys = "Eres el guionista principal del canal científico PrismaOculto. Devuelves ÚNICAMENTE un JSON array válido con exactamente 4 objetos: [{\"narration\":\"...\",\"visual_prompt\":\"...\",\"camera_motion\":\"slow_push_in\",\"duration_sec\":6.0}]. Sin markdown ni texto extra.";
-    let usr = format!(
-        "Crea un guion original y fascinante de 4 escenas en {lang_name} sobre el tema: \"{title}\" (pilar: {pillar}). \
-         Escena 1: gancho impactante en pregunta (1 frase corta). Escena 2: explicación física real. Escena 3: giro o dato asombroso. Escena 4: cierre memorable mencionando PrismaOculto."
-    );
-
-    // 1. Prefer local GPU Ollama (`qwen2.5:7b`) first
-    let mut raw_text = String::new();
-    let local = crate::local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", sys, &usr).await;
-    if local.live_daemon_used && !local.content.trim().is_empty() {
-        raw_text = local.content;
-    } else {
-        // 2. If Gemini Brain is enabled by owner, use Gemini (`gemini-3.1-flash-lite`)
-        let gcfg = crate::gemini_images::get_config(db, workspace_dir);
-        if gcfg.brain_enabled {
-            let g = crate::gemini_images::consult_gemini_brain(
+    strategy_notes: Option<&str>,
+) -> Option<ScriptDraft> {
+    let write = |feedback: Option<serde_json::Value>| {
+        let (system, prompt) = script_brief(title, pillar, language, strategy_notes, feedback.as_ref());
+        async move {
+            let res = crate::brain::think(
                 db,
                 workspace_dir,
-                "scriptwriter",
-                "episode_script",
-                &format!("{sys}\n{usr}"),
-                false,
+                crate::brain::BrainRequest {
+                    agent_id: "scriptwriter".into(),
+                    task: crate::brain::TaskKind::Script,
+                    system,
+                    prompt,
+                    want_json: true,
+                },
             )
             .await;
-            if g.used_gemini {
-                raw_text = g.content;
+            if !res.ok {
+                return None;
+            }
+            let scenes = parse_scenes(&crate::brain::extract_json(&res.content)?, title, engine)?;
+            Some((scenes, format!("{}:{}", res.provider, res.model)))
+        }
+    };
+
+    let (mut scenes, mut writer) = write(None).await?;
+    let mut critic = critique(db, workspace_dir, title, &scenes).await;
+    let mut rewrites = 0;
+    let needs_rewrite = |c: &Option<(serde_json::Value, String)>| {
+        c.as_ref()
+            .map(|(v, _)| {
+                v.get("score").and_then(|s| s.as_f64()).unwrap_or(100.0) < 75.0
+                    || v.get("accuracy_risk").and_then(|r| r.as_str()) == Some("high")
+            })
+            .unwrap_or(false)
+    };
+    if needs_rewrite(&critic) {
+        if let Some((better, w)) = write(critic.as_ref().map(|(v, _)| v.clone())).await {
+            scenes = better;
+            writer = w;
+            rewrites = 1;
+            critic = critique(db, workspace_dir, title, &scenes).await.or(critic);
+        }
+    }
+    Some(ScriptDraft {
+        scenes,
+        critic_provider: critic.as_ref().map(|(_, p)| p.clone()),
+        critic: critic.map(|(v, _)| v),
+        writer,
+        rewrites,
+    })
+}
+
+/// Generates Kling clips for the first `clips_per_video` scenes when Kling is enabled.
+/// Failures (budget, credentials, timeouts) are logged and the scene keeps its animated still.
+pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &mut [SceneSpec]) -> Vec<String> {
+    let cfg = crate::kling::get_config(db);
+    let mut notes = Vec::new();
+    if !cfg.enabled || !crate::kling::credentials_set(workspace_dir) {
+        return notes;
+    }
+    let batch = Uuid::new_v4().simple().to_string()[..10].to_string();
+    for scene in scenes.iter_mut().take(cfg.clips_per_video as usize) {
+        let out = workspace_dir.join("clips").join(&batch).join(format!("scene_{}.mp4", scene.index));
+        let prompt = format!(
+            "{}. Photorealistic, cinematic lighting, smooth camera motion, no text, no captions, no logos. Topic: {title}",
+            scene.visual_prompt.trim_end_matches('.')
+        );
+        match crate::kling::generate_clip(db, workspace_dir, None, Some(scene.index), &prompt, &out).await {
+            Ok(p) => {
+                scene.clip_path = Some(p.to_string_lossy().to_string());
+                notes.push(format!("kling: scene {} ok", scene.index));
+            }
+            Err(e) => {
+                notes.push(format!("kling: scene {} skipped ({e})", scene.index));
+                break; // budget/credential errors would repeat for every scene
             }
         }
     }
+    notes
+}
 
-    let start = raw_text.find('[')?;
-    let end = raw_text.rfind(']')?;
-    if end <= start {
-        return None;
+/// Full production for one episode: writers' room -> Kling clips -> render (off the async
+/// runtime) -> optional Gemini thumbnail. Used by the API and the autonomous loop.
+pub async fn run_full_production(
+    db: &DbPool,
+    workspace_dir: &Path,
+    title: &str,
+    pillar: &str,
+    language: &str,
+    strategy_notes: Option<&str>,
+) -> Result<ProductionProject> {
+    let hw = crate::hardware::detect_hardware(Some(db))?;
+    let engine = select_production_engine(&hw);
+    let draft = draft_scenes_with_ai(db, workspace_dir, title, pillar, engine, language, strategy_notes).await;
+    let mut scenes = draft
+        .as_ref()
+        .map(|d| d.scenes.clone())
+        .unwrap_or_else(|| build_unique_fallback_scenes(title, engine, language));
+    let clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes).await;
+
+    let (db2, ws2, title2, pillar2, lang2) =
+        (db.clone(), workspace_dir.to_path_buf(), title.to_string(), pillar.to_string(), language.to_string());
+    let draft2 = draft.clone();
+    let proj = tokio::task::spawn_blocking(move || {
+        produce_episode_with_scenes(&db2, &hw, &ws2, &title2, &pillar2, &lang2, Some(scenes), draft2.as_ref(), &clip_notes)
+    })
+    .await??;
+
+    if let Some(ref thumb) = proj.thumbnail_path {
+        let _ = crate::gemini_images::generate_image_if_enabled(
+            db,
+            workspace_dir,
+            &format!("Cinematic 16:9 scientific visual thumbnail, no text: {title}"),
+            "16:9",
+            Path::new(thumb),
+        )
+        .await;
     }
-    let arr: Vec<serde_json::Value> = serde_json::from_str(&raw_text[start..=end]).ok()?;
-    if arr.len() < 3 {
-        return None;
-    }
-    let pal = palette_for_seed(title_seed(title));
-    let mut out = Vec::new();
-    for (i, item) in arr.into_iter().take(5).enumerate() {
-        let narr = item.get("narration").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-        if narr.is_empty() {
-            continue;
-        }
-        let vis = item
-            .get("visual_prompt")
-            .and_then(|v| v.as_str())
-            .unwrap_or("PrismaOculto scientific graphic")
-            .to_string();
-        let cam = item
-            .get("camera_motion")
-            .and_then(|v| v.as_str())
-            .unwrap_or("slow_push_in")
-            .to_string();
-        let dur = item
-            .get("duration_sec")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(6.0)
-            .clamp(3.5, 12.0);
-        out.push(SceneSpec {
-            index: out.len() + 1,
-            engine: engine.to_string(),
-            duration_sec: dur,
-            narration: narr,
-            visual_prompt: vis,
-            camera_motion: cam,
-            bg_rgb: pal[i % 4],
-        });
-    }
-    if out.len() >= 3 { Some(out) } else { None }
+    Ok(proj)
 }
 
 pub fn produce_episode(
@@ -904,7 +1219,7 @@ pub fn produce_episode(
     pillar: &str,
     language: &str,
 ) -> Result<ProductionProject> {
-    produce_episode_with_scenes(db, hw, workspace_dir, title, pillar, language, None)
+    produce_episode_with_scenes(db, hw, workspace_dir, title, pillar, language, None, None, &[])
 }
 
 pub fn produce_episode_with_scenes(
@@ -915,6 +1230,8 @@ pub fn produce_episode_with_scenes(
     pillar: &str,
     language: &str,
     custom_scenes: Option<Vec<SceneSpec>>,
+    draft: Option<&ScriptDraft>,
+    clip_notes: &[String],
 ) -> Result<ProductionProject> {
     seed_vektorlab_brand_memory(db)?;
     let project_id = format!("proj_{}", &Uuid::new_v4().simple().to_string()[..10]);
@@ -940,7 +1257,17 @@ pub fn produce_episode_with_scenes(
         "characters": ["Vektor", "Nova"],
         "hook": scenes[0].narration,
         "scenes": scenes,
-        "fact_check_status": "verified_physics_fundamentals"
+        // Set by the critic (accuracy_risk); nothing is marked verified without a review.
+        "fact_check_status": draft
+            .and_then(|d| d.critic.as_ref())
+            .and_then(|c| c.get("accuracy_risk").and_then(|r| r.as_str()))
+            .map(|r| format!("critic_accuracy_risk_{r}"))
+            .unwrap_or_else(|| "unreviewed".into()),
+        "writer": draft.map(|d| d.writer.clone()),
+        "critic": draft.and_then(|d| d.critic.clone()),
+        "critic_provider": draft.and_then(|d| d.critic_provider.clone()),
+        "rewrites": draft.map(|d| d.rewrites).unwrap_or(0),
+        "kling": clip_notes
     });
 
     let timeline = serde_json::json!({
@@ -948,8 +1275,8 @@ pub fn produce_episode_with_scenes(
         "project_id": project_id,
         "version": 1,
         "aspect_ratio": "16:9",
-        "width": 1280,
-        "height": 720,
+        "width": 1920,
+        "height": 1080,
         "fps": 30,
         "audio_master_lufs": -14.0,
         "audio_mix_report": audio_report,
