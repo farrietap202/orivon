@@ -400,6 +400,9 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN pair_pin_expires_at TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN audio_path TEXT", []);
+    // Phase 5: media quality (voice, stock clips, captions, music, thumbnails)
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN media_config_json TEXT NOT NULL DEFAULT '{}'", []);
+
     // Phase 4: trend radar + editorial charter
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN trends_config_json TEXT NOT NULL DEFAULT '{}'", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN trends_last_refresh_at TEXT NOT NULL DEFAULT ''", []);

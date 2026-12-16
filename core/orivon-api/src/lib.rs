@@ -9,7 +9,7 @@ use axum::{
 use chrono::Utc;
 use orivon_core::{
     agents, analytics, autonomous_loop, brain, claude, db::DbPool, evolution, gemini_images, hardware,
-    human_review, kling, knowledge, learning, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
+    human_review, kling, knowledge, learning, media, models, nodes, oauth, orchestrator, production, quality, remote_tunnel,
     runtime_tools, scheduler, security, social, trends, updater, vault, vector_store,
 };
 use serde::{Deserialize, Serialize};
@@ -1264,6 +1264,68 @@ async fn produce_trend_ep(
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Media quality (Phase 5): neural voice, stock clips, captions, music, thumbnails
+// ---------------------------------------------------------------------------------------------
+
+async fn get_media_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(serde_json::json!({
+        "config": media::get_config(&st.db),
+        "status": media::status(&st.workspace_dir),
+    })))
+}
+
+async fn set_media_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<media::MediaConfig>,
+) -> Result<Json<media::MediaConfig>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    media::set_config(&st.db, &body, "owner").map(Json).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct InstallVoiceReq {
+    voice: String,
+}
+
+async fn install_voice_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<InstallVoiceReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    match media::install_piper(&st.workspace_dir, &body.voice).await {
+        Ok(msg) => {
+            let _ = security::record_audit(&st.db, "owner", "install_piper_voice", &body.voice, true, &msg);
+            Ok(Json(serde_json::json!({"ok": true, "message": msg})))
+        }
+        Err(e) => Ok(Json(serde_json::json!({"ok": false, "message": e.to_string()}))),
+    }
+}
+
+/// Synthesizes a short sample with the configured voice and returns it as a WAV.
+async fn voice_sample_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<axum::response::Response, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let cfg = media::get_config(&st.db);
+    let out = st.workspace_dir.join("voice_sample.wav");
+    let texts = vec!["¿Sabías que el cielo no es azul por el agua del mar? Es la luz del Sol rebotando en el aire.".to_string()];
+    let ws = st.workspace_dir.clone();
+    let out2 = out.clone();
+    let track = tokio::task::spawn_blocking(move || orivon_core::audio::synthesize_scene_voices(&ws, &out2, &texts, "es", &cfg, false))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err_resp(StatusCode::CONFLICT, "No hay voz disponible (instala Piper o una voz del sistema)"))?;
+    let bytes = std::fs::read(&out).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = std::fs::remove_file(&out);
+    Ok(axum::response::Response::builder()
+        .header("content-type", "audio/wav")
+        .header("x-orivon-voice-engine", track.engine)
+        .body(axum::body::Body::from(bytes))
+        .unwrap())
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
@@ -1343,6 +1405,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/trends/refresh", post(refresh_trends_ep))
         .route("/api/v1/trends/proposal", post(trend_proposal_ep))
         .route("/api/v1/trends/produce", post(produce_trend_ep))
+        .route("/api/v1/media", get(get_media_ep).post(set_media_ep))
+        .route("/api/v1/media/install-voice", post(install_voice_ep))
+        .route("/api/v1/media/voice-sample", get(voice_sample_ep))
         .layer(cors)
         .with_state(state)
 }

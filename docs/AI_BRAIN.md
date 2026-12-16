@@ -115,3 +115,25 @@ Prueba con Ollama real: `$env:ORIVON_TEST_OLLAMA=1; cargo test -p orivon-core --
   y el motivo de la tendencia se pasan al director de estrategia y al guionista.
 
 Prueba con red real: `$env:ORIVON_TEST_NET=1; cargo test -p orivon-core --test trends_suite -- --nocapture`
+
+# Calidad de video (Fase 5)
+
+`core/orivon-core/src/media.rs` y `audio.rs`, página **Calidad de video** de la app.
+
+- **Voz neural Piper** (rhasspy/piper, MIT): se descarga cuando la pides en `<datos>/bin/piper`,
+  con SHA-256 fijado para el binario de cada plataforma y para cada voz (`<datos>/voices`).
+  Voces: es_MX-claude-high (por defecto), es_MX-ald, es_ES-davefx y en_US-lessac.
+- **Narración escena por escena** (`audio::synthesize_scene_voices`): cada escena dura
+  exactamente lo que dura su frase, más una pausa corta. Si Piper falla, usa la voz del sistema;
+  si eso también falla, vuelve a la narración en una sola pasada.
+- **Clips reales de Pexels** (clave gratuita `pexels_api_key`): se usan en las escenas sin clip de
+  Kling. La búsqueda sale del `visual_prompt` en inglés, prefiere video vertical cercano a 1080p
+  y no repite el mismo video dentro de un episodio. El crédito queda en las notas del proyecto.
+- **Subtítulos estilo Shorts** (ASS): bloques de 2 a 3 palabras en mayúsculas con efecto pop,
+  sincronizados con la parte hablada de cada escena; los números y las preguntas van resaltados.
+  `captions.srt` se conserva para subirlo a las plataformas.
+- **Música**: una pista de `<datos>/music` (elegida según el título) se mezcla bajo la voz con
+  sidechain ducking y fundido al final. Sin pistas se usa el fondo ambiental sintético.
+- **Miniatura**: un cuadro del episodio, antes de los subtítulos, con el título en letra grande.
+- El ensamblado final degrada de a una función si algo falla: GPU → CPU, música → sin música,
+  subtítulos → sin subtítulos. Si todo falla, recurre al render estático anterior.

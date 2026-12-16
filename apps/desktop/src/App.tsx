@@ -10,10 +10,11 @@ import { VirtualOfficeHQ } from './components/VirtualOfficeHQ';
 import { BrainCenter } from './components/BrainCenter';
 import { KnowledgeCenter } from './components/KnowledgeCenter';
 import { TrendsCenter } from './components/TrendsCenter';
+import { MediaCenter } from './components/MediaCenter';
 
 type PageKey =
   | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
-  | 'intelligence' | 'trends' | 'brain' | 'learning' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
+  | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 const DEPT_ES: Record<string, string> = {
   Executive: 'Dirección Ejecutiva',
@@ -245,6 +246,7 @@ export function App() {
     { key: 'analytics', label: t.analytics, icon: <TrendingUp size={16} /> },
     { key: 'intelligence', label: t.intelligence, icon: <Brain size={16} /> },
     { key: 'trends', label: t.trends, icon: <Globe size={16} /> },
+    { key: 'media', label: t.media, icon: <Film size={16} /> },
     { key: 'brain', label: t.brain, icon: <Sparkles size={16} /> },
     { key: 'learning', label: t.learning, icon: <TrendingUp size={16} /> },
     { key: 'models', label: t.models, icon: <Layers size={16} /> },
@@ -1690,6 +1692,8 @@ export function App() {
             </div>
           </div>
         )}
+
+        {page === 'media' && <MediaCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'trends' && <TrendsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 

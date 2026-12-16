@@ -186,6 +186,35 @@ pub fn synthesize_episode_audio(
         voice_samples = padded;
     }
 
+    mix_and_write(out_wav_path, sample_rate, voice_samples, has_real_voice, tts_engine, true)
+}
+
+pub fn inspect_wav_clipping(path: &Path) -> (bool, usize, f32) {
+    let Some((_, pcm)) = read_wav_mono_f32(path) else {
+        return (false, 0, 0.0);
+    };
+    let mut clips = 0usize;
+    let mut peak = 0.0f32;
+    for &s in &pcm {
+        if s.abs() >= 0.999 {
+            clips += 1;
+        }
+        peak = peak.max(s.abs());
+    }
+    (true, clips, peak)
+}
+
+
+/// Mixes the (already padded and normalized) voice track with the ambient pad, limits and writes it.
+/// With pad_enabled = false the voice is written alone (real music is mixed later by FFmpeg).
+fn mix_and_write(
+    out_wav_path: &Path,
+    sample_rate: u32,
+    voice_samples: Vec<f32>,
+    has_real_voice: bool,
+    tts_engine: String,
+    pad_enabled: bool,
+) -> Result<AudioMixReport> {
     let total_len = voice_samples.len();
     let mut mixed = vec![0.0f32; total_len];
     let mut ducking_applied = false;
@@ -205,7 +234,9 @@ pub fn synthesize_episode_audio(
         let coeff = if abs_v > env { 0.004 } else { 0.0005 };
         env += (abs_v - env) * coeff;
 
-        let target_gain = if has_real_voice && env > 0.015 {
+        let target_gain = if !pad_enabled {
+            0.0
+        } else if has_real_voice && env > 0.015 {
             ducking_applied = true;
             0.022 // Clean, subtle -12dB bed under human speech
         } else {
@@ -280,17 +311,105 @@ pub fn synthesize_episode_audio(
     })
 }
 
-pub fn inspect_wav_clipping(path: &Path) -> (bool, usize, f32) {
-    let Some((_, pcm)) = read_wav_mono_f32(path) else {
-        return (false, 0, 0.0);
-    };
-    let mut clips = 0usize;
-    let mut peak = 0.0f32;
-    for &s in &pcm {
-        if s.abs() >= 0.999 {
-            clips += 1;
-        }
-        peak = peak.max(s.abs());
+/// Voice track built scene by scene: exact per-scene durations and spoken windows.
+#[derive(Debug, Clone)]
+pub struct SceneVoiceTrack {
+    pub engine: String,
+    /// Duration of each scene in the final timeline (spoken part + breathing room).
+    pub scene_durations: Vec<f64>,
+    /// (start, end) of the spoken part of each scene, for captions.
+    pub windows: Vec<(f64, f64)>,
+    pub report: AudioMixReport,
+}
+
+fn resample_linear(pcm: &[f32], from: u32, to: u32) -> Vec<f32> {
+    if from == to || pcm.is_empty() {
+        return pcm.to_vec();
     }
-    (true, clips, peak)
+    let ratio = from as f64 / to as f64;
+    let n = (pcm.len() as f64 / ratio) as usize;
+    (0..n)
+        .map(|i| {
+            let x = i as f64 * ratio;
+            let j = x as usize;
+            let f = (x - j as f64) as f32;
+            let a = pcm[j.min(pcm.len() - 1)];
+            let b = pcm[(j + 1).min(pcm.len() - 1)];
+            a + (b - a) * f
+        })
+        .collect()
+}
+
+/// Synthesizes every scene separately (Piper neural voice when available, else the OS voice),
+/// so the video can cut exactly where each line ends. Returns None if any scene fails, and the
+/// caller falls back to the single-pass narration.
+pub fn synthesize_scene_voices(
+    workspace_dir: &Path,
+    out_wav_path: &Path,
+    texts: &[String],
+    language: &str,
+    cfg: &crate::media::MediaConfig,
+    pad_enabled: bool,
+) -> Option<SceneVoiceTrack> {
+    if texts.is_empty() {
+        return None;
+    }
+    let lang = if language.starts_with("es") { "es" } else { "en" };
+    let piper_voice = crate::media::voice(&cfg.piper_voice)
+        .filter(|v| v.language == lang && crate::media::voice_installed(workspace_dir, v.id))
+        .or_else(|| crate::media::VOICES.iter().find(|v| v.language == lang && crate::media::voice_installed(workspace_dir, v.id)));
+    let use_piper = cfg.tts_engine != "os" && crate::media::piper_exe(workspace_dir).is_some() && piper_voice.is_some();
+    if cfg.tts_engine == "piper" && !use_piper {
+        return None;
+    }
+    const SR: u32 = 24000;
+    let lead = 0.30;
+    let gap = 0.22;
+    let tail = 0.55;
+    let mut track: Vec<f32> = vec![0.0; (SR as f64 * lead) as usize];
+    let mut windows = Vec::new();
+    let mut engine = String::new();
+    for (i, text) in texts.iter().enumerate() {
+        let tmp = workspace_dir.join(format!("tmp_scene_voice_{i}.wav"));
+        let ok_engine = if use_piper {
+            let v = piper_voice.unwrap();
+            crate::media::piper_synthesize(workspace_dir, v.id, cfg.speech_length_scale, text, &tmp)
+                .ok()
+                .map(|_| format!("piper:{}", v.id))
+        } else {
+            try_native_os_tts(workspace_dir, text, language, &tmp)
+        };
+        let pcm = ok_engine.as_ref().and_then(|_| read_wav_mono_f32(&tmp));
+        let _ = std::fs::remove_file(&tmp);
+        let (sr, pcm) = pcm?;
+        if pcm.len() < sr as usize / 5 {
+            return None;
+        }
+        engine = ok_engine.unwrap_or_default();
+        let pcm = resample_linear(&pcm, sr, SR);
+        let start = track.len() as f64 / SR as f64;
+        track.extend(pcm);
+        let end = track.len() as f64 / SR as f64;
+        windows.push((start, end));
+        track.extend(std::iter::repeat(0.0).take((SR as f64 * if i + 1 == texts.len() { tail } else { gap }) as usize));
+    }
+    // Normalize the voice to ~0.78 peak.
+    let peak = track.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
+    if peak > 0.05 {
+        let k = 0.78 / peak;
+        for s in &mut track {
+            *s = (*s * k).clamp(-0.92, 0.92);
+        }
+    }
+    // Scene i spans from the end of the previous gap to the end of its own gap.
+    let total = track.len() as f64 / SR as f64;
+    let mut durations = Vec::new();
+    let mut prev = 0.0;
+    for i in 0..windows.len() {
+        let boundary = if i + 1 == windows.len() { total } else { windows[i + 1].0 };
+        durations.push(boundary - prev);
+        prev = boundary;
+    }
+    let report = mix_and_write(out_wav_path, SR, track, true, engine.clone(), pad_enabled).ok()?;
+    Some(SceneVoiceTrack { engine, scene_durations: durations, windows, report })
 }

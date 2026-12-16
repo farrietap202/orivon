@@ -473,8 +473,18 @@ fn render_segment(
     try_encode(true) || try_encode(false)
 }
 
-/// 1080p assembly with motion: one segment per scene, concatenated, then narration mix and
-/// burned captions in a final pass. Returns false on any failure so the caller can fall back.
+/// Extras for the motion assembly (Phase 5).
+pub struct MotionOptions<'a> {
+    /// Karaoke ASS captions; when None the scene-level SRT is burned with a fixed style.
+    pub captions_ass: Option<&'a Path>,
+    /// Background music track and its volume (0–1), ducked under the voice.
+    pub music: Option<(&'a Path, f64)>,
+    /// (thumbnail ASS, output PNG): a frame of the joined video with the hook text.
+    pub thumbnail: Option<(&'a Path, &'a Path)>,
+}
+
+/// 1080p assembly with motion: one segment per scene, concatenated, then voice (+ ducked music)
+/// and burned captions in a final pass. Returns false on any failure so the caller can fall back.
 #[allow(clippy::too_many_arguments)]
 fn assemble_motion_mp4(
     ffmpeg_bin: &Path,
@@ -488,6 +498,7 @@ fn assemble_motion_mp4(
     width: u32,
     height: u32,
     hw_encoders: &[String],
+    opts: &MotionOptions,
 ) -> bool {
     if std::fs::create_dir_all(seg_dir).is_err() || frames.len() != scenes.len() || scenes.is_empty() {
         return false;
@@ -518,20 +529,52 @@ fn assemble_motion_mp4(
         return false;
     }
 
-    let srt_escaped = srt_path.to_string_lossy().replace('\\', "/").replace(':', "\\:").replace('\'', "\\'");
-    let font_size = if height > width { 11 } else { 18 };
-    let margin_v = if height > width { 70 } else { 30 };
-    let subs = format!(
-        "subtitles='{srt_escaped}':force_style='FontName=Arial,FontSize={font_size},Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00090D16,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV={margin_v}'"
-    );
-    let final_pass = |vf: Option<&str>, gpu: bool| -> bool {
+    // Thumbnail: a clean frame (before captions) with the hook in large type.
+    if let Some((ass, png)) = opts.thumbnail {
+        let at = scenes.first().map(|s| (s.duration_sec * 0.6).min(1.5)).unwrap_or(0.8);
+        let _ = run_ffmpeg_quiet(
+            ffmpeg_bin,
+            &[
+                "-y".into(), "-ss".into(), format!("{at:.2}"), "-i".into(), joined.to_string_lossy().to_string(),
+                "-frames:v".into(), "1".into(),
+                "-vf".into(), format!("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.08:saturation=1.15,subtitles='{}'", crate::media::ffmpeg_filter_path(ass)),
+                png.to_string_lossy().to_string(),
+            ],
+        );
+    }
+
+    let subs = match opts.captions_ass {
+        Some(ass) => format!("subtitles='{}'", crate::media::ffmpeg_filter_path(ass)),
+        None => {
+            let font_size = if height > width { 11 } else { 18 };
+            let margin_v = if height > width { 70 } else { 30 };
+            format!(
+                "subtitles='{}':force_style='FontName=Arial,FontSize={font_size},Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00090D16,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV={margin_v}'",
+                crate::media::ffmpeg_filter_path(srt_path)
+            )
+        }
+    };
+    let final_pass = |vf: Option<&str>, gpu: bool, with_music: bool| -> bool {
         let mut args: Vec<String> = vec![
             "-y".into(), "-i".into(), joined.to_string_lossy().to_string(),
             "-i".into(), audio_wav.to_string_lossy().to_string(),
         ];
-        if let Some(vf) = vf {
-            args.extend(["-vf".into(), vf.to_string()]);
+        let music = opts.music.filter(|_| with_music);
+        if let Some((track, _)) = music {
+            args.extend(["-stream_loop".into(), "-1".into(), "-i".into(), track.to_string_lossy().to_string()]);
         }
+        let video_chain = vf.map(|v| format!("[0:v]{v}[v]")).unwrap_or_else(|| "[0:v]null[v]".into());
+        let audio_chain = match music {
+            // Music sits under the voice and ducks further while someone speaks.
+            Some((_, vol)) => format!(
+                "[1:a]aresample=48000,asplit[v1][v2];[2:a]aresample=48000,volume={vol:.2}[m];\
+                 [m][v2]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=350[md];\
+                 [v1][md]amix=inputs=2:duration=first:normalize=0,afade=t=out:st={fade:.2}:d=1.2,alimiter=limit=0.95[a]",
+                fade = (scenes.iter().map(|s| s.duration_sec).sum::<f64>() - 1.2).max(0.0)
+            ),
+            None => "[1:a]anull[a]".into(),
+        };
+        args.extend(["-filter_complex".into(), format!("{video_chain};{audio_chain}"), "-map".into(), "[v]".into(), "-map".into(), "[a]".into()]);
         args.extend(encoder_args(hw_encoders, gpu));
         args.extend(
             ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]
@@ -541,10 +584,13 @@ fn assemble_motion_mp4(
         args.push(out_mp4.to_string_lossy().to_string());
         run_ffmpeg_quiet(ffmpeg_bin, &args) && out_mp4.exists()
     };
-    let with_subs = srt_path.exists();
-    (with_subs && (final_pass(Some(&subs), true) || final_pass(Some(&subs), false)))
-        || final_pass(None, true)
-        || final_pass(None, false)
+    let with_subs = opts.captions_ass.map(|p| p.exists()).unwrap_or(false) || srt_path.exists();
+    let has_music = opts.music.is_some();
+    // Best effort, degrading one feature at a time: GPU -> CPU, music -> none, captions -> none.
+    (with_subs && (final_pass(Some(&subs), true, has_music) || final_pass(Some(&subs), false, has_music)))
+        || (has_music && with_subs && final_pass(Some(&subs), false, false))
+        || final_pass(None, true, has_music)
+        || final_pass(None, false, false)
 }
 
 /// Writes a spec-compliant playable Baseline H.264 MP4 fallback (pure Rust ISO BMFF + I_PCM).
@@ -826,35 +872,51 @@ fn render_project_media(
     scenes: &[SceneSpec],
     language: &str,
     hw_encoders: &[String],
+    media_cfg: &crate::media::MediaConfig,
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
     let seed = title_seed(title);
-
-    let combined_narration: String = scenes.iter().map(|s| s.narration.as_str()).collect::<Vec<_>>().join(". ");
-    let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
     let audio_wav = out_dir.join("narration_mix.wav");
-    let audio_report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;
 
-    let bot_palettes: [[u8; 3]; 4] = [
-        [28, 25, 74],
-        [45, 20, 48],
-        [12, 46, 52],
-        [48, 32, 16],
-    ];
+    // Real music (owner's folder) replaces the synthetic pad and is ducked by FFmpeg.
+    let music = if media_cfg.music_enabled { crate::media::pick_music(workspace_dir, seed) } else { None };
+    let ffmpeg_bin = runtime_tools::resolve_ffmpeg(workspace_dir);
+
+    // Voice: scene by scene (exact cuts) with Piper/OS voice; single pass as fallback.
+    let texts: Vec<String> = scenes.iter().map(|s| s.narration.clone()).collect();
+    let mut synced_scenes = scenes.to_vec();
+    let (audio_report, windows): (audio::AudioMixReport, Vec<(f64, f64)>) =
+        match audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, music.is_none() || ffmpeg_bin.is_none()) {
+            Some(track) => {
+                for (sc, d) in synced_scenes.iter_mut().zip(&track.scene_durations) {
+                    sc.duration_sec = d.max(1.2);
+                }
+                (track.report, track.windows)
+            }
+            None => {
+                let combined_narration: String = texts.join(". ");
+                let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
+                let report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;
+                let scale = if report.duration_sec > total_dur { report.duration_sec as f64 / total_dur.max(1.0) as f64 } else { 1.0 };
+                let mut t = 0.0;
+                let mut w = Vec::new();
+                for sc in synced_scenes.iter_mut() {
+                    sc.duration_sec = (sc.duration_sec * scale).max(2.5);
+                    w.push((t, t + sc.duration_sec));
+                    t += sc.duration_sec;
+                }
+                (report, w)
+            }
+        };
+
+    let bot_palettes: [[u8; 3]; 4] = [[28, 25, 74], [45, 20, 48], [12, 46, 52], [48, 32, 16]];
     let bot_rgb = bot_palettes[(seed as usize) % 4];
 
     let mut frames_16_9 = Vec::new();
     let mut frames_9_16 = Vec::new();
     let mut durations = Vec::new();
-    let scale_factor = if audio_report.duration_sec > total_dur {
-        audio_report.duration_sec as f64 / total_dur.max(1.0) as f64
-    } else {
-        1.0
-    };
-    let mut synced_scenes = scenes.to_vec();
-    for (i, sc) in synced_scenes.iter_mut().enumerate() {
-        sc.duration_sec = (sc.duration_sec * scale_factor).max(2.5);
+    for (i, sc) in synced_scenes.iter().enumerate() {
         let f16 = out_dir.join(format!("scene_{}_16x9.png", i + 1));
         let f9 = out_dir.join(format!("scene_{}_9x16.png", i + 1));
         write_scene_keyframe_png_seeded(&f16, 960, 540, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
@@ -868,20 +930,35 @@ fn render_project_media(
     let mp4_9_16 = out_dir.join("short_9x16.mp4");
     let thumb_png = out_dir.join("thumbnail.png");
     let srt_file = out_dir.join("captions.srt");
-
-    // Write SRT BEFORE FFmpeg so subtitles can be burned directly into video
+    // The SRT (scene level) is kept for platform uploads; the burned-in captions use ASS.
     write_srt(&srt_file, &synced_scenes)?;
+    let caption_windows: Vec<(f64, f64, String)> =
+        windows.iter().zip(&synced_scenes).map(|((s, e), sc)| (*s, *e, sc.narration.clone())).collect();
+    let ass16 = out_dir.join("captions_16x9.ass");
+    let ass9 = out_dir.join("captions_9x16.ass");
+    let karaoke = media_cfg.karaoke_captions
+        && crate::media::write_karaoke_ass(&ass16, &caption_windows, 1920, 1080).is_ok()
+        && crate::media::write_karaoke_ass(&ass9, &caption_windows, 1080, 1920).is_ok();
+    let thumb_ass = out_dir.join("thumbnail.ass");
+    let thumb_text = media_cfg.thumbnail_text && crate::media::write_thumbnail_ass(&thumb_ass, title, 1280, 720).is_ok();
 
     let mut used_ffmpeg = false;
-    if let Some(ffmpeg_bin) = runtime_tools::resolve_ffmpeg(workspace_dir) {
-        // 1080p with camera motion per scene (and Kling clips where available)...
+    let mut thumb_done = false;
+    if let Some(ffmpeg_bin) = &ffmpeg_bin {
+        let music_arg = music.as_deref().map(|m| (m, media_cfg.music_volume));
         let seg_dir = out_dir.join("segments");
-        let ok16 = assemble_motion_mp4(&ffmpeg_bin, &seg_dir, "16x9", &frames_16_9, &synced_scenes, &audio_wav, &srt_file, &mp4_16_9, 1920, 1080, hw_encoders);
-        let ok9 = assemble_motion_mp4(&ffmpeg_bin, &seg_dir, "9x16", &frames_9_16, &synced_scenes, &audio_wav, &srt_file, &mp4_9_16, 1080, 1920, hw_encoders);
+        let opts16 = MotionOptions {
+            captions_ass: karaoke.then_some(ass16.as_path()),
+            music: music_arg,
+            thumbnail: thumb_text.then_some((thumb_ass.as_path(), thumb_png.as_path())),
+        };
+        let opts9 = MotionOptions { captions_ass: karaoke.then_some(ass9.as_path()), music: music_arg, thumbnail: None };
+        let ok16 = assemble_motion_mp4(ffmpeg_bin, &seg_dir, "16x9", &frames_16_9, &synced_scenes, &audio_wav, &srt_file, &mp4_16_9, 1920, 1080, hw_encoders, &opts16);
+        let ok9 = assemble_motion_mp4(ffmpeg_bin, &seg_dir, "9x16", &frames_9_16, &synced_scenes, &audio_wav, &srt_file, &mp4_9_16, 1080, 1920, hw_encoders, &opts9);
+        thumb_done = thumb_text && thumb_png.exists();
         let _ = std::fs::remove_dir_all(&seg_dir);
-        // ...falling back to the static slideshow if anything in that path fails.
-        let ok16 = ok16 || assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &srt_file, &mp4_16_9, 1280, 720, hw_encoders)?;
-        let ok9 = ok9 || assemble_mp4_with_ffmpeg(&ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &srt_file, &mp4_9_16, 720, 1280, hw_encoders)?;
+        let ok16 = ok16 || assemble_mp4_with_ffmpeg(ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &srt_file, &mp4_16_9, 1280, 720, hw_encoders)?;
+        let ok9 = ok9 || assemble_mp4_with_ffmpeg(ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &srt_file, &mp4_9_16, 720, 1280, hw_encoders)?;
         used_ffmpeg = ok16 && ok9;
     }
 
@@ -889,8 +966,9 @@ fn render_project_media(
         let _ = write_playable_mp4(&mp4_16_9, 320, 176, 12, 2, scenes[0].bg_rgb)?;
         let _ = write_playable_mp4(&mp4_9_16, 176, 320, 12, 2, bot_rgb)?;
     }
-
-    write_scene_keyframe_png_seeded(&thumb_png, 1280, 720, scenes[0].bg_rgb, bot_rgb, 1, scenes.len(), seed)?;
+    if !thumb_done {
+        write_scene_keyframe_png_seeded(&thumb_png, 1280, 720, scenes[0].bg_rgb, bot_rgb, 1, scenes.len(), seed)?;
+    }
 
     Ok((mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report))
 }
@@ -1151,11 +1229,9 @@ pub async fn draft_scenes_with_ai(
 pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &mut [SceneSpec]) -> Vec<String> {
     let cfg = crate::kling::get_config(db);
     let mut notes = Vec::new();
-    if !cfg.enabled || !crate::kling::credentials_set(workspace_dir) {
-        return notes;
-    }
     let batch = Uuid::new_v4().simple().to_string()[..10].to_string();
-    for scene in scenes.iter_mut().take(cfg.clips_per_video as usize) {
+    let kling_on = cfg.enabled && crate::kling::credentials_set(workspace_dir);
+    for scene in scenes.iter_mut().take(if kling_on { cfg.clips_per_video as usize } else { 0 }) {
         let out = workspace_dir.join("clips").join(&batch).join(format!("scene_{}.mp4", scene.index));
         let prompt = format!(
             "{}. Photorealistic, cinematic lighting, smooth camera motion, no text, no captions, no logos. Topic: {title}",
@@ -1169,6 +1245,31 @@ pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str
             Err(e) => {
                 notes.push(format!("kling: scene {} skipped ({e})", scene.index));
                 break; // budget/credential errors would repeat for every scene
+            }
+        }
+    }
+
+    // Phase 5: real stock footage (Pexels) for the scenes Kling did not cover.
+    let mcfg = crate::media::get_config(db);
+    if mcfg.stock_clips_enabled && crate::vault::has_secret(workspace_dir, "pexels_api_key") {
+        let mut used_ids = Vec::new();
+        let mut fetched = 0;
+        for scene in scenes.iter_mut().filter(|s| s.clip_path.is_none()) {
+            if fetched >= mcfg.stock_max_per_video {
+                break;
+            }
+            let mut query = crate::media::stock_query(&scene.visual_prompt);
+            if query.is_empty() {
+                query = crate::media::stock_query(title);
+            }
+            let out = workspace_dir.join("clips").join(&batch).join(format!("stock_{}.mp4", scene.index));
+            match crate::media::fetch_stock_clip(workspace_dir, &query, true, &mut used_ids, &out).await {
+                Ok(credit) => {
+                    scene.clip_path = Some(out.to_string_lossy().to_string());
+                    notes.push(format!("stock: scene {} \"{query}\" — {credit}", scene.index));
+                    fetched += 1;
+                }
+                Err(e) => notes.push(format!("stock: scene {} skipped ({e})", scene.index)),
             }
         }
     }
@@ -1202,7 +1303,8 @@ pub async fn run_full_production(
     })
     .await??;
 
-    if let Some(ref thumb) = proj.thumbnail_path {
+    // The rendered thumbnail already carries the hook text; Gemini only replaces it when text is off.
+    if let Some(ref thumb) = proj.thumbnail_path.as_ref().filter(|_| !crate::media::get_config(db).thumbnail_text) {
         let _ = crate::gemini_images::generate_image_if_enabled(
             db,
             workspace_dir,
@@ -1251,7 +1353,7 @@ pub fn produce_episode_with_scenes(
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode)?;
+        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &crate::media::get_config(db))?;
 
     let script = serde_json::json!({
         "brand": "PrismaOculto",
@@ -1347,7 +1449,7 @@ pub fn rerender_project(
         .map(|h| h.video_hw_encode)
         .unwrap_or_default();
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
-        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders)?;
+        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &crate::media::get_config(db))?;
 
     let mut timeline = existing.timeline.clone();
     if let Some(obj) = timeline.as_object_mut() {

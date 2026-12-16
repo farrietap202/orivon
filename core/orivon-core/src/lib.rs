@@ -11,6 +11,7 @@ pub mod hardware;
 pub mod kling;
 pub mod knowledge;
 pub mod trends;
+pub mod media;
 pub mod human_review;
 pub mod learning;
 pub mod local_llm;
