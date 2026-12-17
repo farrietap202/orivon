@@ -97,17 +97,12 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS ${{ matrix.suffix }}
+    # Both Mac builds share ONE macOS runner (arm64 capacity on GitHub is scarce; two parallel
+    # jobs often waited 15 min for a runner and were cancelled). Intel is cross-compiled.
+    name: macOS (Apple Silicon + Intel)
     needs: version
     runs-on: macos-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            suffix: macos-apple-silicon
-          - target: x86_64-apple-darwin
-            suffix: macos-intel
+    timeout-minutes: 90
     env:
       V: ${{ needs.version.outputs.version }}
     steps:
@@ -121,28 +116,37 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
-          key: ${{ matrix.target }}
+          key: macos-both
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
-      - name: Build DMG (ad-hoc signed; not notarized)
+      - name: Build DMGs (ad-hoc signed; not notarized)
         working-directory: apps/desktop
-        run: npx tauri build --target ${{ matrix.target }} --bundles dmg
-      - name: Collect DMG
         run: |
-          mkdir -p out
-          DMG=$(find apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg -name "*.dmg" | head -n 1)
-          test -n "$DMG"
-          cp "$DMG" "out/Orivon-$V-${{ matrix.suffix }}.dmg"
-          ls -l out
+          npx tauri build --target aarch64-apple-darwin --bundles dmg
+          npx tauri build --target x86_64-apple-darwin --bundles dmg
+      - name: Collect DMGs
+        run: |
+          mkdir -p out-arm out-intel
+          ARM=$(find apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -name "*.dmg" | head -n 1)
+          X64=$(find apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg -name "*.dmg" | head -n 1)
+          test -n "$ARM" && test -n "$X64"
+          cp "$ARM" "out-arm/Orivon-$V-macos-apple-silicon.dmg"
+          cp "$X64" "out-intel/Orivon-$V-macos-intel.dmg"
+          ls -l out-arm out-intel
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.suffix }}
-          path: out/*
+          name: macos-apple-silicon
+          path: out-arm/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-intel
+          path: out-intel/*
           if-no-files-found: error
 
   android:
