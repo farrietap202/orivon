@@ -1454,6 +1454,218 @@ async fn voice_sample_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) ->
 }
 
 // ---------------------------------------------------------------------------------------------
+// Test mode, quality auditors, episodes and ratings, reference videos, approvals inbox
+// ---------------------------------------------------------------------------------------------
+
+async fn testmode_status_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(serde_json::json!({
+        "testmode": orivon_core::testmode::status(&st.db),
+        "operation": orivon_core::operation::snapshot(),
+        "references": orivon_core::auditors::list_references(&st.db).map(|r| r.len()).unwrap_or(0),
+    })))
+}
+
+async fn testmode_start_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::testmode::start(st.db.clone(), st.workspace_dir.clone()).map_err(|e| err_resp(StatusCode::CONFLICT, e.to_string()))?;
+    let _ = security::record_audit(&st.db, "owner", "testmode_start", "testmode", true, "");
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn testmode_stop_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::testmode::stop();
+    let _ = security::record_audit(&st.db, "owner", "testmode_stop", "testmode", true, "");
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize, Default)]
+struct EpisodesQuery {
+    /// "1" demos only, "0" real only, anything else all
+    #[serde(default)]
+    demo: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// Every episode with its quality, auditors, owner rating and platform numbers (analytics + rating).
+async fn episodes_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Query(q): Query<EpisodesQuery>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let limit = q.limit.unwrap_or(60).min(300) as i64;
+    let filter = match q.demo.as_str() {
+        "1" => "WHERE p.demo = 1",
+        "0" => "WHERE p.demo = 0",
+        _ => "",
+    };
+    let rows: Vec<serde_json::Value> = {
+        let conn = st.db.lock().unwrap();
+        let sql = format!(
+            "SELECT p.id, p.title, p.pillar, p.status, p.created_at, p.demo, (p.video_9_16_path IS NOT NULL OR p.video_16_9_path IS NOT NULL),
+                    e.qa_total, e.critic_score, e.owner_stars, COALESCE(e.owner_note, ''), e.perf_score,
+                    (SELECT AVG(score) FROM audits a WHERE a.project_id = p.id),
+                    (SELECT COALESCE(SUM(m.views),0) FROM metrics_windows m WHERE m.project_id = p.id),
+                    (SELECT COALESCE(SUM(m.likes),0) FROM metrics_windows m WHERE m.project_id = p.id),
+                    (SELECT COUNT(*) FROM scheduled_posts sp WHERE sp.project_id = p.id AND sp.status = 'published')
+             FROM projects p LEFT JOIN script_examples e ON e.project_id = p.id {filter}
+             ORDER BY p.created_at DESC LIMIT ?1"
+        );
+        let mut stmt = conn.prepare(&sql).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let it = stmt
+            .query_map([limit], |r| {
+                Ok(serde_json::json!({
+                    "id": r.get::<_, String>(0)?,
+                    "title": r.get::<_, String>(1)?,
+                    "niche": r.get::<_, String>(2)?,
+                    "status": r.get::<_, String>(3)?,
+                    "created_at": r.get::<_, String>(4)?,
+                    "demo": r.get::<_, i64>(5)? == 1,
+                    "has_video": r.get::<_, bool>(6)?,
+                    "qa": r.get::<_, Option<f64>>(7)?,
+                    "critic": r.get::<_, Option<f64>>(8)?,
+                    "stars": r.get::<_, Option<i64>>(9)?,
+                    "note": r.get::<_, String>(10)?,
+                    "perf": r.get::<_, Option<f64>>(11)?,
+                    "audit": r.get::<_, Option<f64>>(12)?,
+                    "views": r.get::<_, Option<f64>>(13)?.unwrap_or(0.0),
+                    "likes": r.get::<_, Option<f64>>(14)?.unwrap_or(0.0),
+                    "published": r.get::<_, i64>(15)?,
+                }))
+            })
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        it.flatten().collect()
+    };
+    let rows: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|mut r| {
+            let id = r["id"].as_str().unwrap_or("").to_string();
+            r["audits"] = serde_json::to_value(orivon_core::auditors::audits_for(&st.db, &id)).unwrap_or_default();
+            r
+        })
+        .collect();
+    let n = rows.len().max(1) as f64;
+    let avg = |k: &str| {
+        let v: Vec<f64> = rows.iter().filter_map(|r| r[k].as_f64()).collect();
+        if v.is_empty() { serde_json::Value::Null } else { serde_json::json!((v.iter().sum::<f64>() / v.len() as f64 * 10.0).round() / 10.0) }
+    };
+    let summary = serde_json::json!({
+        "episodes": rows.len(),
+        "demos": rows.iter().filter(|r| r["demo"].as_bool() == Some(true)).count(),
+        "published": rows.iter().filter(|r| r["published"].as_i64().unwrap_or(0) > 0).count(),
+        "rated": rows.iter().filter(|r| !r["stars"].is_null()).count(),
+        "avg_qa": avg("qa"),
+        "avg_audit": avg("audit"),
+        "avg_stars": avg("stars"),
+        "views": rows.iter().map(|r| r["views"].as_f64().unwrap_or(0.0)).sum::<f64>(),
+        "likes": rows.iter().map(|r| r["likes"].as_f64().unwrap_or(0.0)).sum::<f64>(),
+        "_n": n,
+    });
+    Ok(Json(serde_json::json!({ "summary": summary, "episodes": rows })))
+}
+
+#[derive(Deserialize)]
+struct StarsReq {
+    stars: i64,
+    #[serde(default)]
+    note: String,
+}
+
+async fn rate_episode_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<StarsReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let note: String = body.note.chars().take(500).collect();
+    knowledge::rate_stars(&st.db, &id, body.stars, &note).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = security::record_audit(&st.db, "owner", "rate_episode", &id, true, &format!("{}★ {note}", body.stars));
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn audit_episode_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let proj = production::list_projects(&st.db)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Episodio no encontrado"))?;
+    let rep = orivon_core::auditors::audit_project(&st.db, &st.workspace_dir, &proj).await.map_err(|e| err_resp(StatusCode::CONFLICT, e.to_string()))?;
+    Ok(Json(serde_json::to_value(rep).unwrap_or_default()))
+}
+
+async fn references_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let refs = orivon_core::auditors::list_references(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let (brief, _) = orivon_core::auditors::reference_brief(&st.db);
+    Ok(Json(serde_json::json!({ "references": refs, "brief": brief })))
+}
+
+#[derive(Deserialize)]
+struct RefUploadQuery {
+    #[serde(default)]
+    name: String,
+}
+
+/// Body: the raw video file.
+async fn add_reference_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<RefUploadQuery>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if body.len() < 50_000 {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "El archivo está vacío o no es un video"));
+    }
+    let rv = orivon_core::auditors::add_reference(&st.db, &st.workspace_dir, &q.name, &body).await.map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = security::record_audit(&st.db, "owner", "add_reference_video", &rv.id, true, &rv.file_name);
+    Ok(Json(serde_json::to_value(rv).unwrap_or_default()))
+}
+
+async fn delete_reference_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::auditors::delete_reference(&st.db, &id).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn reference_video_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Query(q): Query<MediaTokenQuery>,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    check_media_auth(&st, &headers, &q)?;
+    let p = orivon_core::auditors::reference_path(&st.db, &id).ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "No existe"))?;
+    let bytes = std::fs::read(p).map_err(|_| err_resp(StatusCode::NOT_FOUND, "No existe"))?;
+    Ok(Response::builder().header("content-type", "video/mp4").body(axum::body::Body::from(bytes)).unwrap())
+}
+
+/// Everything waiting for the owner in one place: authorisations, posts to approve, demos to rate.
+async fn approvals_inbox_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let conn = st.db.lock().unwrap();
+    let q = |sql: &str, f: &dyn Fn(&rusqlite::Row) -> rusqlite::Result<serde_json::Value>| -> Vec<serde_json::Value> {
+        conn.prepare(sql).and_then(|mut s| s.query_map([], |r| f(r)).map(|it| it.flatten().collect())).unwrap_or_default()
+    };
+    let auths = q(
+        "SELECT id, title, description, amount_usd, created_at FROM approvals WHERE status = 'pending' ORDER BY created_at DESC",
+        &|r| Ok(serde_json::json!({ "id": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?, "description": r.get::<_, String>(2)?, "amount_usd": r.get::<_, Option<f64>>(3)?, "created_at": r.get::<_, String>(4)? })),
+    );
+    let posts = q(
+        "SELECT sp.id, sp.project_id, sp.platform, COALESCE(NULLIF(sp.title, ''), p.title), sp.scheduled_at_utc FROM scheduled_posts sp JOIN projects p ON p.id = sp.project_id
+         WHERE sp.status = 'awaiting_approval' ORDER BY sp.scheduled_at_utc",
+        &|r| Ok(serde_json::json!({ "id": r.get::<_, String>(0)?, "project_id": r.get::<_, String>(1)?, "platform": r.get::<_, String>(2)?, "title": r.get::<_, String>(3)?, "scheduled_for": r.get::<_, String>(4)? })),
+    );
+    let to_rate = q(
+        "SELECT p.id, p.title, p.pillar, p.created_at FROM projects p JOIN script_examples e ON e.project_id = p.id
+         WHERE e.owner_stars IS NULL AND (p.video_9_16_path IS NOT NULL OR p.video_16_9_path IS NOT NULL) ORDER BY p.created_at DESC LIMIT 20",
+        &|r| Ok(serde_json::json!({ "id": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?, "niche": r.get::<_, String>(2)?, "created_at": r.get::<_, String>(3)? })),
+    );
+    Ok(Json(serde_json::json!({ "authorizations": auths, "posts": posts, "to_rate": to_rate })))
+}
+
+// ---------------------------------------------------------------------------------------------
 // The owner's cloned voice
 // ---------------------------------------------------------------------------------------------
 
@@ -1781,6 +1993,7 @@ async fn operation_run_ep(
 /// "Detener todo": cancel the running operation and pause everything (emergency stop).
 async fn operation_stop_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
+    orivon_core::testmode::stop();
     orivon_core::operation::request_cancel();
     security::set_emergency_stop(&st.db, true, "owner").map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true, "stopped": true })))
@@ -1897,6 +2110,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/visuals/sample", post(visual_sample_ep))
         .route("/api/v1/media/install-voice", post(install_voice_ep))
         .route("/api/v1/media/voice-sample", get(voice_sample_ep))
+        .route("/api/v1/testmode", get(testmode_status_ep))
+        .route("/api/v1/testmode/start", post(testmode_start_ep))
+        .route("/api/v1/testmode/stop", post(testmode_stop_ep))
+        .route("/api/v1/episodes", get(episodes_ep))
+        .route("/api/v1/episodes/:id/rate", post(rate_episode_ep))
+        .route("/api/v1/episodes/:id/audit", post(audit_episode_ep))
+        .route("/api/v1/approvals/inbox", get(approvals_inbox_ep))
+        .route(
+            "/api/v1/references",
+            get(references_ep).post(add_reference_ep).layer(axum::extract::DefaultBodyLimit::max(400 * 1024 * 1024)),
+        )
+        .route("/api/v1/references/:id", axum::routing::delete(delete_reference_ep))
+        .route("/api/v1/references/:id/video", get(reference_video_ep))
         .route("/api/v1/voiceclone", get(voiceclone_status_ep))
         .route("/api/v1/voiceclone/install", post(voiceclone_install_ep))
         .route(

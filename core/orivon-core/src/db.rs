@@ -535,6 +535,33 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         "UPDATE company_state SET media_brand = 'Vórtica', niche = 'Ciencia visual: lo que mueve el mundo sin que lo veas' WHERE id = 1 AND media_brand IN ('VektorLab', 'PrismaOculto')",
         [],
     );
+    // Test mode + quality auditors (v0.3.7)
+    let _ = conn.execute("ALTER TABLE projects ADD COLUMN demo INTEGER NOT NULL DEFAULT 0", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN testmode_niches_json TEXT NOT NULL DEFAULT '[]'", []);
+    let _ = conn.execute("ALTER TABLE script_examples ADD COLUMN owner_stars INTEGER", []);
+    let _ = conn.execute("ALTER TABLE script_examples ADD COLUMN owner_note TEXT NOT NULL DEFAULT ''", []);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS reference_videos (
+            id TEXT PRIMARY KEY,
+            file_name TEXT NOT NULL,
+            path TEXT NOT NULL,
+            duration REAL NOT NULL DEFAULT 0,
+            metrics_json TEXT NOT NULL DEFAULT '{}',
+            style_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audits (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            auditor TEXT NOT NULL,
+            score REAL NOT NULL,
+            findings_json TEXT NOT NULL DEFAULT '[]',
+            fixes_json TEXT NOT NULL DEFAULT '[]',
+            metrics_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_audits_project ON audits (project_id);",
+    )?;
     Ok(())
 }
 

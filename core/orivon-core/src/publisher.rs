@@ -683,6 +683,7 @@ pub struct PlanReport {
 pub async fn plan_project(db: &DbPool, ws: &Path, project_id: &str, publish_now: bool, actor: &str) -> Result<PlanReport> {
     let cfg = get_config(db);
     let project = find_project(db, project_id)?;
+    anyhow::ensure!(!crate::production::is_demo(db, project_id), "Es un video del Modo prueba: no se publica en redes");
     let mut report = PlanReport::default();
     let enabled: Vec<PlatformPlan> = cfg.platforms.iter().filter(|p| p.enabled).cloned().collect();
     anyhow::ensure!(!enabled.is_empty(), "No hay redes activadas en Publicación");

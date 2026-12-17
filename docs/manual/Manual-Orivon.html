@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Manual de uso de Orivon</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2430; font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4px; color: #0b1020; }
+  h2 { font-size: 15pt; color: #0b1020; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #f59e0b; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14px 0 6px; color: #0e7490; page-break-after: avoid; }
+  p { margin: 5px 0; }
+  ol, ul { margin: 4px 0 6px; padding-left: 20px; }
+  li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 9.8pt; page-break-inside: avoid; }
+  th { background: #0b1020; color: #fff; text-align: left; padding: 5px 7px; }
+  td { border-bottom: 1px solid #e3e6ee; padding: 5px 7px; vertical-align: top; }
+  code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; font-family: Consolas, monospace; font-size: 9.5pt; }
+  .cover { background: linear-gradient(135deg, #0b1020, #1e1b4b 60%, #3b0764); color: #fff; border-radius: 14px; padding: 26px 28px; margin-bottom: 14px; }
+  .cover h1 { color: #fff; }
+  .cover p { color: #cbd5e1; margin: 2px 0; }
+  .tag { display: inline-block; background: #f59e0b; color: #111; border-radius: 999px; padding: 2px 10px; font-size: 9pt; font-weight: 700; margin-top: 8px; }
+  .box { border-radius: 10px; padding: 9px 12px; margin: 8px 0; page-break-inside: avoid; }
+  .tip { background: #ecfeff; border-left: 4px solid #06b6d4; }
+  .warn { background: #fffbeb; border-left: 4px solid #f59e0b; }
+  .ok { background: #f0fdf4; border-left: 4px solid #22c55e; }
+  .steps { counter-reset: s; list-style: none; padding-left: 0; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 30px; margin: 7px 0; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 21px; height: 21px; border-radius: 50%; background: #0e7490; color: #fff; font-weight: 700; font-size: 9pt; text-align: center; line-height: 21px; }
+  .two { display: flex; gap: 12px; }
+  .two > div { flex: 1; }
+  .small { font-size: 9pt; color: #5b6478; }
+  .pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Orivon — Manual de uso</h1>
+  <p>Tu empresa de agentes de IA que crea videos y los publica en redes de forma autónoma.</p>
+  <p>Canal: <b>Vórtica</b> · Versión 0.3.7 · Windows, Mac y Android</p>
+  <span class="tag">Guía rápida y completa</span>
+</div>
+
+<h2>1. Qué hace Orivon en una frase</h2>
+<p>Un equipo de 37 agentes (estrategia, guion, arte, voz, edición, calidad y publicación) trabaja en tu PC con IA local: busca tendencias, elige temas, escribe el guion, genera imágenes y animación, narra (con tu voz si quieres), monta el video, lo revisa con auditores de calidad y lo programa en YouTube, TikTok e Instagram/Facebook. Tú apruebas, calificas y decides el rumbo.</p>
+
+<table>
+  <tr><th>Pieza</th><th>Qué es</th><th>Dónde corre</th></tr>
+  <tr><td><b>App de escritorio</b></td><td>El cerebro y la fábrica: produce, revisa y publica.</td><td>Tu PC (Windows o Mac)</td></tr>
+  <tr><td><b>App Android (CEO Remote)</b></td><td>Control remoto: ver la oficina, operar, detener, aprobar y calificar.</td><td>Tu celular</td></tr>
+  <tr><td><b>IA local (Ollama)</b></td><td>Modelo Qwen 3.5 que escribe, ve imágenes y aprende. Gratis y privado.</td><td>Tu tarjeta gráfica</td></tr>
+  <tr><td><b>Claude / Gemini</b> (opcional)</td><td>Cerebros externos más potentes para guion, crítica y estrategia.</td><td>Tu suscripción / clave</td></tr>
+</table>
+
+<h2>2. Instalar y actualizar</h2>
+<ul>
+  <li><b>Windows:</b> ejecuta <code>Orivon-Setup-X.Y.Z-x64.exe</code>. Después, cada versión nueva se instala con el botón <b>Actualizar</b> dentro de la app.</li>
+  <li><b>Mac:</b> abre el <code>.dmg</code> (Apple Silicon o Intel) y arrastra Orivon a Aplicaciones. La primera vez: clic derecho → <b>Abrir</b> (aún no está notarizada).</li>
+  <li><b>Android:</b> instala <code>Orivon-CEO-Remote-X.Y.Z.apk</code>; las actualizaciones se ofrecen dentro de la app.</li>
+</ul>
+<div class="box tip">Las tres plataformas salen <b>siempre juntas y con la misma versión</b>. Descargas: github.com/farrietap202/orivon-releases/releases</div>
+
+<h2>3. Primeros pasos (una sola vez)</h2>
+<ol class="steps">
+  <li><b>Ollama (IA local).</b> Instálalo desde ollama.com. Orivon lo enciende solo y descarga el modelo <code>qwen3.5:9b</code> la primera vez. Tus modelos están en <code>H:\Ollama\models</code>.</li>
+  <li><b>Carpeta de datos.</b> En <i>Centro de Hardware → Almacenamiento</i> elige dónde se guardan videos, modelos y caché (recomendado: disco H). La app copia todo y reinicia.</li>
+  <li><b>Generador de imágenes.</b> En <i>Calidad de video → Imágenes de las escenas</i> pulsa <b>Instalar generador de imágenes</b> (~7,7 GB, una vez).</li>
+  <li><b>Voz.</b> En <i>Calidad de video → Voz del narrador</i> instala una voz Piper. Opcional: <b>Tu voz</b> (ver sección 7).</li>
+  <li><b>Videos de referencia.</b> En <i>Modo prueba → Videos de referencia</i> sube los reels que te gustan. Los auditores los usan como meta de calidad.</li>
+  <li><b>Celular.</b> En la PC abre <i>Centro de Seguridad → Vincular celular</i> y escanea el QR con la app Android (misma red Wi-Fi).</li>
+</ol>
+
+<h2>4. Las pantallas, en breve</h2>
+<table>
+  <tr><th>Pantalla</th><th>Para qué sirve</th></tr>
+  <tr><td>Oficina</td><td>La empresa en vista isométrica de 3 pisos: ves a cada agente trabajar. Clic en un agente = su ficha.</td></tr>
+  <tr><td>Panel CEO</td><td>Estado general, episodios por día y actualización.</td></tr><tr><td>Centro de Hardware</td><td>GPU, modelos y carpeta de datos (almacenamiento).</td></tr><tr><td>Centro de Seguridad</td><td>Vincular el celular (QR), parada de emergencia y registro de auditoría.</td></tr>
+  <tr><td><b>Modo prueba</b></td><td>Entrenamiento: producir sin publicar, auditar, comparar nichos y calificar (sección 6).</td></tr>
+  <tr><td>Estudio / Calendario</td><td>Episodios producidos y la programación de publicaciones.</td></tr>
+  <tr><td>Laboratorio analítico</td><td>Todos los episodios con QA, auditores, tus estrellas, vistas y likes; ranking de nichos.</td></tr>
+  <tr><td>Tendencias</td><td>Señales de Google Trends, Wikipedia y YouTube; botón <b>Elegir nicho viral con IA</b>.</td></tr>
+  <tr><td>Calidad de video</td><td>Voz, tu voz clonada, estilo de animación, guía de estilo, imágenes, música y subtítulos.</td></tr>
+  <tr><td>Publicación</td><td>Conectar redes, cola de publicaciones, horarios y aprobación.</td></tr>
+  <tr><td>Cerebro IA</td><td>Qué IA hace cada tarea: local, Claude, Gemini, Kling (sección 5).</td></tr>
+  <tr><td>Aprendizaje</td><td>El playbook (reglas aprendidas), episodios ejemplo y el modelo propio <code>orivon-writer</code>.</td></tr>
+  <tr><td>Aprobaciones</td><td>Todo lo que espera tu decisión: publicaciones, autorizaciones y episodios por calificar.</td></tr>
+</table>
+
+<h2 class="pb">5. Usar Claude junto a la IA local (paso a paso)</h2>
+<p>Claude trabaja con <b>tu suscripción Pro/Max</b> a través de Claude Code (el programa oficial de Anthropic). No necesita clave de API ni cobra por uso: consume el límite de tu plan.</p>
+<ol class="steps">
+  <li><b>Instala Claude Code</b> (si la app dice “No instalado”). En PowerShell: <code>winget install Anthropic.ClaudeCode</code></li>
+  <li><b>Inicia sesión una vez.</b> En <i>Cerebro IA → Claude</i> pulsa <b>Iniciar sesión en Claude</b>; se abre una ventana: entra con tu cuenta de Claude en el navegador y vuelve.</li>
+  <li><b>Pulsa “Probar”.</b> Debe responder “OK”. <i>Probar solo comprueba la conexión; todavía no lo pone a trabajar.</i></li>
+  <li><b>Actívalo:</b> marca la casilla <b>Activado</b> en la fila de Claude (o el botón <b>Usar Claude junto a la IA local</b>). El punto se pone verde.</li>
+  <li><b>Elige el modelo:</b> Sonnet (recomendado), Opus (más potente, gasta más límite) o Haiku (rápido). Fija el <b>límite diario</b> de llamadas (40 por defecto) para no agotar tu plan.</li>
+  <li><b>Revisa las rutas</b> en la parte superior de Cerebro IA. Con Claude activo quedan así:</li>
+</ol>
+<table>
+  <tr><th>Tarea</th><th>Quién la hace (en orden)</th></tr>
+  <tr><td>Guion</td><td>Claude → Gemini → IA local</td></tr>
+  <tr><td>Crítico y auditor de sonido</td><td>Claude → Gemini → IA local</td></tr>
+  <tr><td>Estrategia, títulos virales y nichos</td><td>Claude → Gemini → IA local</td></tr>
+  <tr><td>Investigación de tendencias</td><td>Gemini → Claude → IA local</td></tr>
+  <tr><td>Tareas ligeras (textos de publicación, tarjetas)</td><td>IA local primero</td></tr>
+  <tr><td>Auditores visual, imágenes y texto (ven los cuadros)</td><td>IA local con visión (Qwen 3.5)</td></tr>
+</table>
+<div class="box ok"><b>Cómo aprende la IA local de Claude:</b> cada guion aprobado, cada crítica y cada corrección de los auditores se guarda en el <b>playbook</b> y como <b>episodio ejemplo</b>. El modelo de la casa <code>orivon-writer</code> se reconstruye con esas reglas y ejemplos, así la IA local escribe cada vez más como el equipo completo. (No se reentrenan pesos con textos de Claude: lo prohíben sus términos.)</div>
+<div class="box tip"><b>Si Claude llega a su límite</b> o se vence la sesión, Orivon pausa a Claude 15 minutos y la IA local sigue sola. La app te avisa en español qué pasó y cómo volver a iniciar sesión.</div>
+<p class="small">Gemini: crea una clave gratis en aistudio.google.com/apikey, pégala en Cerebro IA → Gemini y márcalo Activado. Kling (video con IA) es de pago aparte y viene apagado.</p>
+
+<h2>6. Modo prueba: entrenar a la empresa sin publicar</h2>
+<ol class="steps">
+  <li>Ve a <b>Modo prueba</b> y sube tus <b>videos de referencia</b> (puedes agregar más cuando quieras).</li>
+  <li>Pulsa <b>🧪 Modo prueba</b>. Cambia a <b>“Ejecutando modo prueba · ronda N”</b> con el nicho y la etapa actual.</li>
+  <li>En cada ronda el equipo: propone nichos virales → elige uno → crea un título con gancho → produce el video completo → crítico y QA → <b>4 auditores</b> lo comparan con tus referencias → sus correcciones pasan al playbook.</li>
+  <li>Califica los episodios con <b>1 a 5 estrellas</b> y un comentario (en la PC o en el celular). Tu calificación es la señal que más pesa.</li>
+  <li>En <b>Nichos explorados</b> ves cuál rinde mejor. Cuando te convenza, pulsa <b>Usar en el canal</b>.</li>
+  <li>Pulsa <b>■ Detener modo prueba</b> cuando quieras. También lo detiene “Detener todo”.</li>
+</ol>
+<table>
+  <tr><th>Auditor</th><th>Qué revisa</th></tr>
+  <tr><td>🎨 Visual y artístico</td><td>Composición, colores, movimiento, personaje, acabado profesional.</td></tr>
+  <tr><td>🔊 Sonido y voz</td><td>Volumen (−14 LUFS), pausas, velocidad, naturalidad de la voz, música.</td></tr>
+  <tr><td>🖼️ Imágenes</td><td>Estilo coherente entre escenas, relación con lo narrado, sin deformaciones.</td></tr>
+  <tr><td>🔤 Subtítulos y texto</td><td>Pocas palabras por subtítulo, palabra resaltada, ortografía, español natural.</td></tr>
+</table>
+<div class="box warn">Lo que se hace en Modo prueba <b>nunca se publica</b>: la cola de publicación rechaza esos videos. Funciona cualquier día de la semana y no cuenta para la cuota diaria.</div>
+
+<h2>7. Tu voz clonada</h2>
+<ol class="steps">
+  <li><i>Calidad de video → Tu voz →</i> <b>Instalar motor de voz</b> (~6 GB, una vez, en segundo plano).</li>
+  <li><b>Grabar mi voz:</b> lee el texto en pantalla 15–25 s, en un lugar silencioso y con tu tono natural (o sube un audio).</li>
+  <li>Marca <b>Narrar los videos con mi voz</b> y pulsa <b>Escuchar muestra</b> para oír el resultado.</li>
+</ol>
+<p class="small">Todo corre en tu PC (Chatterbox, licencia MIT). Si falla, se narra con Piper. El audio generado lleva una marca de agua inaudible.</p>
+
+<h2>8. Operar, detener y publicar</h2>
+<ul>
+  <li><b>▶ Operar ahora:</b> produce un episodio ya. La barra superior pasa a <b>“Operando · etapa”</b> con el título y el tiempo.</li>
+  <li><b>■ Detener todo:</b> corta lo que esté haciendo (incluso a mitad de un render), detiene el Modo prueba y pausa la empresa. <b>▶ Reanudar</b> la vuelve a encender.</li>
+  <li><b>Producción automática:</b> en Panel CEO fija los episodios por día (2 por defecto). Se detiene si ya hay ~3 días de contenido en cola.</li>
+  <li><b>Publicar:</b> en <i>Publicación</i> conecta cada red con <b>Cómo conectar</b>. YouTube es la más fácil. Con aprobación manual, cada video espera tu OK en Aprobaciones.</li>
+</ul>
+
+<h2>9. Desde el celular</h2>
+<div class="two">
+  <div><ul>
+    <li><b>Oficina:</b> la misma oficina isométrica que en la PC.</li>
+    <li><b>Inicio:</b> Operar ahora, Detener todo / Reanudar y el <b>Modo prueba</b> (iniciar y detener).</li>
+  </ul></div>
+  <div><ul>
+    <li><b>Aprobaciones:</b> ver cada video, aprobar, publicar ya o cancelar.</li>
+    <li><b>Calificar episodios:</b> ▶ Ver, comentario y toca de 1 a 5 ★.</li>
+  </ul></div>
+</div>
+
+<h2>10. Problemas comunes</h2>
+<table>
+  <tr><th>Síntoma</th><th>Solución</th></tr>
+  <tr><td>Claude: “no tiene la sesión iniciada”</td><td>Cerebro IA → <b>Iniciar sesión en Claude</b>, entra con tu cuenta y vuelve a Probar.</td></tr>
+  <tr><td>Claude prueba bien pero no trabaja</td><td>Falta marcar <b>Activado</b> en la fila de Claude (sección 5, paso 4).</td></tr>
+  <tr><td>Guiones genéricos o “de plantilla”</td><td>Ollama estaba apagado. Orivon lo enciende solo; si no, abre Ollama manualmente.</td></tr>
+  <tr><td>Los auditores no revisan</td><td>Necesitan Ollama con <code>qwen3.5:9b</code> (tiene visión). Se descarga solo la primera vez.</td></tr>
+  <tr><td>El celular no conecta</td><td>Misma red Wi-Fi que la PC y vuelve a escanear el QR de Centro de Seguridad → Vincular celular.</td></tr>
+  <tr><td>YouTube sube los videos como privados</td><td>Normal hasta que Google audite tu proyecto; hazlos públicos en YouTube Studio.</td></tr>
+  <tr><td>Videos sin imágenes de IA</td><td>Instala el generador en Calidad de video → Imágenes de las escenas.</td></tr>
+</table>
+<p class="small" style="margin-top:14px">Orivon · Vórtica — Manual generado para la versión 0.3.7.</p>
+</body>
+</html>

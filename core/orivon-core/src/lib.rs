@@ -22,6 +22,8 @@ pub mod nodes;
 pub mod oauth;
 pub mod operation;
 pub mod voiceclone;
+pub mod auditors;
+pub mod testmode;
 pub mod orchestrator;
 pub mod production;
 pub mod publisher;

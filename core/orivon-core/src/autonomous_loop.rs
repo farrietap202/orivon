@@ -60,7 +60,7 @@ pub fn produced_today(db: &DbPool) -> u32 {
     let Some(start) = start else { return 0 };
     let since = start.with_timezone(&Utc).to_rfc3339();
     let conn = db.lock().unwrap();
-    conn.query_row("SELECT COUNT(*) FROM projects WHERE created_at >= ?1", [since], |r| r.get::<_, i64>(0)).unwrap_or(0) as u32
+    conn.query_row("SELECT COUNT(*) FROM projects WHERE created_at >= ?1 AND demo = 0", [since], |r| r.get::<_, i64>(0)).unwrap_or(0) as u32
 }
 
 /// Posts still waiting to go out (approval or schedule).
@@ -320,7 +320,10 @@ pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
         interval.tick().await;
         loop {
             interval.tick().await;
-            // One production at a time: skip the tick while a manual or earlier run is working.
+            // The test mode owns the team while it runs; one production at a time otherwise.
+            if crate::testmode::is_active() {
+                continue;
+            }
             if !crate::operation::begin("Ciclo autónomo") {
                 continue;
             }

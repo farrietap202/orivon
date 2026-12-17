@@ -122,6 +122,11 @@ pub struct ScriptExample {
     /// 1 = owner liked it, -1 = owner rejected it.
     pub owner_rating: Option<i64>,
     pub created_at: String,
+    /// 1–5 stars from the owner (desktop or phone), the strongest learning signal.
+    #[serde(default)]
+    pub owner_stars: Option<i64>,
+    #[serde(default)]
+    pub owner_note: String,
 }
 
 impl ScriptExample {
@@ -130,6 +135,10 @@ impl ScriptExample {
         let mut s = self.critic_score.unwrap_or(self.qa_total.min(100.0) * 0.8);
         if let Some(p) = self.perf_score {
             s = 0.4 * s + 0.6 * p;
+        }
+        if let Some(st) = self.owner_stars {
+            // 5★ → +25, 4★ → +12, 3★ → 0, 2★ → −25, 1★ → −50
+            return s + match st { 5 => 25.0, 4 => 12.0, 3 => 0.0, 2 => -25.0, _ => -50.0 };
         }
         match self.owner_rating {
             Some(r) if r > 0 => s + 25.0,
@@ -210,11 +219,13 @@ fn row_to_example(r: &rusqlite::Row) -> rusqlite::Result<ScriptExample> {
         perf_score: r.get(13)?,
         owner_rating: r.get(14)?,
         created_at: r.get(15)?,
+        owner_stars: r.get(16)?,
+        owner_note: r.get::<_, Option<String>>(17)?.unwrap_or_default(),
     })
 }
 
 const EXAMPLE_COLS: &str = "id, project_id, title, pillar, language, narration_json, writer, critic_score, hook_score, accuracy_risk,
-     critic_issues_json, qa_total, qa_verdict, perf_score, owner_rating, created_at";
+     critic_issues_json, qa_total, qa_verdict, perf_score, owner_rating, created_at, owner_stars, owner_note";
 
 pub fn list_examples(db: &DbPool, limit: usize) -> Result<Vec<ScriptExample>> {
     let conn = db.lock().unwrap();
@@ -232,6 +243,33 @@ pub fn rate_example(db: &DbPool, project_id: &str, rating: i64) -> Result<()> {
     )?;
     anyhow::ensure!(n > 0, "No example for that project");
     Ok(())
+}
+
+/// Owner rating from 1 to 5 stars plus an optional comment. The comment reaches every agent
+/// through the context ("COMENTARIOS DEL DUEÑO") until newer ones replace it.
+pub fn rate_stars(db: &DbPool, project_id: &str, stars: i64, note: &str) -> Result<()> {
+    let st = stars.clamp(1, 5);
+    let legacy = if st >= 4 { Some(1) } else if st <= 2 { Some(-1) } else { None };
+    let conn = db.lock().unwrap();
+    let n = conn.execute(
+        "UPDATE script_examples SET owner_stars = ?2, owner_note = ?3, owner_rating = ?4 WHERE project_id = ?1",
+        params![project_id, st, note.trim(), legacy],
+    )?;
+    anyhow::ensure!(n > 0, "Ese episodio todavía no tiene revisión de calidad");
+    Ok(())
+}
+
+fn recent_owner_notes(db: &DbPool, n: usize) -> Vec<(String, i64, String)> {
+    let conn = db.lock().unwrap();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT title, COALESCE(owner_stars, 0), owner_note FROM script_examples
+         WHERE TRIM(COALESCE(owner_note, '')) != '' ORDER BY created_at DESC LIMIT ?1",
+    ) else {
+        return vec![];
+    };
+    stmt.query_map([n as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map(|it| it.flatten().collect())
+        .unwrap_or_default()
 }
 
 /// Turns collected platform metrics into a 0–100 performance score per example:
@@ -455,7 +493,7 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
     let retired = {
         let conn = db.lock().unwrap();
         conn.execute(
-            "UPDATE learnings SET active = 0 WHERE category LIKE 'playbook:%' AND active = 1 AND origin != 'owner'",
+            "UPDATE learnings SET active = 0 WHERE category LIKE 'playbook:%' AND active = 1 AND origin != 'owner' AND origin NOT LIKE 'auditor:%'",
             [],
         )
         .unwrap_or(0)
@@ -561,6 +599,13 @@ pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
         out.push_str("\n\nPLAYBOOK DE LA CASA (aprendido de episodios anteriores; síguelo):\n");
         out.push_str(&playbook_text(&rules));
     }
+    let notes = recent_owner_notes(db, 5);
+    if !notes.is_empty() {
+        out.push_str("\n\nCOMENTARIOS DEL DUEÑO SOBRE VIDEOS RECIENTES (tienen prioridad):\n");
+        for (title, stars, note) in notes {
+            out.push_str(&format!("- «{title}» ({stars}★): {note}\n"));
+        }
+    }
     if matches!(task, TaskKind::Script) {
         let ex = similar_strong_examples(db, topic, cfg.examples_in_prompt as usize);
         if !ex.is_empty() {
@@ -579,8 +624,8 @@ pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
 
 pub fn local_model_system_prompt(rules: &[PlaybookRule]) -> String {
     format!(
-        "Eres el guionista de la casa de un canal de divulgación científica en video corto (25-55 s). \
-         Escribes en español neutro, claro y atrapante; cada escena aporta un dato nuevo; sin exageraciones falsas.\n\
+        "Eres el guionista de la casa de un canal de videos cortos verticales (25-60 s). \
+         Escribes en español neutro, claro, cercano y atrapante; cada escena aporta algo nuevo; sin exageraciones falsas.\n\
          Reglas aprendidas por la empresa:\n{}",
         if rules.is_empty() { "- (todavía ninguna)".into() } else { playbook_text(rules) }
     )

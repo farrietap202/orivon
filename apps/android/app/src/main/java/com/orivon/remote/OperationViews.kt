@@ -2,6 +2,7 @@ package com.orivon.remote
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -177,6 +179,148 @@ fun PublishQueueCard(client: OrivonClient, onMsg: (String) -> Unit) {
                         }
                         if (status == "failed") OutlinedButton(onClick = { act(id, "retry", "Reintento programado") }) { Text("Reintentar") }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** "Modo prueba" on the phone: start/stop and the niche the team is testing. */
+@Composable
+fun TestModeCard(client: OrivonClient, onMsg: (String) -> Unit) {
+    var st by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                st = client.getJson("/api/v1/testmode")
+            } catch (_: Exception) {
+            }
+            delay(4000L)
+        }
+    }
+
+    fun call(path: String, ok: String) {
+        scope.launch {
+            busy = true
+            try {
+                client.postJson(path, JSONObject())
+                onMsg(ok)
+                st = client.getJson("/api/v1/testmode")
+            } catch (e: Exception) {
+                onMsg(e.message ?: "Error")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val s = st ?: return
+    val tm = s.optJSONObject("testmode") ?: JSONObject()
+    val op = s.optJSONObject("operation") ?: JSONObject()
+    val active = tm.optBoolean("active")
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = if (active) Color(0x3338BDF8) else MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (active) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (active) "🧪 Ejecutando modo prueba · ronda ${tm.optInt("round")}" else "🧪 Modo prueba", fontWeight = FontWeight.Bold)
+            }
+            if (active && tm.optString("niche").isNotBlank()) Text("Nicho: ${tm.optString("niche")}", style = MaterialTheme.typography.bodySmall)
+            if (active && op.optBoolean("running")) {
+                Text("${op.optString("stage")} — ${op.optString("detail")}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            }
+            if (!active) Text("Entrena a la IA con tus videos de referencia. No publica nada.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            val last = tm.optString("last_message")
+            if (last.isNotBlank()) Text(last, style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+            Spacer(Modifier.padding(4.dp))
+            if (active) {
+                Button(
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B)),
+                    onClick = { call("/api/v1/testmode/stop", "Deteniendo el modo prueba…") }
+                ) { Text("■ Detener modo prueba") }
+            } else {
+                Button(enabled = !busy, onClick = { call("/api/v1/testmode/start", "Modo prueba en marcha") }) { Text("🧪 Modo prueba") }
+            }
+        }
+    }
+}
+
+/** Episodes waiting for the owner's 1–5 stars (test and real), with video and an optional comment. */
+@Composable
+fun RateEpisodesCard(client: OrivonClient, onMsg: (String) -> Unit) {
+    var eps by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var tick by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+
+    LaunchedEffect(tick) {
+        try {
+            val j = client.getJson("/api/v1/episodes?limit=25")
+            val arr = j.optJSONArray("episodes")
+            eps = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optBoolean("has_video") }
+        } catch (e: Exception) {
+            onMsg("Episodios: ${e.message}")
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val pending = eps.count { it.isNull("stars") }
+        Text("Calificar episodios ($pending sin calificar)", fontWeight = FontWeight.Bold)
+        if (eps.isEmpty()) Text("Todavía no hay episodios.", color = Color(0xFF94A3B8))
+        for (e in eps) {
+            val id = e.optString("id")
+            var note by remember(id) { mutableStateOf(e.optString("note")) }
+            val stars = if (e.isNull("stars")) 0 else e.optInt("stars")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text((if (e.optBoolean("demo")) "🧪 Prueba · " else "") + e.optString("niche"), style = MaterialTheme.typography.labelMedium, color = Color(0xFF22D3EE))
+                    Text(e.optString("title"), fontWeight = FontWeight.Bold)
+                    val audit = if (e.isNull("audit")) "—" else "%.0f".format(e.optDouble("audit"))
+                    val qa = if (e.isNull("qa")) "—" else "%.0f".format(e.optDouble("qa"))
+                    Text("Auditores $audit · QA $qa", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = {
+                            val url = client.buildMediaUrl(id, "video_9_16")
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setDataAndType(Uri.parse(url), "video/mp4"))
+                        }) { Text("▶ Ver") }
+                        Spacer(Modifier.width(6.dp))
+                        for (n in 1..5) {
+                            Text(
+                                "★",
+                                color = if (n <= stars) Color(0xFFFBBF24) else Color(0xFF475569),
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .clickable {
+                                        scope.launch {
+                                            try {
+                                                client.postJson("/api/v1/episodes/$id/rate", JSONObject().put("stars", n).put("note", note))
+                                                onMsg("Calificación guardada: $n★")
+                                            } catch (ex: Exception) {
+                                                onMsg(ex.message ?: "Error")
+                                            }
+                                            tick++
+                                        }
+                                    }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Comentario (opcional), luego toca las estrellas") },
+                        singleLine = true
+                    )
                 }
             }
         }

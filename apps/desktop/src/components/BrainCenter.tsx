@@ -188,6 +188,24 @@ export function BrainCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
             'Runs Claude Code headless with your Pro/Max plan: no API key, no per-call billing; it uses your subscription limits. Runs with no tools (text only) in an isolated folder.'
           )}
         </div>
+        {st.claude_cli.installed && !cfg.claude_cli_enabled && (
+          <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'rgba(56,189,248,0.10)', border: '1px solid rgba(56,189,248,0.4)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, flex: 1, minWidth: 220 }}>
+              {tr(
+                '«Probar» solo comprueba la conexión. Para que Claude trabaje con el equipo (guion, crítico, estrategia y auditor de sonido) y la IA local aprenda de él, actívalo:',
+                '"Test" only checks the connection. To let Claude work with the team and the local AI learn from it, enable it:'
+              )}
+            </span>
+            <button className="btn btn-primary" disabled={busy !== null} onClick={() => toggle('claude_cli_enabled')}>
+              ✓ {tr('Usar Claude junto a la IA local', 'Use Claude with the local AI')}
+            </button>
+          </div>
+        )}
+        {st.claude_cli.installed && cfg.claude_cli_enabled && (
+          <div style={{ marginTop: 8, fontSize: 12, color: '#22c55e' }}>
+            ✓ {tr('Claude trabaja en el equipo: escribe guiones, critica y define estrategia; la IA local hace lo ligero y aprende de sus resultados (playbook y ejemplos). Si Claude llega a su límite, la IA local sigue sola.', 'Claude works in the team; the local AI does the light work, learns from its results, and takes over if Claude hits its limit.')}
+          </div>
+        )}
         <Row>
           {st.claude_cli.installed ? (
             <span style={{ fontSize: 12 }}>

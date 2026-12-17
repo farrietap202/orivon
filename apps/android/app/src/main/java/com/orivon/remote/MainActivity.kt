@@ -176,6 +176,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (connected) {
                             item { OperationCard(client) { m -> statusMsg = m } }
+                            item { TestModeCard(client) { m -> statusMsg = m } }
                         }
                         if (!connected) {
                             item {
@@ -391,6 +392,7 @@ fun OrivonRemoteApp(client: OrivonClient) {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { OperationCard(client) { m -> statusMsg = m } }
                             item { PublishQueueCard(client) { m -> statusMsg = m } }
+                            item { RateEpisodesCard(client) { m -> statusMsg = m } }
                             item { Text("Otras aprobaciones (${approvals.size})", fontWeight = FontWeight.Bold) }
                             items(approvals) { a ->
                                 Card(Modifier.fillMaxWidth()) {

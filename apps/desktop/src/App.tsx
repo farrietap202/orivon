@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
-  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send, FlaskConical
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN, mediaUrl } from './lib/api';
@@ -11,13 +11,16 @@ import { BrainCenter } from './components/BrainCenter';
 import { KnowledgeCenter } from './components/KnowledgeCenter';
 import { TrendsCenter } from './components/TrendsCenter';
 import { MediaCenter } from './components/MediaCenter';
+import { TestModeCenter } from './components/TestModeCenter';
+import { AnalyticsCenter } from './components/AnalyticsCenter';
+import { ApprovalsCenter } from './components/ApprovalsCenter';
 import { PublishCenter } from './components/PublishCenter';
 import { StorageCard } from './components/StorageCard';
 import { OperationBar } from './components/OperationBar';
 import { invoke } from '@tauri-apps/api/core';
 
 type PageKey =
-  | 'office' | 'dashboard' | 'agents' | 'studio' | 'calendar' | 'analytics'
+  | 'office' | 'dashboard' | 'testmode' | 'agents' | 'studio' | 'calendar' | 'analytics'
   | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'publish' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 const DEPT_ES: Record<string, string> = {
@@ -266,6 +269,7 @@ export function App() {
   const navItems: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
     { key: 'office', label: t.office, icon: <Building2 size={16} /> },
     { key: 'dashboard', label: t.dashboard, icon: <Activity size={16} /> },
+    { key: 'testmode', label: tr('Modo prueba', 'Test mode'), icon: <FlaskConical size={16} /> },
     { key: 'agents', label: t.agents, icon: <Bot size={16} /> },
     { key: 'studio', label: t.studio, icon: <Film size={16} /> },
     { key: 'calendar', label: t.calendar, icon: <Calendar size={16} /> },
@@ -963,32 +967,8 @@ export function App() {
           </div>
         )}
 
-        {page === 'analytics' && analytics && (
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>{tr('Laboratorio Analítico y Experimentación', 'Analytics & Experimentation Lab')}</h3>
-              <button
-                className="btn"
-                disabled={isBusy('analytics_refresh')}
-                onClick={() =>
-                  runAction(
-                    'analytics_refresh',
-                    async () => { await refreshCurrent('analytics'); },
-                    tr('Estadísticas actualizadas', 'Analytics refreshed')
-                  )
-                }
-              >
-                {isBusy('analytics_refresh') && <span className="btn-spin" />}
-                {isBusy('analytics_refresh') ? tr('Actualizando...', 'Refreshing...') : tr('Actualizar Métricas', 'Refresh Metrics')}
-              </button>
-            </div>
-            <div>{tr('Ventanas comparables:', 'Comparable Windows:')} {analytics.windows_supported.join(', ')}</div>
-            <div style={{ marginTop: 10, color: 'var(--muted)' }}>
-              {tr('Métricas registradas:', 'Metrics recorded:')} {analytics.metrics.length} • {tr('Experimentos activos:', 'Active experiments:')} {analytics.experiments.length}
-              {' '}({tr('Las métricas externas no disponibles nunca se simulan.', 'Unavailable external metrics are never simulated.')})
-            </div>
-          </div>
-        )}
+        {page === 'analytics' && <AnalyticsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
+        {page === 'testmode' && <TestModeCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'intelligence' && (
           <div className="grid" style={{ gap: 16 }}>
@@ -1487,57 +1467,7 @@ export function App() {
           </div>
         )}
 
-        {page === 'approvals' && (
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>{tr('Centro de Aprobaciones del Propietario', 'Owner Approval Center')}</h3>
-            {approvals.length === 0 ? <div>{tr('No hay autorizaciones pendientes.', 'No pending owner authorizations.')}</div> : approvals.map((a) => {
-              const apKey = `approval_${a.id}`;
-              return (
-                <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-                  <strong>{a.title}</strong> ({a.status}) — {a.description}
-                  {a.status === 'pending' && (
-                    <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                      <button
-                        className="btn btn-primary"
-                        disabled={isBusy(apKey)}
-                        onClick={() =>
-                          runAction(
-                            apKey,
-                            async () => {
-                              await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: true });
-                              await refreshCurrent('approvals');
-                            },
-                            tr('Solicitud aprobada', 'Request approved')
-                          )
-                        }
-                      >
-                        {isBusy(apKey) && <span className="btn-spin" />}
-                        {isBusy(apKey) ? tr('Procesando...', 'Processing...') : tr('Aprobar', 'Approve')}
-                      </button>
-                      <button
-                        className="btn btn-danger"
-                        disabled={isBusy(apKey)}
-                        onClick={() =>
-                          runAction(
-                            apKey,
-                            async () => {
-                              await apiPost(`/api/v1/approvals/${a.id}/resolve`, { approved: false });
-                              await refreshCurrent('approvals');
-                            },
-                            tr('Solicitud rechazada', 'Request rejected')
-                          )
-                        }
-                      >
-                        {isBusy(apKey) && <span className="btn-spin" />}
-                        {isBusy(apKey) ? tr('Procesando...', 'Processing...') : tr('Rechazar', 'Reject')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {page === 'approvals' && <ApprovalsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'security' && security && (
           <div className="grid" style={{ gap: 16 }}>

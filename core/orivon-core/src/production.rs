@@ -360,7 +360,7 @@ fn assemble_mp4_with_ffmpeg(
             .arg(&concat_txt)
             .arg("-i")
             .arg(audio_wav)
-            .args(["-vf", vf_str, "-c:v", vcodec])
+            .args(["-vf", vf_str, "-af", LOUDNORM, "-c:v", vcodec])
             .args(vopts)
             .args(["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
             .arg(out_mp4);
@@ -579,10 +579,10 @@ fn assemble_motion_mp4(
             Some((_, vol)) => format!(
                 "[1:a]aresample=48000,asplit[v1][v2];[2:a]aresample=48000,volume={vol:.2}[m];\
                  [m][v2]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=350[md];\
-                 [v1][md]amix=inputs=2:duration=first:normalize=0,afade=t=out:st={fade:.2}:d=1.2,alimiter=limit=0.95[a]",
+                 [v1][md]amix=inputs=2:duration=first:normalize=0,afade=t=out:st={fade:.2}:d=1.2,{LOUDNORM}[a]",
                 fade = (scenes.iter().map(|s| s.duration_sec).sum::<f64>() - 1.2).max(0.0)
             ),
-            None => "[1:a]anull[a]".into(),
+            None => format!("[1:a]{LOUDNORM}[a]"),
         };
         args.extend(["-filter_complex".into(), format!("{video_chain};{audio_chain}"), "-map".into(), "[v]".into(), "-map".into(), "[a]".into()]);
         args.extend(encoder_args(hw_encoders, gpu));
@@ -597,10 +597,38 @@ fn assemble_motion_mp4(
     let with_subs = opts.captions_ass.map(|p| p.exists()).unwrap_or(false) || srt_path.exists();
     let has_music = opts.music.is_some();
     // Best effort, degrading one feature at a time: GPU -> CPU, music -> none, captions -> none.
-    (with_subs && (final_pass(Some(&subs), true, has_music) || final_pass(Some(&subs), false, has_music)))
+    let ok = (with_subs && (final_pass(Some(&subs), true, has_music) || final_pass(Some(&subs), false, has_music)))
         || (has_music && with_subs && final_pass(Some(&subs), false, false))
         || final_pass(None, true, has_music)
-        || final_pass(None, false, false)
+        || final_pass(None, false, false);
+    if ok {
+        correct_loudness(ffmpeg_bin, out_mp4);
+    }
+    ok
+}
+
+/// Second loudness pass: single-pass loudnorm lands 1–2 dB low on short clips, so measure the
+/// result and fix the gain (audio only, the video stream is copied).
+fn correct_loudness(ffmpeg_bin: &Path, mp4: &Path) {
+    let Some(lufs) = crate::auditors::integrated_lufs(ffmpeg_bin, mp4) else { return };
+    let gain = -14.0 - lufs;
+    if gain.abs() < 0.6 || !(-12.0..=12.0).contains(&gain) {
+        return;
+    }
+    let tmp = mp4.with_extension("loud.mp4");
+    let args: Vec<String> = [
+        "-y", "-i", &mp4.to_string_lossy(), "-c:v", "copy",
+        "-af", &format!("volume={gain:.2}dB,alimiter=limit=0.89:level=false"),
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", &tmp.to_string_lossy(),
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    if run_ffmpeg_quiet(ffmpeg_bin, &args) && tmp.exists() {
+        let _ = std::fs::rename(&tmp, mp4);
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// Writes a spec-compliant playable Baseline H.264 MP4 fallback (pure Rust ISO BMFF + I_PCM).
@@ -1105,14 +1133,24 @@ pub struct ScriptDraft {
 }
 
 fn parse_scenes(raw: &serde_json::Value, title: &str, engine: &str) -> Option<Vec<SceneSpec>> {
-    let arr = raw
-        .as_array()
-        .cloned()
-        .or_else(|| raw.get("scenes").and_then(|s| s.as_array()).cloned())?;
+    // JSON-mode models always answer with an object: accept {"scenes":[...]}, any other key holding
+    // the scene list ({"escenas":[...]}, {"guion":[...]}), or numbered objects ({"1":{...},"2":{...}}).
+    let has_narr = |v: &serde_json::Value| v.get("narration").or_else(|| v.get("narracion")).is_some();
+    let arr: Vec<serde_json::Value> = if let Some(a) = raw.as_array() {
+        a.clone()
+    } else if let Some(a) = raw.get("scenes").and_then(|s| s.as_array()) {
+        a.clone()
+    } else if let Some(obj) = raw.as_object() {
+        obj.values()
+            .find_map(|v| v.as_array().filter(|a| a.iter().any(has_narr)).cloned())
+            .unwrap_or_else(|| obj.values().filter(|v| has_narr(v)).cloned().collect())
+    } else {
+        return None;
+    };
     let pal = palette_for_seed(title_seed(title));
     let mut out = Vec::new();
     for (i, item) in arr.into_iter().take(6).enumerate() {
-        let narr = item.get("narration").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let narr = item.get("narration").or_else(|| item.get("narracion")).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
         if narr.is_empty() {
             continue;
         }
@@ -1138,10 +1176,11 @@ fn parse_scenes(raw: &serde_json::Value, title: &str, engine: &str) -> Option<Ve
 fn script_brief(title: &str, pillar: &str, language: &str, strategy_notes: Option<&str>, feedback: Option<&serde_json::Value>) -> (String, String) {
     let lang_name = if language.starts_with("es") { "español neutro, claro y atrapante" } else { "clear, engaging English" };
     let system = format!(
-        "Eres el guionista principal de un canal de divulgación científica en formato vertical corto (Shorts/Reels/TikTok, 25-55 s). \
+        "Eres el guionista principal de un canal de videos verticales cortos (Shorts/Reels/TikTok, 25-60 s) del nicho indicado. \
          Escribes en {lang_name}. Reglas: el gancho de la escena 1 es una pregunta o afirmación sorprendente de máximo 14 palabras; \
          cada escena aporta un dato nuevo; nada de relleno ni exageraciones falsas; cierra con un remate memorable. \
-         Devuelve SOLO un JSON array de 4 a 6 objetos con estas claves: \
+         Nunca repitas el título dentro de la narración: desarrolla la idea con datos, ejemplos o una mini historia. \
+         Devuelve SOLO un JSON con la forma {{\"scenes\": [...]}}: una lista de 4 a 6 objetos con estas claves: \
          narration (texto hablado de la escena), \
          visual_prompt (en INGLÉS, descripción cinematográfica concreta para un generador de video: sujeto, acción, cámara, luz; sin texto en pantalla), \
          camera_motion (uno de: slow_push_in, pull_out_reveal, pan_right_parallax, pan_left, orbit_3d, tilt_up), \
@@ -1172,7 +1211,7 @@ async fn critique(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &[Scen
             agent_id: "av_evaluator".into(),
             task: crate::brain::TaskKind::Critic,
             system: format!(
-                "Eres un editor exigente de videos científicos cortos. Evalúas con honestidad, sin inflar notas. \
+                "Eres un editor exigente de videos verticales cortos y virales. Evalúas con honestidad, sin inflar notas. \
                  Devuelve SOLO un JSON: {{\"score\": 0-100, \"hook\": 0-10, \"clarity\": 0-10, \"retention\": 0-10, \
                  \"accuracy_risk\": \"low|medium|high\", \"issues\": [\"...\"], \"fixes\": [\"...\"]}}. \
                  accuracy_risk es high si hay afirmaciones dudosas o sin respaldo. \
@@ -1523,6 +1562,22 @@ pub fn rerender_project(
         .into_iter()
         .find(|p| p.id == project_id)
         .ok_or_else(|| anyhow::anyhow!("Project lost after update"))
+}
+
+/// Test-mode ("Modo prueba") episodes: produced only to train the company, never published.
+/// Final loudness: -14 LUFS integrated (what YouTube/TikTok/Instagram normalise to and what the
+/// reference reels measure), true peak under -1.5 dBTP.
+const LOUDNORM: &str = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000";
+
+pub fn is_demo(db: &DbPool, project_id: &str) -> bool {
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT demo FROM projects WHERE id = ?1", [project_id], |r| r.get::<_, i64>(0)).map(|d| d == 1).unwrap_or(false)
+}
+
+pub fn set_demo(db: &DbPool, project_id: &str, demo: bool) -> Result<()> {
+    let conn = db.lock().unwrap();
+    conn.execute("UPDATE projects SET demo = ?2 WHERE id = ?1", rusqlite::params![project_id, demo as i64])?;
+    Ok(())
 }
 
 pub fn list_projects(db: &DbPool) -> Result<Vec<ProductionProject>> {
