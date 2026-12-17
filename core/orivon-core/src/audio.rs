@@ -1,7 +1,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioMixReport {
@@ -362,6 +362,15 @@ pub fn synthesize_scene_voices(
     if cfg.tts_engine == "piper" && !use_piper {
         return None;
     }
+    // The owner's cloned voice: one batch run for every scene (model loaded once).
+    let mut cloned: Option<Vec<PathBuf>> = None;
+    if (cfg.tts_engine == "clone" || cfg.tts_engine == "auto") && crate::voiceclone::ready(workspace_dir) {
+        let items: Vec<(String, PathBuf)> = texts.iter().enumerate().map(|(i, t)| (t.clone(), workspace_dir.join(format!("tmp_clone_voice_{i}.wav")))).collect();
+        match crate::voiceclone::synthesize(workspace_dir, &items, lang) {
+            Ok(()) => cloned = Some(items.into_iter().map(|(_, p)| p).collect()),
+            Err(e) => tracing::warn!("voz clonada falló, uso la voz local: {e}"),
+        }
+    }
     const SR: u32 = 24000;
     let lead = 0.30;
     let gap = 0.22;
@@ -371,7 +380,10 @@ pub fn synthesize_scene_voices(
     let mut engine = String::new();
     for (i, text) in texts.iter().enumerate() {
         let tmp = workspace_dir.join(format!("tmp_scene_voice_{i}.wav"));
-        let ok_engine = if use_piper {
+        let ok_engine = if let Some(files) = &cloned {
+            let _ = std::fs::rename(&files[i], &tmp);
+            Some("clone:owner".to_string())
+        } else if use_piper {
             let v = piper_voice.unwrap();
             crate::media::piper_synthesize(workspace_dir, v.id, cfg.speech_length_scale, text, &tmp)
                 .ok()

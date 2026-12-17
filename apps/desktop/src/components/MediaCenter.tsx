@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN } from '../lib/api';
 import { VisualsPanel } from './VisualsPanel';
+import { VoiceClonePanel } from './VoiceClonePanel';
 
 type Config = {
   tts_engine: string;
@@ -137,7 +138,8 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
           <span>
             {tr('Motor', 'Engine')}{' '}
             <select value={cfg.tts_engine} disabled={busy !== null} onChange={(e) => save({ ...cfg, tts_engine: e.target.value })}>
-              <option value="auto">{tr('Automático (Piper si está)', 'Auto (Piper when present)')}</option>
+              <option value="auto">{tr('Automático (tu voz o Piper)', 'Auto (your voice or Piper)')}</option>
+              <option value="clone">{tr('Mi voz clonada', 'My cloned voice')}</option>
               <option value="piper">{tr('Solo Piper', 'Piper only')}</option>
               <option value="os">{tr('Voz del sistema', 'System voice')}</option>
             </select>
@@ -158,6 +160,8 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
           </span>
         </div>
       </div>
+
+      <VoiceClonePanel lang={lang} notify={notify} />
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>{tr('Clips reales (Pexels)', 'Real footage (Pexels)')}</h3>

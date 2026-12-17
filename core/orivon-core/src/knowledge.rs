@@ -52,7 +52,7 @@ impl Default for KnowledgeConfig {
             max_rules: 10,
             examples_in_prompt: 2,
             auto_build_local_model: true,
-            local_base_model: "qwen2.5:7b".into(),
+            local_base_model: crate::local_llm::PREFERRED_MODEL.into(),
         }
     }
 }
@@ -62,7 +62,11 @@ pub fn get_config(db: &DbPool) -> KnowledgeConfig {
     let raw: String = conn
         .query_row("SELECT knowledge_config_json FROM company_state WHERE id = 1", [], |r| r.get(0))
         .unwrap_or_else(|_| "{}".into());
-    let cfg: KnowledgeConfig = serde_json::from_str(&raw).unwrap_or_default();
+    let mut cfg: KnowledgeConfig = serde_json::from_str(&raw).unwrap_or_default();
+    // Upgrade installs that still point at the old default base model.
+    if cfg.local_base_model == crate::local_llm::FALLBACK_MODEL {
+        cfg.local_base_model = crate::local_llm::PREFERRED_MODEL.into();
+    }
     if let Ok(mut hint) = BASE_MODEL_HINT.lock() {
         *hint = Some(cfg.local_base_model.clone());
     }
@@ -692,4 +696,40 @@ pub fn summary(db: &DbPool) -> Result<KnowledgeSummary> {
         last_distill_at: last,
         writers,
     })
+}
+
+/// Rebuilds `orivon-writer` when it was created from an older base model (e.g. qwen2.5:7b),
+/// so the learned playbook and examples move to the better local model automatically.
+pub async fn upgrade_house_model_if_needed(db: &DbPool, _ws: &std::path::Path) {
+    let cfg = get_config(db);
+    if !cfg.auto_build_local_model {
+        return;
+    }
+    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(10)).build() else { return };
+    let show = c
+        .post("http://127.0.0.1:11434/api/show")
+        .json(&serde_json::json!({ "model": LOCAL_MODEL_NAME }))
+        .send()
+        .await;
+    let (current_base, current_system) = match show {
+        Ok(r) if r.status().is_success() => {
+            let j: serde_json::Value = r.json().await.unwrap_or_default();
+            let mf = j["modelfile"].as_str().unwrap_or("").to_lowercase();
+            let parent = j["details"]["parent_model"].as_str().unwrap_or("").to_lowercase();
+            (format!("{parent} {mf}"), j["system"].as_str().unwrap_or("").trim().to_string())
+        }
+        _ => return, // no house model yet: it is built after the first distillation
+    };
+    // Rebuild when the base changed or when the model does not carry THIS company's playbook
+    // (the Ollama model is shared, e.g. after a test instance rebuilt it).
+    let expected_system = playbook(db, false).map(|r| local_model_system_prompt(&r)).unwrap_or_default();
+    let same_base = current_base.contains(&cfg.local_base_model.to_lowercase());
+    let same_playbook = expected_system.trim() == current_system;
+    if same_base && same_playbook {
+        return;
+    }
+    match build_local_model(db).await {
+        Ok(msg) => tracing::info!("house model rebuilt on {}: {msg}", cfg.local_base_model),
+        Err(e) => tracing::warn!("house model rebuild failed: {e:#}"),
+    }
 }

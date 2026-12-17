@@ -174,6 +174,9 @@ fun OrivonRemoteApp(client: OrivonClient) {
             when (tab) {
                 0 -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (connected) {
+                            item { OperationCard(client) { m -> statusMsg = m } }
+                        }
                         if (!connected) {
                             item {
                                 Card(Modifier.fillMaxWidth()) {
@@ -383,7 +386,43 @@ fun OrivonRemoteApp(client: OrivonClient) {
                     }
                 }
                 2 -> {
-                    if (approvals.isEmpty()) {
+                    if (connected) {
+                        // Publishing queue first (the daily approvals), then the other approvals.
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item { OperationCard(client) { m -> statusMsg = m } }
+                            item { PublishQueueCard(client) { m -> statusMsg = m } }
+                            item { Text("Otras aprobaciones (${approvals.size})", fontWeight = FontWeight.Bold) }
+                            items(approvals) { a ->
+                                Card(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text(a.optString("title"), fontWeight = FontWeight.Bold)
+                                        Text(a.optString("description"))
+                                        Text("Estado: ${a.optString("status")}")
+                                        if (a.optString("status") == "pending") {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(onClick = {
+                                                    scope.launch {
+                                                        try {
+                                                            client.postJson("/api/v1/approvals/${a.optString("id")}/resolve", JSONObject().put("approved", true))
+                                                            refresh()
+                                                        } catch (e: Exception) { statusMsg = e.message ?: "Error" }
+                                                    }
+                                                }) { Text("Aprobar") }
+                                                OutlinedButton(onClick = {
+                                                    scope.launch {
+                                                        try {
+                                                            client.postJson("/api/v1/approvals/${a.optString("id")}/resolve", JSONObject().put("approved", false))
+                                                            refresh()
+                                                        } catch (e: Exception) { statusMsg = e.message ?: "Error" }
+                                                    }
+                                                }) { Text("Rechazar") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (approvals.isEmpty()) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
                                 Text(if (connected) "No hay aprobaciones pendientes." else "Vincula tu PC para revisar solicitudes pendientes.")

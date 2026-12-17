@@ -11,6 +11,44 @@ pub struct LocalLlmResponse {
 
 static LAST_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
+/// Local model Orivon prefers (better Spanish and structured output); pulled automatically.
+pub const PREFERRED_MODEL: &str = "qwen3.5:9b";
+/// Older default kept as fallback while the preferred one downloads.
+pub const FALLBACK_MODEL: &str = "qwen2.5:7b";
+
+/// Models installed in Ollama (names with tags).
+pub async fn installed_models() -> Vec<String> {
+    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return Vec::new() };
+    let Ok(r) = c.get("http://127.0.0.1:11434/api/tags").send().await else { return Vec::new() };
+    let Ok(j) = r.json::<serde_json::Value>().await else { return Vec::new() };
+    j["models"].as_array().map(|a| a.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+static PULLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Downloads the preferred model once if it is missing (runs in the background, ~6.6 GB).
+pub async fn ensure_preferred_model() -> bool {
+    if installed_models().await.iter().any(|m| m == PREFERRED_MODEL) {
+        return true;
+    }
+    if PULLING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    tracing::info!("pulling {PREFERRED_MODEL} into Ollama");
+    let ok = match reqwest::Client::builder().timeout(Duration::from_secs(6 * 3600)).build() {
+        Ok(c) => c
+            .post("http://127.0.0.1:11434/api/pull")
+            .json(&serde_json::json!({ "model": PREFERRED_MODEL, "stream": false }))
+            .send()
+            .await
+            .map(|r| r.status().is_success())
+            .unwrap_or(false),
+        Err(_) => false,
+    };
+    PULLING.store(false, std::sync::atomic::Ordering::SeqCst);
+    ok
+}
+
 /// True when the Ollama server answers on 127.0.0.1:11434.
 pub async fn ollama_up() -> bool {
     let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(2)).build() else { return false };
@@ -89,6 +127,18 @@ pub async fn generate_local_reasoning(
     system_prompt: &str,
     user_prompt: &str,
 ) -> LocalLlmResponse {
+    generate_local_reasoning_opts(preferred_provider, model, system_prompt, user_prompt, false).await
+}
+
+/// Same as 'generate_local_reasoning'; with 'want_json' Ollama is forced into JSON mode
+/// (grammar-constrained), which removes the broken JSON small models otherwise produce.
+pub async fn generate_local_reasoning_opts(
+    preferred_provider: &str,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    want_json: bool,
+) -> LocalLlmResponse {
     let client = reqwest::Client::builder()
         // A cold 7B model load (e.g. right after image generation freed the GPU) can take a while.
         .timeout(Duration::from_secs(180))
@@ -96,16 +146,29 @@ pub async fn generate_local_reasoning(
         .unwrap_or_else(|_| reqwest::Client::new());
 
     if preferred_provider == "ollama" {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "model": model,
             "stream": false,
-            "options": { "num_gpu": 99 },
+            // 8k context fits the playbook + examples; lower temperature for structured answers.
+            "options": { "num_gpu": 99, "num_ctx": 8192, "temperature": if want_json { 0.35 } else { 0.7 }, "top_p": 0.9, "repeat_penalty": 1.08 },
+            "keep_alive": "10m",
+            // thinking models (Qwen 3.x) answer directly; ignored by models without thinking
+            "think": false,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
             ]
         });
-        if let Ok(resp) = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await {
+        if want_json {
+            body["format"] = serde_json::json!("json");
+        }
+        let mut sent = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await;
+        // Preferred model not downloaded yet: answer with the fallback model meanwhile.
+        if matches!(&sent, Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND) && model != FALLBACK_MODEL {
+            body["model"] = serde_json::json!(FALLBACK_MODEL);
+            sent = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await;
+        }
+        if let Ok(resp) = sent {
             if resp.status().is_success() {
                 if let Ok(val) = resp.json::<serde_json::Value>().await {
                     if let Some(txt) = val.pointer("/message/content").and_then(|v| v.as_str()) {

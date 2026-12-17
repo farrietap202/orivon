@@ -1454,6 +1454,76 @@ async fn voice_sample_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) ->
 }
 
 // ---------------------------------------------------------------------------------------------
+// The owner's cloned voice
+// ---------------------------------------------------------------------------------------------
+
+async fn voiceclone_status_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let cfg = media::get_config(&st.db);
+    let mut v = serde_json::to_value(orivon_core::voiceclone::status(&st.workspace_dir)).unwrap_or_default();
+    v["tts_engine"] = serde_json::json!(cfg.tts_engine);
+    Ok(Json(v))
+}
+
+async fn voiceclone_install_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if orivon_core::voiceclone::status(&st.workspace_dir).install_progress.is_some() {
+        return Ok(Json(serde_json::json!({ "ok": true, "message": "La instalación ya está en curso" })));
+    }
+    let st2 = st.clone();
+    tokio::spawn(async move {
+        let r = orivon_core::voiceclone::install(&st2.workspace_dir).await;
+        let (ok, msg) = match r {
+            Ok(m) => (true, m),
+            Err(e) => (false, e.to_string()),
+        };
+        let _ = security::record_audit(&st2.db, "owner", "install_voice_clone", "chatterbox", ok, &msg);
+        if !ok {
+            tracing::warn!("voice clone install failed: {msg}");
+        }
+    });
+    Ok(Json(serde_json::json!({ "ok": true, "message": "Instalando la voz clonada en segundo plano" })))
+}
+
+#[derive(Deserialize)]
+struct VoiceRefQuery {
+    #[serde(default)]
+    ext: String,
+}
+
+/// Body: the raw recording (webm/ogg/wav/mp3/m4a). Saved as the reference clip.
+async fn voiceclone_reference_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<VoiceRefQuery>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if body.len() < 2_000 {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "La grabación está vacía"));
+    }
+    let ws = st.workspace_dir.clone();
+    let secs = tokio::task::spawn_blocking(move || orivon_core::voiceclone::save_reference(&ws, &body, &q.ext))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = security::record_audit(&st.db, "owner", "voice_reference", "owner_ref.wav", true, &format!("{secs:.1} s"));
+    Ok(Json(serde_json::json!({ "ok": true, "seconds": secs })))
+}
+
+async fn voiceclone_reference_get_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<axum::response::Response, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let bytes = std::fs::read(orivon_core::voiceclone::reference_path(&st.workspace_dir)).map_err(|_| err_resp(StatusCode::NOT_FOUND, "Aún no grabaste tu voz"))?;
+    Ok(axum::response::Response::builder().header("content-type", "audio/wav").body(axum::body::Body::from(bytes)).unwrap())
+}
+
+async fn voiceclone_reference_delete_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let _ = std::fs::remove_file(orivon_core::voiceclone::reference_path(&st.workspace_dir));
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------------------------------------
 // Scene images: local AI + free photos
 // ---------------------------------------------------------------------------------------------
 
@@ -1608,6 +1678,7 @@ async fn office_snapshot_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
             "emergency": security::is_emergency_stop(&db).unwrap_or(false),
             "gpu": gpu,
             "brand": orivon_core::brand::NAME,
+            "operation": orivon_core::operation::snapshot(),
         })
     })
     .await
@@ -1634,6 +1705,93 @@ async fn niche_apply_ep(
     check_auth(&st, &headers, true)?;
     let cfg = orivon_core::trends::apply_niche(&st.db, &body, "owner").map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true, "charter": cfg.charter })))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Live operation: "Operar ahora" runs in the background; the UI polls the stage; "Detener todo".
+// ---------------------------------------------------------------------------------------------
+
+async fn operation_status_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(serde_json::json!({
+        "operation": orivon_core::operation::snapshot(),
+        "emergency_stop": security::is_emergency_stop(&st.db).unwrap_or(false),
+        "autonomy_enabled": autonomous_loop::is_autonomy_enabled(&st.db),
+    })))
+}
+
+#[derive(Deserialize, Default)]
+struct OperationRunReq {
+    /// Optional topic: produce exactly this episode instead of letting the company choose.
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    pillar: Option<String>,
+}
+
+async fn operation_run_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Option<Json<OperationRunReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if security::is_emergency_stop(&st.db).unwrap_or(false) {
+        return Err(err_resp(StatusCode::CONFLICT, "La parada está activa: pulsa Reanudar primero"));
+    }
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let title = body.title.clone().filter(|t| !t.trim().is_empty());
+    if !orivon_core::operation::begin(title.as_deref().unwrap_or("Ciclo autónomo")) {
+        return Err(err_resp(StatusCode::CONFLICT, "Ya está operando: espera a que termine o pulsa Detener"));
+    }
+    let (db, ws) = (st.db.clone(), st.workspace_dir.clone());
+    tokio::spawn(async move {
+        let result: Result<String, String> = match title {
+            Some(t) => {
+                let pillar = body.pillar.unwrap_or_else(|| "General".into());
+                match production::run_full_production(&db, &ws, &t, &pillar, "es", None).await {
+                    Ok(proj) => {
+                        orivon_core::operation::stage("Calidad", "Revisión de calidad y aprendizaje");
+                        let qa = quality::evaluate_project(&db, &proj, true, 85.0);
+                        if let Ok(qa) = &qa {
+                            if knowledge::learn_from_review(&db, &proj, qa).is_ok() {
+                                let _ = knowledge::maybe_distill(&db, &ws).await;
+                            }
+                        }
+                        Ok(format!("Episodio listo: «{}» (QA {})", proj.title, qa.map(|q| format!("{:.0}/100", q.total_score)).unwrap_or_else(|_| "—".into())))
+                    }
+                    Err(e) => Err(format!("{e:#}")),
+                }
+            }
+            None => match autonomous_loop::run_autonomous_tick(&db, &ws, true).await {
+                Ok(r) if r.executed => Ok(format!("Ciclo completo: QA {:.0}/100 {}", r.quality_score.unwrap_or(0.0), r.verdict.unwrap_or_default())),
+                Ok(r) => Ok(r.reason),
+                Err(e) => Err(format!("{e:#}")),
+            },
+        };
+        let msg = match result {
+            Ok(m) => m,
+            Err(e) if orivon_core::operation::cancel_requested() => format!("Detenido por el dueño ({e})"),
+            Err(e) => format!("Error: {e}"),
+        };
+        orivon_core::operation::finish(&msg);
+    });
+    Ok(Json(serde_json::json!({ "ok": true, "started": true })))
+}
+
+/// "Detener todo": cancel the running operation and pause everything (emergency stop).
+async fn operation_stop_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::operation::request_cancel();
+    security::set_emergency_stop(&st.db, true, "owner").map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true, "stopped": true })))
+}
+
+/// "Reanudar": lift the stop and let the company work again.
+async fn operation_resume_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::operation::clear_cancel();
+    security::set_emergency_stop(&st.db, false, "owner").map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
@@ -1725,6 +1883,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/trends/produce", post(produce_trend_ep))
         .route("/api/v1/media", get(get_media_ep).post(set_media_ep))
         .route("/api/v1/office", get(office_snapshot_ep))
+        .route("/api/v1/operation", get(operation_status_ep))
+        .route("/api/v1/operation/run", post(operation_run_ep))
+        .route("/api/v1/operation/stop", post(operation_stop_ep))
+        .route("/api/v1/operation/resume", post(operation_resume_ep))
         .route("/api/v1/trends/niche/suggest", post(niche_suggest_ep))
         .route("/api/v1/trends/niche/apply", post(niche_apply_ep))
         .route("/api/v1/storage", get(get_storage_ep))
@@ -1735,6 +1897,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/visuals/sample", post(visual_sample_ep))
         .route("/api/v1/media/install-voice", post(install_voice_ep))
         .route("/api/v1/media/voice-sample", get(voice_sample_ep))
+        .route("/api/v1/voiceclone", get(voiceclone_status_ep))
+        .route("/api/v1/voiceclone/install", post(voiceclone_install_ep))
+        .route(
+            "/api/v1/voiceclone/reference",
+            get(voiceclone_reference_get_ep)
+                .post(voiceclone_reference_ep)
+                .delete(voiceclone_reference_delete_ep)
+                .layer(axum::extract::DefaultBodyLimit::max(40 * 1024 * 1024)),
+        )
         .layer(cors)
         .with_state(state)
 }

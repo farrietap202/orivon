@@ -25,7 +25,7 @@ pub const FONT_FILES: [(&str, &[u8]); 3] = [("Poppins-ExtraBold.ttf", FONT_XB), 
 
 pub const W: u32 = 1080;
 pub const H: u32 = 1920;
-pub const FPS: u32 = 15;
+pub const FPS: u32 = 30;
 
 /// One scene as planned by the art director.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -39,6 +39,7 @@ pub struct CardScene {
     pub items: Vec<String>,
     pub left: String,
     pub right: String,
+    #[serde(deserialize_with = "lenient_number")]
     pub number: f64,
     pub unit: String,
     /// good | bad (for stamp/compare)
@@ -49,7 +50,30 @@ pub struct CardScene {
     pub say: String,
     /// 1–3 letters for an avatar badge (e.g. "IA", "UB")
     pub badge: String,
+    /// English prompt for a flat 2D illustration behind the cards (local AI image, optional).
+    pub illustration: String,
 }
+
+/// Models write numbers as 10, "10", "1.000" or "3%": accept all of them.
+fn lenient_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v {
+        serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0),
+        serde_json::Value::String(s) => {
+            let digits: String = s.chars().filter(|c| c.is_ascii_digit() || *c == ',' || *c == '.').collect();
+            // "1.000" (Spanish thousands) -> 1000; "3,5" -> 3.5
+            let normalized = if digits.matches('.').count() >= 1 && digits.split('.').last().map(|t| t.len() == 3).unwrap_or(false) && !digits.contains(',') {
+                digits.replace('.', "")
+            } else {
+                digits.replace('.', "").replace(',', ".")
+            };
+            normalized.parse().unwrap_or(0.0)
+        }
+        _ => 0.0,
+    })
+}
+
+pub const MOODS: [&str; 5] = ["neutral", "happy", "surprised", "thinking", "worried"];
 
 pub const LAYOUTS: [&str; 8] = ["title", "list", "compare", "counter", "flow", "stamp", "character", "stat"];
 
@@ -74,6 +98,14 @@ impl CardScene {
             self.layout = "title".into();
         }
         self.say = short_chars(&self.say, 70);
+        if !MOODS.contains(&self.mood.as_str()) {
+            self.mood = match self.mood.to_lowercase().as_str() {
+                m if m.contains("sorpr") || m.contains("alert") || m.contains("shock") => "surprised".into(),
+                m if m.contains("pens") || m.contains("think") || m.contains("duda") => "thinking".into(),
+                m if m.contains("preoc") || m.contains("worr") || m.contains("warn") || m.contains("advert") || m.contains("frust") || m.contains("triste") => "worried".into(),
+                _ => "happy".into(),
+            };
+        }
         self.badge = self.badge.chars().filter(|c| c.is_alphanumeric()).take(3).collect::<String>().to_uppercase();
         self
     }
@@ -139,14 +171,41 @@ struct Ctx<'a> {
     alpha: f32,
     pivot: (f32, f32),
     scale: f32,
+    /// frame-wide placement of the content block (scale about BASE_PIVOT, then vertical shift)
+    base_scale: f32,
+    base_dy: f32,
+}
+
+/// Pivot of the frame-wide content transform (top-centre of the card area).
+const BASE_PIVOT: (f32, f32) = (540.0, 520.0);
+
+/// Per-frame globals: content fade (scene exit), content scale/offset (drift, illustration mode).
+#[derive(Clone, Copy)]
+struct FrameFx {
+    fade: f32,
+    scale: f32,
+    dy: f32,
+}
+thread_local! {
+    static FX: std::cell::Cell<FrameFx> = const { std::cell::Cell::new(FrameFx { fade: 1.0, scale: 1.0, dy: 0.0 }) };
 }
 
 impl Ctx<'_> {
+    fn base_tf(&self) -> Transform {
+        Transform::from_translate(BASE_PIVOT.0, BASE_PIVOT.1 + self.base_dy)
+            .pre_scale(self.base_scale, self.base_scale)
+            .pre_translate(-BASE_PIVOT.0, -BASE_PIVOT.1)
+    }
     fn tf(&self) -> Transform {
-        Transform::from_translate(self.pivot.0, self.pivot.1).pre_scale(self.scale, self.scale).pre_translate(-self.pivot.0, -self.pivot.1)
+        let pop = Transform::from_translate(self.pivot.0, self.pivot.1).pre_scale(self.scale, self.scale).pre_translate(-self.pivot.0, -self.pivot.1);
+        self.base_tf().pre_concat(pop)
     }
     fn map(&self, x: f32, y: f32) -> (f32, f32) {
-        (self.pivot.0 + (x - self.pivot.0) * self.scale, self.pivot.1 + (y - self.pivot.1) * self.scale)
+        let (px, py) = (self.pivot.0 + (x - self.pivot.0) * self.scale, self.pivot.1 + (y - self.pivot.1) * self.scale);
+        (BASE_PIVOT.0 + (px - BASE_PIVOT.0) * self.base_scale, BASE_PIVOT.1 + (py - BASE_PIVOT.1) * self.base_scale + self.base_dy)
+    }
+    fn text_scale(&self) -> f32 {
+        self.scale * self.base_scale
     }
     fn fill(&mut self, path: &tiny_skia::Path, mut paint: Paint) {
         if self.alpha < 1.0 {
@@ -241,7 +300,7 @@ fn text_width(font: &FontRef, size: f32, s: &str) -> f32 {
 /// Draws one line at baseline (x, y) in logical coordinates, honouring the layer transform.
 fn draw_line(ctx: &mut Ctx, font: &FontRef, size: f32, x: f32, y: f32, s: &str, c: Rgb) {
     let (mx, my) = ctx.map(x, y);
-    let size = size * ctx.scale;
+    let size = size * ctx.text_scale();
     let sf = font.as_scaled(PxScale::from(size));
     let mut cx = mx;
     let mut prev = None;
@@ -534,8 +593,39 @@ fn pop(t: f32, start: f32) -> Option<(f32, f32)> {
 
 fn with_layer(pix: &mut Pixmap, t: f32, start: f32, pivot: (f32, f32), f: impl FnOnce(&mut Ctx)) {
     if let Some((a, s)) = pop(t, start) {
-        let mut ctx = Ctx { pix, alpha: a, pivot, scale: s };
+        let fx = FX.with(|c| c.get());
+        let mut ctx = Ctx { pix, alpha: a * fx.fade, pivot, scale: s, base_scale: fx.scale, base_dy: fx.dy };
         f(&mut ctx);
+    }
+}
+
+/// A layer placed in absolute frame coordinates (the presenter): no content transform or fade.
+fn with_abs_layer(pix: &mut Pixmap, pivot: (f32, f32), f: impl FnOnce(&mut Ctx)) {
+    let mut ctx = Ctx { pix, alpha: 1.0, pivot, scale: 1.0, base_scale: 1.0, base_dy: 0.0 };
+    f(&mut ctx);
+}
+
+/// Full-frame illustration (cover crop) with a slow push-in, darkened at the top for captions
+/// and at the bottom for the cards.
+fn draw_illustration(pix: &mut Pixmap, img: &Pixmap, t: f32, dur: f32) {
+    let (iw, ih) = (img.width() as f32, img.height() as f32);
+    let cover = (W as f32 / iw).max(H as f32 / ih);
+    let z = cover * (1.0 + 0.06 * (t / dur.max(0.1)).clamp(0.0, 1.0));
+    let tx = (W as f32 - iw * z) / 2.0;
+    let ty = (H as f32 - ih * z) / 2.0;
+    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+    pix.draw_pixmap(0, 0, img.as_ref(), &paint, Transform::from_row(z, 0.0, 0.0, z, tx, ty), None);
+    for (y0, y1, a0, a1) in [(0.0, 520.0, 0.78, 0.0), (980.0, H as f32, 0.0, 0.88)] {
+        let mut p = Paint::default();
+        p.shader = LinearGradient::new(
+            Point::from_xy(0.0, y0),
+            Point::from_xy(0.0, y1),
+            vec![GradientStop::new(0.0, Color::from_rgba8(8, 10, 28, (a0 * 255.0) as u8)), GradientStop::new(1.0, Color::from_rgba8(8, 10, 28, (a1 * 255.0) as u8))],
+            SpreadMode::Pad,
+            Transform::identity(),
+        )
+        .expect("shade");
+        pix.fill_rect(Rect::from_xywh(0.0, y0, W as f32, y1 - y0).unwrap(), &p, Transform::identity(), None);
     }
 }
 
@@ -556,9 +646,22 @@ fn format_number(n: f64) -> String {
 
 /// Renders one frame of a scene at time `t` (seconds) of a scene lasting `dur`.
 pub fn render_frame(scene: &CardScene, t: f32, dur: f32, seed: u64) -> Result<Pixmap> {
+    render_frame_with(scene, t, dur, seed, None)
+}
+
+/// Same as 'render_frame' with an optional illustration behind the cards.
+pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: Option<&Pixmap>) -> Result<Pixmap> {
     let fonts = fonts()?;
     let mut pix = Pixmap::new(W, H).context("pixmap")?;
     background(&mut pix, t, seed);
+    if let Some(img) = illus {
+        draw_illustration(&mut pix, img, t, dur);
+    }
+    // Scene exit: content eases out in the last 0.25 s; a slow push-in keeps the frame alive.
+    let fade = ((dur - t) / 0.25).clamp(0.0, 1.0);
+    let drift = 1.0 + 0.025 * (t / dur.max(0.1)).clamp(0.0, 1.0);
+    let (scale, dy) = if illus.is_some() && scene.layout != "character" { (0.74 * drift, 560.0) } else { (drift, 0.0) };
+    FX.with(|c| c.set(FrameFx { fade: fade.powf(0.7), scale, dy }));
     let cx = W as f32 / 2.0;
     // the top ~450 px are reserved for the burned-in captions
     let top = 520.0;
@@ -714,7 +817,8 @@ pub fn render_frame(scene: &CardScene, t: f32, dur: f32, seed: u64) -> Result<Pi
 
     // presenter: big in "character" scenes, small bottom-left otherwise
     if scene.layout == "character" {
-        with_layer(&mut pix, t, 0.0, (cx, 1250.0), |c| mascot(c, cx, 1250.0, 1.6, mood, !scene.say.is_empty() && talk, blink, false));
+        let bob = (t * 2.4).sin() * 8.0;
+        with_layer(&mut pix, t, 0.0, (cx, 1250.0), |c| mascot(c, cx, 1250.0 + bob, 1.6, mood, !scene.say.is_empty() && talk, blink, false));
         if !scene.say.is_empty() {
             with_layer(&mut pix, t, step * 0.7, (cx, 700.0), |c| {
                 speech_bubble(c, &fonts.b, cx - 420.0, 520.0, 840.0, &scene.say, true);
@@ -724,21 +828,35 @@ pub fn render_frame(scene: &CardScene, t: f32, dur: f32, seed: u64) -> Result<Pi
                 draw_text_block(c, &fonts.xb, 70.0, cx, 560.0, content_w, &scene.headline, WHITE, &scene.highlight);
             });
         }
-    } else {
-        with_layer(&mut pix, t, -10.0, (230.0, 1480.0), |c| mascot(c, 230.0, 1480.0, 0.78, mood, talk, blink, true));
+    } else if illus.is_none() {
+        // the presenter stays put between scenes and gently bobs while it talks
+        let bob = (t * 2.4).sin() * 6.0;
+        let point = (t * 0.8).sin() > -0.3;
+        with_abs_layer(&mut pix, (230.0, 1480.0), |c| mascot(c, 230.0, 1480.0 + bob, 0.78, mood, talk, blink, point));
     }
+    FX.with(|c| c.set(FrameFx { fade: 1.0, scale: 1.0, dy: 0.0 }));
     Ok(pix)
 }
 
-/// Renders a scene as an animated 9:16 MP4 (15 fps frames, encoded by FFmpeg at 30 fps).
+/// Renders a scene as an animated 9:16 MP4 at 30 fps.
 pub fn render_scene_clip(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path) -> Result<PathBuf> {
+    render_scene_clip_with(ffmpeg, scene, dur, seed, work_dir, out, None)
+}
+
+/// Renders a scene clip, optionally over a PNG illustration.
+pub fn render_scene_clip_with(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path, illustration: Option<&Path>) -> Result<PathBuf> {
+    let illus = illustration.and_then(|p| Pixmap::load_png(p).ok());
     let frames_dir = work_dir.join(format!("frames_{seed}"));
     let _ = std::fs::remove_dir_all(&frames_dir);
     std::fs::create_dir_all(&frames_dir)?;
     let n = ((dur.max(1.0)) * FPS as f32).ceil() as u32;
     for i in 0..n {
+        if crate::operation::cancel_requested() {
+            let _ = std::fs::remove_dir_all(&frames_dir);
+            anyhow::bail!("Detenido por el dueño");
+        }
         let t = i as f32 / FPS as f32;
-        let pix = render_frame(scene, t, dur, seed)?;
+        let pix = render_frame_with(scene, t, dur, seed, illus.as_ref())?;
         pix.save_png(frames_dir.join(format!("f_{i:04}.png"))).context("png")?;
     }
     if let Some(parent) = out.parent() {
@@ -808,5 +926,12 @@ mod tests {
         assert_eq!(c.layout, "counter");
         assert_eq!(fallback_scene("¿Por qué pasa esto?", 0).layout, "character");
         assert_eq!(format_number(1234567.0), "1.234.567");
+        let j = serde_json::json!({"layout":"stat","number":"10","unit":"horas","mood":"frustrado"});
+        let s: CardScene = serde_json::from_value(j).unwrap();
+        let s = s.normalized("x");
+        assert_eq!(s.number, 10.0);
+        assert_eq!(s.mood, "worried");
+        let k: CardScene = serde_json::from_value(serde_json::json!({"layout":"counter","number":"1.000"})).unwrap();
+        assert_eq!(k.number, 1000.0);
     }
 }

@@ -1321,13 +1321,19 @@ pub async fn run_full_production(
 ) -> Result<ProductionProject> {
     let hw = crate::hardware::detect_hardware(Some(db))?;
     let engine = select_production_engine(&hw);
+    crate::operation::checkpoint()?;
+    crate::operation::stage("Guion", "Guionista y crítico escribiendo");
     let draft = draft_scenes_with_ai(db, workspace_dir, title, pillar, engine, language, strategy_notes).await;
+    crate::operation::checkpoint()?;
     let mut scenes = draft
         .as_ref()
         .map(|d| d.scenes.clone())
         .unwrap_or_else(|| build_unique_fallback_scenes(title, engine, language));
+    crate::operation::stage("Escenas", "Director de arte y animación de escenas");
     let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes).await;
     clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes).await);
+    crate::operation::checkpoint()?;
+    crate::operation::stage("Voz y montaje", "Narración, subtítulos, música y render final");
 
     let (db2, ws2, title2, pillar2, lang2) =
         (db.clone(), workspace_dir.to_path_buf(), title.to_string(), pillar.to_string(), language.to_string());

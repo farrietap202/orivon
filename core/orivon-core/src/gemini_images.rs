@@ -560,7 +560,7 @@ pub async fn consult_gemini_brain(
         };
         let local = local_llm::generate_local_reasoning(
             "ollama",
-            "qwen2.5:7b",
+            crate::local_llm::PREFERRED_MODEL,
             &format!("Eres el agente {agent_id} de Orivon/Vórtica. Aplica las reglas aprendidas previamente.{context_block}"),
             prompt,
         )
@@ -740,7 +740,7 @@ pub async fn consult_gemini_brain(
     }
 
     // Fallback transparently to local AI + previously learned rules
-    let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", &sys_instruction, prompt).await;
+    let local = local_llm::generate_local_reasoning("ollama", crate::local_llm::PREFERRED_MODEL, &sys_instruction, prompt).await;
     GeminiBrainOutcome {
         used_gemini: false,
         provider: local.provider,

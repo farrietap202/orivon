@@ -115,7 +115,7 @@ pub struct BrainConfig {
 impl Default for BrainConfig {
     fn default() -> Self {
         Self {
-            local_model: "qwen2.5:7b".into(),
+            local_model: crate::local_llm::PREFERRED_MODEL.into(),
             claude_cli_enabled: false,
             claude_cli_path: String::new(),
             claude_cli_model: "sonnet".into(),
@@ -179,6 +179,9 @@ pub fn get_config(db: &DbPool) -> BrainConfig {
         .unwrap_or_else(|_| "{}".into());
     let never_configured = raw.trim() == "{}" || raw.trim().is_empty();
     let mut cfg: BrainConfig = serde_json::from_str(&raw).unwrap_or_default();
+    if cfg.local_model == crate::local_llm::FALLBACK_MODEL {
+        cfg.local_model = crate::local_llm::PREFERRED_MODEL.into();
+    }
     if never_configured {
         // Carry over the pre-0.2.4 "Gemini Brain" switch and model.
         if let Ok((enabled, model)) = conn.query_row(
@@ -234,6 +237,19 @@ pub struct CliStatus {
     pub installed: bool,
     pub path: Option<String>,
     pub version: Option<String>,
+    /// Claude Code only: whether a subscription/console session exists (claude auth status).
+    #[serde(default)]
+    pub logged_in: Option<bool>,
+}
+
+/// Runs 'claude auth status' (JSON) to know whether Claude Code is signed in.
+async fn claude_logged_in(path: &Path) -> Option<bool> {
+    let mut cmd = cli_command(path);
+    cmd.args(["auth", "status"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).stdin(std::process::Stdio::null());
+    let out = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await.ok()?.ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let v: serde_json::Value = serde_json::from_str(text[text.find('{')?..].trim()).ok()?;
+    v.get("loggedIn").and_then(|b| b.as_bool())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -323,6 +339,13 @@ pub async fn provider_status(db: &DbPool, workspace_dir: &Path) -> ProviderStatu
         Some(p) => cli_version(p).await,
         None => None,
     };
+    let claude_logged = match &claude_path {
+        Some(p) => claude_logged_in(p).await,
+        None => None,
+    };
+    if claude_logged == Some(true) {
+        clear_cooldown("claude_cli");
+    }
     let gemini_version = match &gemini_path {
         Some(p) => cli_version(p).await,
         None => None,
@@ -342,11 +365,13 @@ pub async fn provider_status(db: &DbPool, workspace_dir: &Path) -> ProviderStatu
             installed: claude_path.is_some(),
             path: claude_path.map(|p| p.to_string_lossy().to_string()),
             version: claude_version,
+            logged_in: claude_logged,
         },
         antigravity_cli: CliStatus {
             installed: gemini_path.is_some(),
             path: gemini_path.map(|p| p.to_string_lossy().to_string()),
             version: gemini_version,
+            logged_in: None,
         },
         gemini_api_key_set: vault::has_secret(workspace_dir, "gemini_api_key"),
         claude_api_key_set: vault::has_secret(workspace_dir, "anthropic_api_key"),
@@ -546,11 +571,11 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
 
 async fn call_local(cfg: &BrainConfig, req: &BrainRequest) -> Result<ProviderAnswer> {
     local_llm::ensure_ollama().await;
-    let mut r = local_llm::generate_local_reasoning("ollama", &cfg.local_model, &req.system, &req.prompt).await;
+    let mut r = local_llm::generate_local_reasoning_opts("ollama", &cfg.local_model, &req.system, &req.prompt, req.want_json).await;
     if !r.live_daemon_used && cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME {
         // The house model may have been removed from Ollama: fall back to its base model.
         let base = crate::knowledge::get_config_base_model();
-        r = local_llm::generate_local_reasoning("ollama", &base, &req.system, &req.prompt).await;
+        r = local_llm::generate_local_reasoning_opts("ollama", &base, &req.system, &req.prompt, req.want_json).await;
     }
     anyhow::ensure!(r.live_daemon_used, "Ollama not reachable on 127.0.0.1:11434");
     Ok(ProviderAnswer { model: r.model, content: r.content, cost_usd: None })
@@ -598,22 +623,25 @@ pub fn open_claude_login(db: &DbPool) -> Result<String> {
     let p = path.to_string_lossy().to_string();
     #[cfg(target_os = "windows")]
     {
+        // "claude auth login --claudeai" opens the browser straight to the subscription sign-in
+        // (no interactive prompt to type into); the window shows when it is done.
         std::process::Command::new("cmd")
             .args(["/c", "start", "Claude Code - iniciar sesion", "cmd", "/k"])
             .arg(&p)
+            .args(["auth", "login", "--claudeai"])
             .spawn()?;
     }
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("osascript")
-            .args(["-e", &format!("tell application \"Terminal\" to do script \"'{}'\"", p.replace('\'', "'\\''")), "-e", "tell application \"Terminal\" to activate"])
+            .args(["-e", &format!("tell application \"Terminal\" to do script \"'{}' auth login --claudeai\"", p.replace('\'', "'\\''")), "-e", "tell application \"Terminal\" to activate"])
             .spawn()?;
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        std::process::Command::new("x-terminal-emulator").args(["-e", &p]).spawn()?;
+        std::process::Command::new("x-terminal-emulator").args(["-e", &p, "auth", "login", "--claudeai"]).spawn()?;
     }
-    Ok("Se abrió Claude Code en una terminal: escribe /login, entra con tu cuenta y luego cierra la terminal.".into())
+    Ok("Se abrió tu navegador en claude.ai: entra con tu cuenta de Claude (Pro/Max) y pulsa Autorizar. Cuando la ventana negra diga que la sesión quedó iniciada, ciérrala y pulsa Probar.".into())
 }
 
 /// Turns a CLI JSON error result into a clear message (e.g. Claude Code not logged in).
@@ -634,7 +662,7 @@ pub fn cli_json_error(stdout: &str) -> Option<String> {
 pub fn friendly_claude_error(result: &str, api_error: &str) -> String {
     let l = result.to_lowercase();
     if api_error == "no_credential" || l.contains("not logged in") || l.contains("/login") {
-        return "Claude Code no tiene la sesión iniciada. Pulsa «Iniciar sesión en Claude»: se abre una terminal con Claude Code; escribe /login y entra con tu cuenta de Claude Pro o Max. Después vuelve a pulsar Probar.".into();
+        return "Claude Code no tiene la sesión iniciada. Pulsa «Iniciar sesión en Claude»: se abre tu navegador en claude.ai; entra con tu cuenta de Claude Pro o Max y pulsa Autorizar. Después vuelve a pulsar Probar.".into();
     }
     if l.contains("limit") && (l.contains("usage") || l.contains("reached") || l.contains("reset")) {
         return format!("Llegaste al límite de uso de tu suscripción de Claude por ahora ({result}). Orivon usará el siguiente proveedor hasta que se renueve.");

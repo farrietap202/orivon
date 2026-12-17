@@ -318,7 +318,7 @@ pub async fn consult_claude_live(
         });
 
     if !gov.allowed_external {
-        let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", system_prompt, user_prompt).await;
+        let local = local_llm::generate_local_reasoning("ollama", crate::local_llm::PREFERRED_MODEL, system_prompt, user_prompt).await;
         return LiveConsultResponse {
             provider: local.provider,
             used_claude: false,
@@ -330,7 +330,7 @@ pub async fn consult_claude_live(
     }
 
     let Some(api_key) = vault::get_secret(workspace_dir, "anthropic_api_key") else {
-        let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", system_prompt, user_prompt).await;
+        let local = local_llm::generate_local_reasoning("ollama", crate::local_llm::PREFERRED_MODEL, system_prompt, user_prompt).await;
         return LiveConsultResponse {
             provider: local.provider,
             used_claude: false,
@@ -392,7 +392,7 @@ pub async fn consult_claude_live(
         _ => {}
     }
 
-    let local = local_llm::generate_local_reasoning("ollama", "qwen2.5:7b", system_prompt, user_prompt).await;
+    let local = local_llm::generate_local_reasoning("ollama", crate::local_llm::PREFERRED_MODEL, system_prompt, user_prompt).await;
     LiveConsultResponse {
         provider: local.provider,
         used_claude: false,

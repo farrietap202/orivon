@@ -65,7 +65,7 @@ pub fn get_config(db: &DbPool) -> MediaConfig {
 
 pub fn set_config(db: &DbPool, cfg: &MediaConfig, actor: &str) -> Result<MediaConfig> {
     let mut c = cfg.clone();
-    if !["auto", "piper", "os"].contains(&c.tts_engine.as_str()) {
+    if !["auto", "clone", "piper", "os"].contains(&c.tts_engine.as_str()) {
         c.tts_engine = "auto".into();
     }
     if voice(&c.piper_voice).is_none() {

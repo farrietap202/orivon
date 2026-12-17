@@ -20,6 +20,8 @@ pub mod local_llm;
 pub mod models;
 pub mod nodes;
 pub mod oauth;
+pub mod operation;
+pub mod voiceclone;
 pub mod orchestrator;
 pub mod production;
 pub mod publisher;

@@ -389,12 +389,26 @@ pub const AI_STYLE: &str = "cinematic, highly detailed, dramatic volumetric ligh
 
 /// Generates one 9:16 image with Z-Image-Turbo.
 pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
+    let full = format!("Wordless photograph. {}. {AI_STYLE}. The image contains no writing of any kind.", clean_ai_prompt(prompt));
+    run_sd(ws, &full, out, seed, steps, vram_mb).await
+}
+
+/// Flat 2D cartoon illustration (the look of the reference reels) for the motion-2D style.
+pub async fn generate_illustration(ws: &Path, prompt: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
+    let full = format!(
+        "Flat 2D vector cartoon illustration, clean bold shapes, soft vibrant colors, simple cel shading, friendly characters, \
+         vertical composition with the main subject in the upper half. {}. Wordless: no text, no letters, no logos.",
+        clean_ai_prompt(prompt)
+    );
+    run_sd(ws, &full, out, seed, steps, vram_mb).await
+}
+
+async fn run_sd(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
     let exe = sd_exe(ws).ok_or_else(|| anyhow::anyhow!("motor de imágenes no instalado"))?;
     let md = models_dir(ws);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let full = format!("Wordless photograph. {}. {AI_STYLE}. The image contains no writing of any kind.", clean_ai_prompt(prompt));
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.arg("--diffusion-model")
         .arg(md.join(MODEL_FILES[0].file))
@@ -898,8 +912,11 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
          Campos: layout; headline (máx 6 palabras, en español); highlight (UNA palabra del headline); subtitle (opcional, corto); \
          items (solo list, 2-5 elementos de máx 4 palabras); left y right (compare: malo/bueno; flow: origen/destino); number y unit (counter/stat, \
          usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice Vorti, máx 10 palabras); \
-         badge (1-3 letras, opcional).\n\
-         Responde SOLO JSON: {{\"scenes\":[{{\"n\":1,\"layout\":\"...\",\"headline\":\"...\",\"highlight\":\"...\"}}]}}{}",
+         badge (1-3 letras, opcional); illustration (EN INGLÉS: una escena ilustrada concreta que muestre la idea, con personajes u objetos, \
+         sin texto; ej. \"a tired office worker buried under emails at a desk, night\").\n\
+         Todo texto visible (headline, subtitle, items, left, right, unit, say) va en español natural, sin palabras en inglés. \
+         Cada escena DEBE llevar illustration.\n\
+         Responde SOLO JSON: {{\"scenes\":[{{\"n\":1,\"layout\":\"...\",\"headline\":\"...\",\"highlight\":\"...\",\"illustration\":\"...\"}}]}}{}",
         cfg.style_notes,
         crate::knowledge::context_for(db, crate::brain::TaskKind::Light, title)
     );
@@ -948,22 +965,50 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
     }
     let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let dir = ws.join("motion2d").join(&batch);
-    let jobs: Vec<(usize, crate::motion2d::CardScene, f32)> = scenes
+    // Optional flat illustrations behind the cards (local AI on the GPU, ~10 s each).
+    let mut illus: std::collections::HashMap<usize, PathBuf> = std::collections::HashMap::new();
+    if cfg.local_ai_enabled && planned && local_ai_ready(ws) {
+        unload_ollama().await;
+        let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
+        crate::operation::stage("Escenas", "Ilustrando escenas con la IA local");
+        for (i, card) in cards.iter().enumerate() {
+            if scenes[i].clip_path.is_some() || card.layout == "character" || crate::operation::cancel_requested() {
+                continue;
+            }
+            // the storyboard's English visual prompt covers scenes the art director left without one
+            let prompt = if card.illustration.trim().is_empty() { scenes[i].visual_prompt.clone() } else { card.illustration.clone() };
+            if prompt.trim().is_empty() {
+                continue;
+            }
+            let out = dir.join(format!("illus_{}.png", i + 1));
+            match generate_illustration(ws, &prompt, &out, 2000 + i as u64, cfg.ai_steps, vram).await {
+                Ok(()) => {
+                    illus.insert(i, out);
+                }
+                Err(e) => {
+                    notes.push(format!("motion2d: ilustración {} falló ({e})", i + 1));
+                    break;
+                }
+            }
+        }
+        crate::operation::stage("Escenas", "Animando tarjetas y presentador");
+    }
+    let jobs: Vec<(usize, crate::motion2d::CardScene, f32, Option<PathBuf>)> = scenes
         .iter()
         .enumerate()
         .filter(|(_, s)| s.clip_path.is_none())
-        .map(|(i, s)| (i, cards[i].clone(), (s.duration_sec as f32).clamp(1.5, 12.0)))
+        .map(|(i, s)| (i, cards[i].clone(), (s.duration_sec as f32).clamp(1.5, 12.0), illus.get(&i).cloned()))
         .collect();
     let dir2 = dir.clone();
     let results = tokio::task::spawn_blocking(move || {
         std::thread::scope(|sc| {
             let handles: Vec<_> = jobs
                 .iter()
-                .map(|(i, card, dur)| {
+                .map(|(i, card, dur, img)| {
                     let (ff, dir) = (ff.clone(), dir2.clone());
                     sc.spawn(move || {
                         let out = dir.join(format!("scene_{}.mp4", i + 1));
-                        (*i, card.layout.clone(), crate::motion2d::render_scene_clip(&ff, card, *dur, 1000 + *i as u64, &dir, &out))
+                        (*i, card.layout.clone(), crate::motion2d::render_scene_clip_with(&ff, card, *dur, 1000 + *i as u64, &dir, &out, img.as_deref()))
                     })
                 })
                 .collect();

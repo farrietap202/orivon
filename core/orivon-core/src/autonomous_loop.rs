@@ -216,6 +216,9 @@ pub async fn run_autonomous_tick(
 
     // Strategy director proposes the angle; its answer now feeds the scriptwriter
     // (it used to be discarded and only the provider name was kept).
+    crate::operation::set_title(topic_title);
+    crate::operation::stage("Estrategia", "El director de estrategia define el ángulo y el gancho");
+    crate::operation::checkpoint()?;
     let strategy = crate::brain::think(
         db,
         workspace_dir,
@@ -253,6 +256,8 @@ pub async fn run_autonomous_tick(
     let proj = production::run_full_production(db, workspace_dir, &final_title, pillar, "es", notes).await?;
     let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
 
+    crate::operation::checkpoint()?;
+    crate::operation::stage("Calidad", "Revisión de calidad y aprendizaje");
     let qa = quality::evaluate_project(db, &proj, true, 85.0)?;
     // Phase 3: remember this episode and, every few episodes, rewrite the playbook.
     if crate::knowledge::learn_from_review(db, &proj, &qa).is_ok() {
@@ -263,6 +268,7 @@ pub async fn run_autonomous_tick(
     let mut sched_plat = None;
     // Phase 6: approved episodes go to the real publishing queue (one post per enabled network,
     // at that network's next posting slot; the owner approves them unless approval_mode = auto).
+    crate::operation::stage("Publicación", "Programando en las redes");
     if qa.verdict == "approved" && crate::publisher::get_config(db).auto_schedule {
         match crate::publisher::plan_project(db, workspace_dir, &proj.id, false, "ceo").await {
             Ok(rep) if !rep.created.is_empty() => sched_plat = Some(rep.created.join("; ")),
@@ -300,13 +306,29 @@ pub async fn run_autonomous_tick(
 pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
     tokio::spawn(async move {
         // Local brain ready from the start (Ollama often does not launch by itself after a reboot).
-        crate::local_llm::ensure_ollama().await;
+        if crate::local_llm::ensure_ollama().await {
+            let (db2, ws2) = (db.clone(), workspace_dir.clone());
+            tokio::spawn(async move {
+                // Better local model + rebuild the house model on top of it (once per new base).
+                if crate::local_llm::ensure_preferred_model().await {
+                    crate::knowledge::upgrade_house_model_if_needed(&db2, &ws2).await;
+                }
+            });
+        }
         let mut interval = tokio::time::interval(Duration::from_secs(900));
         // Skip immediate startup tick so booting stays instantaneous
         interval.tick().await;
         loop {
             interval.tick().await;
-            let _ = run_autonomous_tick(&db, &workspace_dir, false).await;
+            // One production at a time: skip the tick while a manual or earlier run is working.
+            if !crate::operation::begin("Ciclo autónomo") {
+                continue;
+            }
+            match run_autonomous_tick(&db, &workspace_dir, false).await {
+                Ok(r) if r.executed => crate::operation::finish(&format!("Ciclo autónomo completado ({})", r.verdict.clone().unwrap_or_default())),
+                Ok(_) => crate::operation::release_quietly(),
+                Err(e) => crate::operation::finish(&format!("Ciclo autónomo con error: {e}")),
+            }
         }
     });
 }

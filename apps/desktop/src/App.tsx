@@ -13,6 +13,7 @@ import { TrendsCenter } from './components/TrendsCenter';
 import { MediaCenter } from './components/MediaCenter';
 import { PublishCenter } from './components/PublishCenter';
 import { StorageCard } from './components/StorageCard';
+import { OperationBar } from './components/OperationBar';
 import { invoke } from '@tauri-apps/api/core';
 
 type PageKey =
@@ -320,22 +321,8 @@ export function App() {
     await runAction(
       'produce',
       async () => {
-        showToast('info', tr('Produciendo episodio Vórtica (guion IA, voz, MP4 16:9 y 9:16)...', 'Producing Vórtica episode...'));
-        const res = await apiPost<any>('/api/v1/projects/produce', {
-          title: newTitle.trim(),
-          pillar: lang === 'es' ? 'Física Invisible' : 'Invisible Physics',
-          language: lang,
-        });
-        setMediaNonce((n) => n + 1);
-        await refreshCurrent('studio');
-        setPage('studio');
-        showToast(
-          'ok',
-          tr(
-            `Episodio listo: "${res?.project?.title || newTitle}" (QA ${res?.quality?.total_score ?? '—'}/100)`,
-            `Episode ready: "${res?.project?.title || newTitle}"`
-          )
-        );
+        await apiPost<any>('/api/v1/operation/run', { title: newTitle.trim(), pillar: 'General' });
+        showToast('info', tr(`Operando: produciendo «${newTitle.trim()}» (mira la barra de arriba)`, `Operating: producing "${newTitle.trim()}"`));
       }
     );
   }
@@ -343,16 +330,12 @@ export function App() {
   async function handleRunAutonomy(targetPage: PageKey) {
     await runAction('autonomy_tick', async () => {
       setAutonomyMsg(tr('Ejecutando ciclo autónomo multiagente (Ollama GPU + FFmpeg NVENC)...', 'Running autonomous multi-agent cycle...'));
-      showToast('info', tr('Ciclo autónomo en ejecución...', 'Autonomous cycle running...'));
-      const res = await apiPost<any>('/api/v1/autonomy/tick', { force_production: true });
-      const msg = tr(
-        `Ciclo ejecutado con ${res.llm_provider_used} → Proyecto ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`,
-        `Cycle executed via ${res.llm_provider_used} → Project ${res.project_id} (QA ${res.quality_score}/100 ${res.verdict})`
-      );
+      // Runs in the background; the operation bar shows "Operando · etapa" and the result.
+      await apiPost<any>('/api/v1/operation/run', {});
+      const msg = tr('Operando: la empresa empezó a trabajar (mira la barra de arriba)', 'Operating: the company started (see the bar above)');
       setAutonomyMsg(msg);
-      setMediaNonce((n) => n + 1);
-      await refreshCurrent(targetPage);
-      showToast('ok', msg);
+      void targetPage;
+      showToast('info', msg);
     });
   }
 
@@ -498,6 +481,7 @@ export function App() {
         )}
 
         {movingData && <div className="card">⏳ {movingData}</div>}
+        {dashboard && <OperationBar lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} onFinished={() => { setMediaNonce((n) => n + 1); refreshCurrent(page, 1); }} />}
         {loading && !dashboard && <div className="card">{t.loading}</div>}
 
         <div style={{ display: page === 'office' ? 'block' : 'none' }}>
