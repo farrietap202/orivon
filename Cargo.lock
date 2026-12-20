@@ -1008,7 +1008,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "orivon-api"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "anyhow",
  "axum",
@@ -1026,7 +1026,7 @@ dependencies = [
 
 [[package]]
 name = "orivon-core"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "ab_glyph",
  "aes-gcm",
@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "orivon-installer"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "anyhow",
 ]
