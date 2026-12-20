@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
-  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send, FlaskConical
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send, FlaskConical, BookOpen
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN, mediaUrl } from './lib/api';
@@ -12,6 +12,7 @@ import { KnowledgeCenter } from './components/KnowledgeCenter';
 import { TrendsCenter } from './components/TrendsCenter';
 import { MediaCenter } from './components/MediaCenter';
 import { TestModeCenter } from './components/TestModeCenter';
+import { SkillsCenter } from './components/SkillsCenter';
 import { AnalyticsCenter } from './components/AnalyticsCenter';
 import { ApprovalsCenter } from './components/ApprovalsCenter';
 import { PublishCenter } from './components/PublishCenter';
@@ -20,7 +21,7 @@ import { OperationBar } from './components/OperationBar';
 import { invoke } from '@tauri-apps/api/core';
 
 type PageKey =
-  | 'office' | 'dashboard' | 'testmode' | 'agents' | 'studio' | 'calendar' | 'analytics'
+  | 'office' | 'dashboard' | 'testmode' | 'skills' | 'agents' | 'studio' | 'calendar' | 'analytics'
   | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'publish' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 const DEPT_ES: Record<string, string> = {
@@ -270,6 +271,7 @@ export function App() {
     { key: 'office', label: t.office, icon: <Building2 size={16} /> },
     { key: 'dashboard', label: t.dashboard, icon: <Activity size={16} /> },
     { key: 'testmode', label: tr('Modo prueba', 'Test mode'), icon: <FlaskConical size={16} /> },
+    { key: 'skills', label: tr('Skills', 'Skills'), icon: <BookOpen size={16} /> },
     { key: 'agents', label: t.agents, icon: <Bot size={16} /> },
     { key: 'studio', label: t.studio, icon: <Film size={16} /> },
     { key: 'calendar', label: t.calendar, icon: <Calendar size={16} /> },
@@ -969,6 +971,7 @@ export function App() {
 
         {page === 'analytics' && <AnalyticsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
         {page === 'testmode' && <TestModeCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
+        {page === 'skills' && <SkillsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'intelligence' && (
           <div className="grid" style={{ gap: 16 }}>

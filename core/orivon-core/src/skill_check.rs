@@ -1,0 +1,715 @@
+//! Script and timeline checks against a skill's measured targets (`assets/objetivos.json`).
+//!
+//! A faithful port of the skill's own `scripts/validar_guion.py` (same block names, same word
+//! counting, same ranges and the same "ok / borde / fuera" verdicts), plus the correction
+//! messages of `generar_local.py`, so small local models get told exactly what to fix.
+//! Nothing from the skill package is executed: Orivon runs this Rust version instead.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Words per second at the skill's target pace (180 ppm).
+pub const PPS: f64 = 3.0;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Block {
+    pub ini: Option<f64>,
+    pub fin: Option<f64>,
+    pub name: String,
+    /// gancho | promesa | item | giro | cta | remate | otro
+    pub kind: String,
+    pub voz: String,
+    pub visual: String,
+    pub texto: String,
+}
+
+impl Block {
+    pub fn words(&self) -> usize {
+        words(&self.voz).len()
+    }
+    pub fn dur(&self) -> Option<f64> {
+        Some(self.fin? - self.ini?)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ParsedScript {
+    pub title: String,
+    pub format: String,
+    pub blocks: Vec<Block>,
+    pub duration: f64,
+    pub timed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Check {
+    pub metric: String,
+    pub value: Option<f64>,
+    pub unit: String,
+    pub target: Option<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// ok | borde | fuera | sin dato
+    pub verdict: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Report {
+    /// 0–100: share of checks in range (borde counts 0.8).
+    pub score: f64,
+    pub words: usize,
+    pub duration: f64,
+    pub checks: Vec<Check>,
+    /// Concrete corrections for the writer (Spanish).
+    pub fixes: Vec<String>,
+}
+
+impl Report {
+    pub fn out_of_range(&self) -> usize {
+        self.checks.iter().filter(|c| c.verdict == "fuera").count()
+    }
+}
+
+const SEGUNDA: [&str; 31] = [
+    "tu", "tú", "te", "ti", "tus", "tienes", "quieres", "sabías", "cambias", "dale", "comenta", "sígueme", "compártelo", "guárdalo",
+    "búscalo", "vuelvas", "pides", "llegas", "estás", "preguntas", "crees", "creas", "copias", "escribes", "usas", "buscas",
+    "renombras", "necesitas", "puedes", "haces", "sabes",
+];
+
+/// Same tokenization as the Python validator: letters/digits, keeping "1.000" and "3,5" whole.
+pub fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_alphanumeric() || c == '_' {
+            cur.push(c);
+        } else if (c == '.' || c == ',' || c == '\'') && !cur.is_empty() && chars.get(i + 1).map(|n| n.is_ascii_digit()).unwrap_or(false) && cur.chars().last().map(|l| l.is_ascii_digit()).unwrap_or(false) {
+            cur.push(c);
+        } else if !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+        i += 1;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Sentences split after . ! ? … (fragments without words are dropped).
+pub fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        cur.push(c);
+        let end = matches!(c, '.' | '!' | '?' | '…');
+        let next_space = chars.get(i + 1).map(|n| n.is_whitespace()).unwrap_or(true);
+        // "1.000" or "3.5" are not sentence ends
+        let digit_dot = c == '.' && chars.get(i + 1).map(|n| n.is_ascii_digit()).unwrap_or(false);
+        if end && next_space && !digit_dot {
+            let s = cur.trim().to_string();
+            if !words(&s).is_empty() {
+                out.push(s);
+            }
+            cur.clear();
+        }
+    }
+    let s = cur.trim().to_string();
+    if !words(&s).is_empty() {
+        out.push(s);
+    }
+    out
+}
+
+pub fn kind_of(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    for (k, t) in [
+        ("ítem", "item"),
+        ("item", "item"),
+        ("paso", "item"),
+        ("re-gancho", "giro"),
+        ("regancho", "giro"),
+        ("gancho", "gancho"),
+        ("promesa", "promesa"),
+        ("giro", "giro"),
+        ("cta", "cta"),
+        ("remate", "remate"),
+        ("conclus", "remate"),
+        ("problema", "item"),
+        ("regla", "item"),
+    ] {
+        if n.contains(k) {
+            return t;
+        }
+    }
+    "otro"
+}
+
+fn seconds(t: &str) -> Option<f64> {
+    let t = t.trim().replace(',', ".");
+    if let Some((m, s)) = t.split_once(':') {
+        return Some(m.trim().parse::<f64>().ok()? * 60.0 + s.trim().parse::<f64>().ok()?);
+    }
+    t.parse().ok()
+}
+
+/// "[0:00–0:04] GANCHO" (also "-", "—", "[00.0-04.2]"). Returns (ini, fin, name).
+fn timestamp(line: &str) -> Option<(f64, f64, String)> {
+    let l = line.replace("**", "");
+    let l = l.trim();
+    let rest = l.strip_prefix('[')?;
+    let close = rest.find(']')?;
+    let inside = &rest[..close];
+    let sep = inside.find(['–', '-', '—'])?;
+    let a = seconds(&inside[..sep])?;
+    let b = seconds(inside[sep..].trim_start_matches(['–', '-', '—']))?;
+    Some((a, b, rest[close + 1..].trim().trim_start_matches([':', '-', '–']).trim().to_string()))
+}
+
+fn field<'a>(line: &'a str, names: &[&str]) -> Option<&'a str> {
+    let l = line.trim_start();
+    let upper = l.to_uppercase();
+    for n in names {
+        if upper.starts_with(n) && l.is_char_boundary(n.len()) {
+            let rest = &l[n.len()..];
+            let rest = rest.trim_start();
+            if let Some(r) = rest.strip_prefix(':') {
+                return Some(r.trim());
+            }
+        }
+    }
+    None
+}
+
+/// Parses a script in the skill's format (timestamped blocks with VOZ/VISUAL/TEXTO lines) or
+/// plain text (everything is voice). Mirrors `leer()` of the Python validator.
+pub fn parse(text: &str) -> ParsedScript {
+    let mut out = ParsedScript::default();
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut cur: Option<usize> = None;
+    let mut in_fence = false;
+    for raw in text.lines() {
+        let line = raw.replace("**", "");
+        let t = line.trim();
+        if t.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if let Some(v) = field(t, &["TÍTULO", "TITULO"]) {
+            // "TÍTULO: x   FORMATO: y   DURACIÓN: 60 s"
+            let mut title = v.to_string();
+            if let Some(p) = title.to_uppercase().find("FORMATO") {
+                let rest = title[p..].to_string();
+                title.truncate(p);
+                if let Some(f) = field(&rest, &["FORMATO"]) {
+                    out.format = f.split("DURACI").next().unwrap_or("").trim().to_string();
+                }
+            }
+            out.title = title.trim().to_string();
+            continue;
+        }
+        if let Some(f) = field(t, &["FORMATO"]) {
+            out.format = f.split("DURACI").next().unwrap_or("").trim().to_string();
+            continue;
+        }
+        if let Some((a, b, name)) = timestamp(t) {
+            blocks.push(Block { ini: Some(a), fin: Some(b), kind: kind_of(&name).into(), name, ..Default::default() });
+            cur = Some(blocks.len() - 1);
+            continue;
+        }
+        if t.to_uppercase().starts_with("CHEQUEO") {
+            break;
+        }
+        if t.is_empty() || t.starts_with(['|', '#', '>']) || t.starts_with("---") {
+            continue;
+        }
+        if let Some(v) = field(t, &["VISUAL"]) {
+            if let Some(i) = cur {
+                // "VISUAL: …   TEXTO EN PANTALLA: …" on one line (SKILL.md format)
+                match v.to_uppercase().find("TEXTO EN PANTALLA") {
+                    Some(p) if v.is_char_boundary(p) => {
+                        blocks[i].visual = v[..p].trim().to_string();
+                        if let Some(tx) = field(&v[p..], &["TEXTO EN PANTALLA"]) {
+                            blocks[i].texto = tx.to_string();
+                        }
+                    }
+                    _ => blocks[i].visual = v.to_string(),
+                }
+            }
+            continue;
+        }
+        if let Some(v) = field(t, &["TEXTO EN PANTALLA", "TEXTO"]) {
+            if let Some(i) = cur {
+                blocks[i].texto = v.to_string();
+            }
+            continue;
+        }
+        if field(t, &["MOVIMIENTO", "DURACIÓN", "DURACION", "NOTA"]).is_some() {
+            continue;
+        }
+        let voz = field(t, &["VOZ"]).unwrap_or(t);
+        let i = match cur {
+            Some(i) => i,
+            None => {
+                blocks.push(Block { name: "texto".into(), kind: "otro".into(), ..Default::default() });
+                cur = Some(blocks.len() - 1);
+                blocks.len() - 1
+            }
+        };
+        if !blocks[i].voz.is_empty() {
+            blocks[i].voz.push(' ');
+        }
+        blocks[i].voz.push_str(voz.trim());
+    }
+    // loose text before the timestamps (e.g. an audit table) is not voice
+    if blocks.iter().any(|b| b.fin.is_some()) {
+        blocks.retain(|b| b.fin.is_some());
+    }
+    blocks.retain(|b| !b.voz.trim().is_empty() || b.fin.is_some());
+    let total: usize = blocks.iter().map(|b| b.words()).sum();
+    out.timed = blocks.iter().any(|b| b.fin.is_some());
+    out.duration = if out.timed {
+        blocks.iter().filter_map(|b| b.fin).fold(0.0, f64::max)
+    } else {
+        (total as f64 / 180.0 * 60.0 * 10.0).round() / 10.0
+    };
+    out.blocks = blocks;
+    out
+}
+
+fn num(v: &Value, k: &str) -> Option<f64> {
+    v.get(k).and_then(|x| x.as_f64())
+}
+
+fn range(value: Option<f64>, r: &Value, metric: &str, unit: &str) -> Check {
+    let (lo, hi) = (num(r, "min"), num(r, "max"));
+    let target = num(r, "objetivo");
+    let verdict = match value {
+        None => "sin dato",
+        Some(v) => {
+            let margin = 0.1 * match (lo, hi) {
+                (Some(l), Some(h)) => h - l,
+                _ => hi.or(lo).unwrap_or(1.0).abs(),
+            };
+            if lo.map(|l| v >= l).unwrap_or(true) && hi.map(|h| v <= h).unwrap_or(true) {
+                if lo.map(|l| v < l + margin).unwrap_or(false) || hi.map(|h| v > h - margin).unwrap_or(false) {
+                    "borde"
+                } else {
+                    "ok"
+                }
+            } else {
+                "fuera"
+            }
+        }
+    };
+    Check {
+        metric: metric.into(),
+        value: value.map(|v| (v * 10.0).round() / 10.0),
+        unit: unit.into(),
+        target,
+        min: lo,
+        max: hi,
+        verdict: verdict.into(),
+    }
+}
+
+fn flag(metric: &str, ok: bool) -> Check {
+    Check { metric: metric.into(), value: Some(if ok { 1.0 } else { 0.0 }), unit: String::new(), target: None, min: None, max: None, verdict: if ok { "ok" } else { "fuera" }.into() }
+}
+
+fn score(checks: &[Check]) -> f64 {
+    let rated: Vec<&Check> = checks.iter().filter(|c| c.verdict != "sin dato").collect();
+    if rated.is_empty() {
+        return 0.0;
+    }
+    let pts: f64 = rated.iter().map(|c| match c.verdict.as_str() { "ok" => 1.0, "borde" => 0.8, _ => 0.0 }).sum();
+    (pts / rated.len() as f64 * 1000.0).round() / 10.0
+}
+
+/// Checks a parsed script (or a timeline: blocks with real start/end seconds) against the
+/// targets. Same metrics as `validar_guion.py`, plus Orivon's voice-safety checks.
+pub fn check(script: &ParsedScript, targets: &Value) -> Report {
+    let g = &targets["guion"];
+    let dur = script.duration;
+    let total: usize = script.blocks.iter().map(|b| b.words()).sum();
+    let voz: String = script.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>().join(" ");
+    let sents = sentences(&voz);
+    let wps = if sents.is_empty() { 0.0 } else { total as f64 / sents.len() as f64 };
+    let low: Vec<String> = words(&voz).into_iter().map(|w| w.to_lowercase()).collect();
+    let second = if low.is_empty() { 0.0 } else { low.iter().filter(|w| SEGUNDA.contains(&w.as_str())).count() as f64 / low.len() as f64 * 100.0 };
+    let mut checks = vec![
+        range((dur > 0.0).then(|| total as f64 / dur * 60.0), &g["ppm_total"], "Palabras por minuto (total)", "ppm"),
+        range((dur > 0.0).then(|| total as f64 * 60.0 / dur), &g["palabras_por_60s"], "Palabras escaladas a 60 s", ""),
+        range(Some(wps), &g["palabras_por_oracion"], "Palabras por oración", ""),
+        range(Some(second), &g["segunda_persona_pct"], "Segunda persona", "%"),
+    ];
+    if script.timed {
+        let hook = script.blocks.iter().find(|b| b.kind == "gancho");
+        let items: Vec<&Block> = script.blocks.iter().filter(|b| b.kind == "item").collect();
+        let cta = script.blocks.iter().find(|b| b.kind == "cta");
+        let giro = script.blocks.iter().find(|b| b.kind == "giro");
+        // every template opens with a hook and closes with a CTA; a cut-off script fails here
+        checks.push(flag("Estructura completa (gancho y CTA)", hook.is_some() && cta.is_some()));
+        checks.push(range(hook.and_then(|b| b.dur()), &g["gancho_s"], "Duración del gancho", "s"));
+        checks.push(range(hook.map(|b| b.words() as f64), &g["gancho_palabras"], "Palabras del gancho", ""));
+        checks.push(range((!items.is_empty()).then(|| items.len() as f64), &g["items"], "Número de ítems", ""));
+        checks.push(range(
+            (!items.is_empty()).then(|| items.iter().filter_map(|b| b.dur()).sum::<f64>() / items.len() as f64),
+            &g["item_dur_s"],
+            "Duración media de ítem",
+            "s",
+        ));
+        checks.push(range(cta.and_then(|b| b.ini).filter(|_| dur > 0.0).map(|i| i / dur * 100.0), &g["cta_inicio_pct"], "Inicio del CTA", "% del video"));
+        checks.push(range(cta.and_then(|b| b.dur()), &g["cta_dur_s"], "Duración del CTA", "s"));
+        if let Some(gb) = giro {
+            checks.push(range(gb.ini.filter(|_| dur > 0.0).map(|i| i / dur * 100.0), &g["regancho_pct"], "Re-gancho", "% del video"));
+        }
+    } else {
+        let lowv = voz.to_lowercase();
+        let has_cta = targets["cta_palabras_clave"].as_array().map(|a| a.iter().filter_map(|k| k.as_str()).any(|k| lowv.contains(k))).unwrap_or(false);
+        checks.push(flag("CTA presente (texto plano)", has_cta));
+    }
+    // Shared by both forms. The first 40 words must not greet.
+    let first = low.iter().take(1).cloned().collect::<Vec<_>>().join(" ");
+    checks.push(flag("Sin saludo al inicio", !matches!(first.as_str(), "hola" | "buenas" | "hey" | "saludos")));
+    // Orivon speaks every word of VOZ: placeholders like [DATO: …] must never reach the voice.
+    checks.push(flag("Sin marcadores [DATO] en la voz", !voz.contains('[') && !voz.to_uppercase().contains("DATO:")));
+    let mut rep = Report { score: score(&checks), words: total, duration: dur, checks, fixes: vec![] };
+    rep.fixes = corrections(script, &rep);
+    rep
+}
+
+/// Port of `correcciones()` from the skill's generar_local.py: tells the writer what to change.
+pub fn corrections(script: &ParsedScript, rep: &Report) -> Vec<String> {
+    let mut out = Vec::new();
+    if !script.timed {
+        out.push("El guion no tiene bloques con marcas [m:ss–m:ss]. Reescríbelo entero con la PLANTILLA FIJA y el FORMATO DEL GUION.".into());
+        return out;
+    }
+    let dur = script.duration;
+    let target = (dur * PPS).round();
+    let fuera_total = rep.checks.iter().any(|c| c.metric.starts_with("Palabras") && c.metric != "Palabras por oración" && c.metric != "Palabras del gancho" && c.verdict == "fuera");
+    if fuera_total {
+        out.push(format!(
+            "Ahora tiene {} palabras de VOZ y necesita unas {target} (rango {}–{}).",
+            rep.words,
+            (dur * 175.0 / 60.0).round(),
+            (dur * 200.0 / 60.0).round()
+        ));
+    }
+    for b in &script.blocks {
+        let Some(d) = b.dur() else { continue };
+        let meta = if b.kind == "gancho" { 13.0 } else { (d * PPS).round() };
+        let diff = b.words() as f64 - meta;
+        if diff.abs() >= 4.0 {
+            let action = if diff < 0.0 { format!("añade unas {} palabras", -diff) } else { format!("quita unas {diff} palabras") };
+            out.push(format!(
+                "Bloque {} ({}–{} s): tiene {} palabras y debe tener ~{meta}: {action}.",
+                b.name,
+                b.ini.unwrap_or(0.0),
+                b.fin.unwrap_or(0.0),
+                b.words()
+            ));
+        }
+    }
+    for c in rep.checks.iter().filter(|c| c.verdict == "fuera") {
+        if c.metric.starts_with("Palabras por minuto") || c.metric.starts_with("Palabras escaladas") {
+            continue;
+        }
+        let rg = match (c.min, c.max) {
+            (Some(a), Some(b)) => format!(" (rango {a}–{b})"),
+            _ => String::new(),
+        };
+        out.push(match c.metric.as_str() {
+            "Palabras por oración" => format!(
+                "Las frases son largas ({:.1} palabras de media; máximo 13). Corta cada frase larga en dos con un punto. Usa punto en vez de coma o \"y\". Mantén el total de palabras.",
+                c.value.unwrap_or(0.0)
+            ),
+            "Sin marcadores [DATO] en la voz" => "Quita los marcadores [DATO: …] y los corchetes de la VOZ: todo lo que está en VOZ se locuta. Si no tienes un dato verificable, no lo uses.".into(),
+            "Sin saludo al inicio" => "Empieza en frío: la primera palabra ya es el gancho, sin saludar.".into(),
+            "Estructura completa (gancho y CTA)" => "Al guion le faltan bloques: debe empezar con [0:00–0:04] GANCHO y terminar con GIRO, CTA y REMATE como en la plantilla, cada uno con su VOZ. Escribe VISUAL en una sola frase corta para que quepa todo.".into(),
+            m => format!("{m}: {}{rg}. Corrígelo.", c.value.map(|v| v.to_string()).unwrap_or_else(|| "falta".into())),
+        });
+    }
+    if !out.is_empty() {
+        out.push("Para alargar un ítem, añade una frase con un ejemplo concreto o un dato. No repitas ideas. Devuelve el guion completo con el mismo formato y sin explicaciones.".into());
+    }
+    out
+}
+
+const TAIL_STOP: &[&str] = &[
+    "de", "del", "la", "el", "los", "las", "lo", "le", "les", "se", "me", "te", "nos", "en", "sin", "para", "que", "y", "o", "a", "al", "con", "por", "un",
+    "una", "unos", "unas", "su", "sus", "tu", "tus", "mi", "mis", "e", "u", "ni", "pero", "porque", "como", "cómo", "cuando", "sobre", "desde", "hasta",
+    "entre", "hacia", "contra", "según", "tras", "ante", "bajo", "muy", "más", "menos", "este", "esta", "estos", "estas", "ese", "esa", "cada", "solo",
+    "qué", "cual", "cuál", "donde", "dónde", "si", "tan", "es", "son", "está", "están", "hay",
+];
+const SPLIT_AT: [&str; 9] = [" porque ", " pero ", " así que ", " aunque ", " mientras ", " y luego ", " entonces ", " sino ", " y "];
+
+/// Drops connector words left hanging at the end of a short text ("Sesgos ocultos en sus datos de").
+pub fn trim_dangling(s: &str) -> String {
+    let mut ws: Vec<&str> = s.split_whitespace().collect();
+    while ws.len() > 2 {
+        let last = ws.last().unwrap().trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        if TAIL_STOP.contains(&last.as_str()) {
+            ws.pop();
+        } else {
+            break;
+        }
+    }
+    ws.join(" ").trim_end_matches([',', ';', ':']).to_string()
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Cuts a run of words to at most `max` words, never ending on a connector ("de", "para"…).
+fn cut_words(s: &str, max: usize) -> String {
+    let mut ws: Vec<&str> = s.split_whitespace().collect();
+    ws.truncate(max);
+    while ws.len() > 3 {
+        let last = ws.last().unwrap().trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        if TAIL_STOP.contains(&last.as_str()) {
+            ws.pop();
+        } else {
+            break;
+        }
+    }
+    let mut out = ws.join(" ").trim_end_matches([',', ';', ':']).to_string();
+    if !out.ends_with(['.', '!', '?', '…']) {
+        out.push('.');
+    }
+    out
+}
+
+/// Splits a run-on sentence with no natural cut into chunks of ~max words, moving each cut so
+/// no chunk ends on a connector ("de", "para"…).
+fn chunk_words(body: &str, max: usize, end: char) -> Vec<String> {
+    let ws: Vec<&str> = body.split_whitespace().collect();
+    let n = ws.len();
+    let parts = n.div_ceil(max).max(1);
+    let target = n.div_ceil(parts);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let mut j = (i + target).min(n);
+        while j < n && j > i + 3 && TAIL_STOP.contains(&ws[j - 1].trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()) {
+            j -= 1;
+        }
+        if n - j < 3 {
+            j = n;
+        }
+        let piece = ws[i..j].join(" ");
+        let piece = piece.trim_end_matches([',', ';', ':']);
+        out.push(capitalize(piece) + if j == n { end.to_string() } else { ".".to_string() }.as_str());
+        i = j;
+    }
+    out
+}
+
+/// Breaks a long sentence at commas or connectors into short ones (max `max` words each).
+fn split_long(sentence: &str, max: usize) -> Vec<String> {
+    if words(sentence).len() <= max {
+        return vec![sentence.trim().to_string()];
+    }
+    let body = sentence.trim().trim_end_matches(['.', '!', '?', '…']);
+    let end = sentence.trim().chars().last().filter(|c| matches!(c, '!' | '?')).unwrap_or('.');
+    // candidate cut points, in order of preference
+    let lower = body.to_lowercase();
+    let mid = body.len() as i64 / 2;
+    let valid = |&(pos, skip): &(usize, usize)| words(&body[..pos]).len() >= 3 && words(&body[pos + skip..]).len() >= 3;
+    let pick = |c: Vec<(usize, usize)>| c.into_iter().filter(valid).min_by_key(|(p, _)| (*p as i64 - mid).abs());
+    let punct: Vec<(usize, usize)> = body.char_indices().filter(|(_, ch)| matches!(ch, ',' | ';' | ':')).map(|(i, ch)| (i, ch.len_utf8())).collect();
+    let mut cut = pick(punct);
+    if cut.is_none() {
+        for k in SPLIT_AT {
+            let mut cands = Vec::new();
+            let mut from = 0;
+            while let Some(p) = lower[from..].find(k) {
+                let at = from + p;
+                // keep the connector at the start of the second sentence, except a bare "y"
+                let skip = if k == " y " { k.len() } else { 1 };
+                if body.is_char_boundary(at) && body.is_char_boundary(at + skip) {
+                    cands.push((at, skip));
+                }
+                from = at + k.len();
+            }
+            cut = pick(cands);
+            if cut.is_some() {
+                break;
+            }
+        }
+    }
+    match cut {
+        Some((p, skip)) => {
+            let a = format!("{}.", body[..p].trim());
+            let b = capitalize(body[p + skip..].trim()) + &end.to_string();
+            let mut out = split_long(&a, max);
+            out.extend(split_long(&b, max));
+            out
+        }
+        // no natural cut: only a real run-on (well past the limit) is chopped into chunks
+        None if words(body).len() > max + 5 => chunk_words(body, max, end),
+        None => vec![sentence.trim().to_string()],
+    }
+}
+
+/// Deterministic safety net for local models that cannot count words: splits long sentences into
+/// short ones and fits each VOZ to its block (3 words per second; hook ≤ 15), dropping the
+/// trailing words that overflow. Blocks, VISUAL and TEXTO EN PANTALLA are left untouched.
+pub fn tighten(text: &str) -> String {
+    const MAX_SENT: usize = 13;
+    let mut dur: Option<f64> = None;
+    let mut kind = String::new();
+    let mut out: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let t = raw.replace("**", "");
+        let tt = t.trim();
+        if let Some((a, b, name)) = timestamp(tt) {
+            dur = Some(b - a);
+            kind = kind_of(&name).to_string();
+            out.push(raw.to_string());
+            continue;
+        }
+        let Some(v) = field(tt, &["VOZ"]) else {
+            out.push(raw.to_string());
+            continue;
+        };
+        let Some(d) = dur else {
+            out.push(raw.to_string());
+            continue;
+        };
+        let budget = if kind == "gancho" { 15 } else { ((d * PPS) * 1.08).round().max(6.0) as usize };
+        let mut sents: Vec<String> = sentences(v).iter().flat_map(|s| split_long(s, MAX_SENT)).collect();
+        let mut total: usize = sents.iter().map(|s| words(s).len()).sum();
+        while total > budget && sents.len() > 1 {
+            let last = sents.pop().unwrap();
+            total -= words(&last).len();
+        }
+        if total > budget {
+            sents = vec![cut_words(&sents[0], budget)];
+        }
+        out.push(format!("VOZ: {}", sents.join(" ")));
+    }
+    out.join("\n")
+}
+
+/// Re-times the blocks with the real voice track (scene windows grouped by block), so the same
+/// checks can be run on the rendered episode. `spans` = (block index, start, end) per scene.
+pub fn retime(script: &ParsedScript, spans: &[(usize, f64, f64)], total: f64) -> ParsedScript {
+    let mut s = script.clone();
+    for (i, b) in s.blocks.iter_mut().enumerate() {
+        let mine: Vec<&(usize, f64, f64)> = spans.iter().filter(|(k, _, _)| *k == i).collect();
+        if let (Some(f), Some(l)) = (mine.first(), mine.last()) {
+            b.ini = Some(f.1);
+            b.fin = Some(l.2);
+        }
+    }
+    s.duration = total;
+    s.timed = true;
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn targets() -> Value {
+        serde_json::from_str(include_str!("../skills/biblia-reels/assets/objetivos.json")).unwrap()
+    }
+
+    const EJEMPLO: &str = "TÍTULO: 4 atajos de VS Code   FORMATO: Lista de herramientas   DURACIÓN: 60 s
+[0:00–0:04] GANCHO
+VOZ: Si todavía usas el ratón en VS Code, estos cuatro atajos te ahorran horas.
+VISUAL: titular \"4 ATAJOS DE VS CODE\" (blanco + cian), mascota frente a un monitor, contador 1-2-3-4.
+[0:04–0:15] ÍTEM 1
+VOZ: Atajo uno. Buscas un archivo entre cien carpetas y te pierdes cada vez. Control más P abre cualquier archivo con solo escribir dos letras de su nombre. Ya no navegas, saltas directo.
+VISUAL: árbol de carpetas infinito con X roja → caja de búsqueda que filtra → ✓ verde.
+[0:15–0:26] ÍTEM 2
+VOZ: Atajo dos. Tienes que cambiar la misma palabra veinte veces, una por una. Control más Shift más L la selecciona en todo el archivo a la vez. Escribes una sola vez y cambian todas.
+[0:26–0:36] ÍTEM 3
+VOZ: Atajo tres. Copias, borras y pegas una línea solo para moverla dos renglones. Alt más flecha la sube o la baja sin tocar el portapapeles. Limpio y sin romper nada.
+[0:36–0:47] ÍTEM 4
+VOZ: Atajo cuatro, el que más uso. Renombras una función y se te olvida cambiarla en otros tres archivos. Pones el cursor encima, pulsas F2 y la renombra en todo el proyecto de una sola vez.
+[0:47–0:52] GIRO
+VOZ: Y lo mejor: no necesitas instalar absolutamente nada, ya vienen dentro de VS Code.
+[0:52–0:56] CTA
+VOZ: Comenta ATAJOS y te mando la lista con los veinte que uso cada día.
+TEXTO EN PANTALLA: ATAJOS
+[0:56–1:00] REMATE
+VOZ: Con el ratón programas tú. Con atajos, programan tus manos.
+CHEQUEO: palabras=…";
+
+    #[test]
+    fn parses_the_skill_example() {
+        let p = parse(EJEMPLO);
+        assert_eq!(p.title, "4 atajos de VS Code");
+        assert_eq!(p.format, "Lista de herramientas");
+        assert_eq!(p.blocks.len(), 8);
+        assert_eq!(p.blocks[0].kind, "gancho");
+        assert_eq!(p.blocks[1].kind, "item");
+        assert_eq!(p.blocks[6].kind, "cta");
+        assert_eq!(p.blocks[6].texto, "ATAJOS");
+        assert_eq!(p.duration, 60.0);
+        assert!(p.blocks[0].visual.starts_with("titular"));
+        assert_eq!(p.blocks[0].words(), 14);
+    }
+
+    #[test]
+    fn example_is_mostly_in_range() {
+        let rep = check(&parse(EJEMPLO), &targets());
+        let fuera: Vec<_> = rep.checks.iter().filter(|c| c.verdict == "fuera").map(|c| c.metric.clone()).collect();
+        assert!(rep.score >= 75.0, "score {} fuera {:?}", rep.score, fuera);
+        assert!(rep.words > 150);
+    }
+
+    #[test]
+    fn flags_placeholders_greetings_and_long_hooks() {
+        let s = "[0:00–0:04] GANCHO\nVOZ: Hola chicos, hoy les traigo un video larguísimo sobre algo que nadie entiende muy bien todavía en esta ciudad enorme.\n\
+                 [0:04–0:15] ÍTEM 1\nVOZ: Uno. Esto pasa [DATO: cifra] veces.\n[0:52–0:56] CTA\nVOZ: Comenta YA.";
+        let rep = check(&parse(s), &targets());
+        let v = |m: &str| rep.checks.iter().find(|c| c.metric == m).unwrap().verdict.clone();
+        assert_eq!(v("Sin saludo al inicio"), "fuera");
+        assert_eq!(v("Sin marcadores [DATO] en la voz"), "fuera");
+        assert_eq!(v("Palabras del gancho"), "fuera");
+        assert!(rep.fixes.iter().any(|f| f.contains("GANCHO")));
+    }
+
+    #[test]
+    fn words_and_sentences_match_python() {
+        assert_eq!(words("Cuesta 1.000 dólares, o 3,5 mil."), vec!["Cuesta", "1.000", "dólares", "o", "3,5", "mil"]);
+        assert_eq!(sentences("Manía uno. Esto cuesta 1.000 pesos. ¿Y ahora? Listo"), vec!["Manía uno.", "Esto cuesta 1.000 pesos.", "¿Y ahora?", "Listo"]);
+        assert_eq!(kind_of("RE-GANCHO"), "giro");
+        assert_eq!(kind_of("ÍTEM 3"), "item");
+    }
+
+    #[test]
+    fn tighten_splits_and_fits_blocks() {
+        let long = "[0:00–0:04] GANCHO\nVOZ: Nunca confíes ciegamente a una IA antes de evitar estos cuatro errores fatales que te cuestan nota en el examen final.\n\
+                    [0:04–0:15] ÍTEM 1\nVOZ: Error uno, pedirle resúmenes largos sin verificar la fuente original del documento académico citado por el robot artificial de inteligencia generativa para estudiar bien hoy mismo en este momento exacto ahora ya para tus exámenes del mes.\n\
+                    VISUAL: Robot con lupa.\nTEXTO EN PANTALLA: Error uno\n";
+        let t = tighten(long);
+        let p = parse(&t);
+        assert_eq!(p.blocks.len(), 2);
+        assert!(p.blocks[0].words() <= 15, "{}", p.blocks[0].voz);
+        assert!(p.blocks[1].words() <= 36, "{}", p.blocks[1].voz);
+        for s in sentences(&p.blocks[1].voz) {
+            assert!(words(&s).len() <= 13, "{s}");
+            let last = s.trim_end_matches('.').split_whitespace().last().unwrap().to_lowercase();
+            assert!(!TAIL_STOP.contains(&last.as_str()), "{s}");
+        }
+        assert_eq!(p.blocks[1].visual, "Robot con lupa.");
+        assert_eq!(p.blocks[1].texto, "Error uno");
+        // a script already inside the budget is left as it was (word for word)
+        let ok = "[0:00–0:04] GANCHO\nVOZ: Cuatro errores que te bajan la nota sin que lo notes.\n";
+        assert_eq!(parse(&tighten(ok)).blocks[0].voz, parse(ok).blocks[0].voz);
+    }
+}

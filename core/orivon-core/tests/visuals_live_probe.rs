@@ -18,6 +18,7 @@ async fn plan_scenes_with_local_brain() {
         bg_rgb: [0, 0, 0],
         clip_path: None,
         image_path: None,
+        ..Default::default()
     };
     let scenes = vec![mk(1, "Los anillos de Saturno están hechos de hielo y roca."), mk(2, "Giran alrededor del planeta a gran velocidad.")];
     let resp = orivon_core::brain::think(

@@ -486,10 +486,13 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
         (height as f64 * 0.12).round()
     };
     let align = if top { 8 } else { 2 };
+    let th = crate::motion2d::theme();
+    let bgr = |c: [u8; 3]| format!("&H00{:02X}{:02X}{:02X}", c[2], c[1], c[0]);
+    let (primary, accent) = (bgr(th.caption_text), bgr(th.caption_accent));
     let mut s = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Pop,Poppins ExtraBold,{font_size},&H00FFFFFF,&H0000E5FF,&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},{align},60,60,{margin_v},1\n\n\
+         Style: Pop,Poppins ExtraBold,{font_size},{primary},{accent},&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},{align},60,60,{margin_v},1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
         outline = (font_size * 0.09).round(),
         shadow = (font_size * 0.05).round(),
@@ -502,15 +505,22 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
         for (i, c) in chunks.iter().enumerate() {
             let d = span * c.chars().count().max(1) as f64 / total.max(1) as f64;
             let e = if i + 1 == chunks.len() { *end } else { t + d };
-            // Emphasis: numbers and the question/exclamation endings get the accent colour.
-            let accent = c.chars().any(|ch| ch.is_ascii_digit()) || c.ends_with(['?', '!']);
-            let colour = if accent { "{\\c&H0000E5FF&}" } else { "" };
-            s.push_str(&format!(
-                "Dialogue: 0,{},{},Pop,,0,0,0,,{{\\fscx78\\fscy78\\t(0,90,\\fscx104\\fscy104)\\t(90,150,\\fscx100\\fscy100)}}{colour}{}\n",
-                ass_time(t),
-                ass_time(e),
-                ass_escape(&c.to_uppercase())
-            ));
+            // Karaoke: the chunk pops in once, then the active word is highlighted word by word.
+            let ws: Vec<String> = c.split_whitespace().map(|w| ass_escape(&w.to_uppercase())).collect();
+            let wtotal: usize = ws.iter().map(|w| w.chars().count().max(1)).sum();
+            let mut wt = t;
+            for (j, _) in ws.iter().enumerate() {
+                let wd = (e - t) * ws[j].chars().count().max(1) as f64 / wtotal.max(1) as f64;
+                let we = if j + 1 == ws.len() { e } else { wt + wd };
+                let line: Vec<String> = ws
+                    .iter()
+                    .enumerate()
+                    .map(|(k, w)| if k == j { format!("{{\\c{accent}&}}{w}{{\\c{primary}&}}") } else { w.clone() })
+                    .collect();
+                let pop = if j == 0 { "{\\fscx78\\fscy78\\t(0,90,\\fscx104\\fscy104)\\t(90,150,\\fscx100\\fscy100)}" } else { "" };
+                s.push_str(&format!("Dialogue: 0,{},{},Pop,,0,0,0,,{pop}{}\n", ass_time(wt), ass_time(we), line.join(" ")));
+                wt = we;
+            }
             t = e;
         }
     }
@@ -565,6 +575,37 @@ pub fn append_watermark(path: &Path, text: &str, width: u32, height: u32) -> Res
     }
     anyhow::ensure!(inserted, "ASS file has no style section");
     out.push_str(&format!("Dialogue: 1,0:00:00.00,9:59:59.00,Brand,,0,0,0,,{}\n", ass_escape(&text.to_uppercase())));
+    std::fs::write(path, out)?;
+    Ok(())
+}
+
+/// "@usuario" signature centred in the bottom 10 % of the frame, above the app's own UI strip.
+pub fn append_signature(path: &Path, text: &str, width: u32, height: u32) -> Result<()> {
+    let s = std::fs::read_to_string(path)?;
+    let fs = (width.min(height) as f64 * 0.036).round();
+    let margin_v = (height as f64 * 0.105).round();
+    let th = crate::motion2d::theme();
+    let c = th.muted;
+    let style = format!(
+        "Style: Sign,Poppins Bold,{fs},&H30{:02X}{:02X}{:02X},&H30FFFFFF,&H90101010,&HFF000000,1,0,0,0,100,100,1,0,1,{o},0,2,40,40,{margin_v},1",
+        c[2],
+        c[1],
+        c[0],
+        o = (fs * 0.05).round().max(1.0)
+    );
+    let mut out = String::with_capacity(s.len() + 256);
+    let mut inserted = false;
+    for line in s.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if !inserted && line.starts_with("Style:") {
+            out.push_str(&style);
+            out.push('\n');
+            inserted = true;
+        }
+    }
+    anyhow::ensure!(inserted, "ASS file has no style section");
+    out.push_str(&format!("Dialogue: 1,0:00:00.00,9:59:59.00,Sign,,0,0,0,,{}\n", ass_escape(text)));
     std::fs::write(path, out)?;
     Ok(())
 }

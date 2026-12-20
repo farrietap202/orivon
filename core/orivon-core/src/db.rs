@@ -562,6 +562,49 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_audits_project ON audits (project_id);",
     )?;
+    // Skills (v0.3.8): packaged know-how the whole team follows, versioned by the test mode.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS skills (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            version TEXT NOT NULL DEFAULT '1.0',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            is_primary INTEGER NOT NULL DEFAULT 0,
+            builtin INTEGER NOT NULL DEFAULT 0,
+            prompt TEXT NOT NULL DEFAULT '',
+            skill_md TEXT NOT NULL DEFAULT '',
+            templates TEXT NOT NULL DEFAULT '',
+            targets_json TEXT NOT NULL DEFAULT '{}',
+            files_json TEXT NOT NULL DEFAULT '[]',
+            content_hash TEXT NOT NULL DEFAULT '',
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS skill_revisions (
+            skill_id TEXT NOT NULL,
+            rev INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            rules_json TEXT NOT NULL DEFAULT '[]',
+            targets_json TEXT NOT NULL DEFAULT '{}',
+            rationale TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            decided_at TEXT,
+            PRIMARY KEY (skill_id, rev)
+        );
+        CREATE TABLE IF NOT EXISTS skill_runs (
+            project_id TEXT PRIMARY KEY,
+            skill_id TEXT NOT NULL,
+            rev INTEGER NOT NULL,
+            demo INTEGER NOT NULL DEFAULT 0,
+            compliance REAL,
+            auditors REAL,
+            qa REAL,
+            stars INTEGER,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_skill_runs_rev ON skill_runs (skill_id, rev);",
+    )?;
     Ok(())
 }
 

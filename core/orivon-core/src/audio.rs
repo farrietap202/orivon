@@ -350,6 +350,8 @@ pub fn synthesize_scene_voices(
     language: &str,
     cfg: &crate::media::MediaConfig,
     pad_enabled: bool,
+    // pause after each scene (seconds); empty = the default rhythm
+    gaps: &[f64],
 ) -> Option<SceneVoiceTrack> {
     if texts.is_empty() {
         return None;
@@ -372,7 +374,8 @@ pub fn synthesize_scene_voices(
         }
     }
     const SR: u32 = 24000;
-    let lead = 0.30;
+    // with explicit gaps (a skill) the first word sounds at once: cold open
+    let lead = if gaps.is_empty() { 0.30 } else { 0.06 };
     let gap = 0.45;
     let tail = 0.55;
     let mut track: Vec<f32> = vec![0.0; (SR as f64 * lead) as usize];
@@ -403,7 +406,7 @@ pub fn synthesize_scene_voices(
         track.extend(pcm);
         let end = track.len() as f64 / SR as f64;
         windows.push((start, end));
-        track.extend(std::iter::repeat(0.0).take((SR as f64 * if i + 1 == texts.len() { tail } else { gap }) as usize));
+        track.extend(std::iter::repeat(0.0).take((SR as f64 * if i + 1 == texts.len() { tail } else { gaps.get(i).copied().unwrap_or(gap) }) as usize));
     }
     // Normalize the voice to ~0.78 peak.
     let peak = track.iter().fold(0.0f32, |m, &x| m.max(x.abs()));

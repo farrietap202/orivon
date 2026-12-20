@@ -1440,7 +1440,7 @@ async fn voice_sample_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) ->
     let texts = vec!["¿Sabías que el cielo no es azul por el agua del mar? Es la luz del Sol rebotando en el aire.".to_string()];
     let ws = st.workspace_dir.clone();
     let out2 = out.clone();
-    let track = tokio::task::spawn_blocking(move || orivon_core::audio::synthesize_scene_voices(&ws, &out2, &texts, "es", &cfg, false))
+    let track = tokio::task::spawn_blocking(move || orivon_core::audio::synthesize_scene_voices(&ws, &out2, &texts, "es", &cfg, false, &[]))
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err_resp(StatusCode::CONFLICT, "No hay voz disponible (instala Piper o una voz del sistema)"))?;
@@ -1461,6 +1461,10 @@ async fn testmode_status_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
     check_auth(&st, &headers, false)?;
     Ok(Json(serde_json::json!({
         "testmode": orivon_core::testmode::status(&st.db),
+        "skill": orivon_core::skills::list(&st.db).into_iter().find(|s| s.primary).map(|s| serde_json::json!({
+            "name": s.name, "version": s.version_label,
+            "candidate": s.candidate.as_ref().map(|c| serde_json::json!({"rev": c.rev, "runs": c.runs, "rules": c.rules})),
+        })),
         "operation": orivon_core::operation::snapshot(),
         "references": orivon_core::auditors::list_references(&st.db).map(|r| r.len()).unwrap_or(0),
     })))
@@ -1506,7 +1510,9 @@ async fn episodes_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Query(
                     (SELECT AVG(score) FROM audits a WHERE a.project_id = p.id),
                     (SELECT COALESCE(SUM(m.views),0) FROM metrics_windows m WHERE m.project_id = p.id),
                     (SELECT COALESCE(SUM(m.likes),0) FROM metrics_windows m WHERE m.project_id = p.id),
-                    (SELECT COUNT(*) FROM scheduled_posts sp WHERE sp.project_id = p.id AND sp.status = 'published')
+                    (SELECT COUNT(*) FROM scheduled_posts sp WHERE sp.project_id = p.id AND sp.status = 'published'),
+                    json_extract(p.script_json, '$.skill.name'), json_extract(p.script_json, '$.skill.version'),
+                    json_extract(p.script_json, '$.skill.candidate'), json_extract(p.script_json, '$.skill.report.score')
              FROM projects p LEFT JOIN script_examples e ON e.project_id = p.id {filter}
              ORDER BY p.created_at DESC LIMIT ?1"
         );
@@ -1530,6 +1536,12 @@ async fn episodes_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Query(
                     "views": r.get::<_, Option<f64>>(13)?.unwrap_or(0.0),
                     "likes": r.get::<_, Option<f64>>(14)?.unwrap_or(0.0),
                     "published": r.get::<_, i64>(15)?,
+                    "skill": r.get::<_, Option<String>>(16)?.map(|name| serde_json::json!({
+                        "name": name,
+                        "version": r.get::<_, Option<String>>(17).ok().flatten(),
+                        "candidate": r.get::<_, Option<i64>>(18).ok().flatten().map(|c| c == 1).unwrap_or(false),
+                        "script_score": r.get::<_, Option<f64>>(19).ok().flatten(),
+                    })),
                 }))
             })
             .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -1579,6 +1591,8 @@ async fn rate_episode_ep(
     check_auth(&st, &headers, true)?;
     let note: String = body.note.chars().take(500).collect();
     knowledge::rate_stars(&st.db, &id, body.stars, &note).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    // the skill's evolution weighs the owner's stars too
+    orivon_core::skills::set_run_stars(&st.db, &id, body.stars);
     let _ = security::record_audit(&st.db, "owner", "rate_episode", &id, true, &format!("{}★ {note}", body.stars));
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -1605,6 +1619,108 @@ async fn references_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> R
 struct RefUploadQuery {
     #[serde(default)]
     name: String,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Skills
+// ---------------------------------------------------------------------------------------------
+
+async fn skills_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let active = orivon_core::skills::primary(&st.db).map(|a| serde_json::json!({"id": a.id, "name": a.name, "version": a.version_label, "rules": a.rules}));
+    Ok(Json(serde_json::json!({
+        "skills": orivon_core::skills::list(&st.db),
+        "active": active,
+        "eval_rounds": orivon_core::skills::EVAL_ROUNDS,
+        "propose_every": orivon_core::skills::PROPOSE_EVERY,
+    })))
+}
+
+async fn skill_upload_ep(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<RefUploadQuery>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let (db, ws, name) = (st.db.clone(), st.workspace_dir.clone(), q.name.clone());
+    let info = tokio::task::spawn_blocking(move || orivon_core::skills::install_package(&db, &ws, &name, &body))
+        .await
+        .map_err(bad)?
+        .map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", "install_skill", &info.id, true, &q.name);
+    Ok(Json(serde_json::to_value(info).unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+struct SkillEnableReq {
+    enabled: bool,
+}
+
+async fn skill_enable_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>, Json(b): Json<SkillEnableReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::skills::set_enabled(&st.db, &id, b.enabled).map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", if b.enabled { "enable_skill" } else { "disable_skill" }, &id, true, "");
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn skill_primary_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    let id = if id == "none" { String::new() } else { id };
+    orivon_core::skills::set_primary(&st.db, &id).map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", "primary_skill", &id, true, "");
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn skill_delete_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::skills::delete(&st.db, &st.workspace_dir, &id).map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", "delete_skill", &id, true, "");
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct SkillFileQuery {
+    path: String,
+}
+
+async fn skill_file_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>, Query(q): Query<SkillFileQuery>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let text = orivon_core::skills::read_file(&st.workspace_dir, &id, &q.path).map_err(bad)?;
+    Ok(Json(serde_json::json!({ "path": q.path, "text": text })))
+}
+
+async fn skill_revisions_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    Ok(Json(serde_json::json!({ "revisions": orivon_core::skills::revisions(&st.db, &id) })))
+}
+
+async fn skill_promote_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath((id, rev)): AxumPath<(String, i64)>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::skills::promote(&st.db, &id, rev).map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", "promote_skill_revision", &id, true, &format!("r{rev}"));
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn skill_retire_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath((id, rev)): AxumPath<(String, i64)>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::skills::retire(&st.db, &id, rev).map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", "retire_skill_revision", &id, true, &format!("r{rev}"));
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct SkillCheckReq {
+    text: String,
+}
+
+/// Checks any script text against the primary skill (the skill's validator, in Orivon).
+async fn skill_check_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<SkillCheckReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let sk = orivon_core::skills::primary(&st.db).ok_or_else(|| bad("No hay una skill principal activa"))?;
+    let parsed = orivon_core::skill_check::parse(&b.text);
+    let report = orivon_core::skill_check::check(&parsed, &sk.targets);
+    Ok(Json(serde_json::json!({ "skill": sk.name, "version": sk.version_label, "parsed": parsed, "report": report })))
 }
 
 /// Body: the raw video file.
@@ -2008,6 +2124,10 @@ async fn operation_resume_ep(State(st): State<Arc<AppState>>, headers: HeaderMap
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
+    // The owner's style bible ships with the app and is installed (or refreshed) on every start.
+    if let Err(e) = orivon_core::skills::ensure_builtin(&state.db, &state.workspace_dir) {
+        tracing::warn!("no se pudo instalar la skill incluida: {e}");
+    }
     // Only the desktop webview (and the Vite dev server) may call the API from a browser context.
     // Android and paired nodes use native HTTP clients, which CORS does not affect.
     let cors = CorsLayer::new()
@@ -2123,6 +2243,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/api/v1/references/:id", axum::routing::delete(delete_reference_ep))
         .route("/api/v1/references/:id/video", get(reference_video_ep))
+        .route(
+            "/api/v1/skills",
+            get(skills_ep).post(skill_upload_ep).layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024)),
+        )
+        .route("/api/v1/skills/check", post(skill_check_ep))
+        .route("/api/v1/skills/:id", axum::routing::delete(skill_delete_ep))
+        .route("/api/v1/skills/:id/enable", post(skill_enable_ep))
+        .route("/api/v1/skills/:id/primary", post(skill_primary_ep))
+        .route("/api/v1/skills/:id/file", get(skill_file_ep))
+        .route("/api/v1/skills/:id/revisions", get(skill_revisions_ep))
+        .route("/api/v1/skills/:id/revisions/:rev/promote", post(skill_promote_ep))
+        .route("/api/v1/skills/:id/revisions/:rev/retire", post(skill_retire_ep))
         .route("/api/v1/voiceclone", get(voiceclone_status_ep))
         .route("/api/v1/voiceclone/install", post(voiceclone_install_ep))
         .route(

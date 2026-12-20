@@ -1,0 +1,7 @@
+ctranslate2==4.9.4
+faster-whisper==1.2.1
+numpy==2.5.5
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95

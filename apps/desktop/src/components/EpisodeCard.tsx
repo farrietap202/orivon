@@ -18,9 +18,10 @@ export type Episode = {
   likes: number;
   published: number;
   audits: Audit[];
+  skill?: { name: string; version: string | null; candidate: boolean; script_score: number | null } | null;
 };
 
-const ICON: Record<string, string> = { visual: '🎨', audio: '🔊', images: '🖼️', text: '🔤' };
+const ICON: Record<string, string> = { visual: '🎨', audio: '🔊', images: '🖼️', text: '🔤', skill: '📘' };
 
 export function scoreColor(s: number | null | undefined) {
   if (s == null) return 'var(--muted)';
@@ -69,6 +70,12 @@ export function EpisodeCard({ ep, lang, notify, onRated }: { ep: Episode; lang: 
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           {ep.demo && <span className="badge">🧪 {tr('Prueba', 'Test')}</span>}
           <span className="badge">{ep.niche}</span>
+          {ep.skill && (
+            <span className="badge" title={tr('Skill con la que se escribió', 'Skill used to write it')}>
+              📘 {ep.skill.name} v{ep.skill.version}
+              {ep.skill.candidate ? ' · ' + tr('candidata', 'candidate') : ''}
+            </span>
+          )}
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>{new Date(ep.created_at).toLocaleString()}</span>
         </div>
         <h4 style={{ margin: '6px 0' }}>{ep.title}</h4>

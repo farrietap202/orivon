@@ -762,7 +762,9 @@ pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mu
     if !cfg.enabled {
         return notes;
     }
-    if cfg.style == "motion2d" {
+    // A primary skill with its own palette is drawn in motion 2D whatever the image style says.
+    let skill_look = crate::motion2d::theme().from_skill;
+    if cfg.style == "motion2d" || skill_look {
         return motion2d_scenes(db, ws, title, scenes, &cfg).await;
     }
     let pending: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.clip_path.is_none()).map(|(i, _)| i).collect();
@@ -904,15 +906,40 @@ pub fn compose_frame(ffmpeg: &Path, src: &Path, out: &Path, w: u32, h: u32, grad
 pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec], cfg: &VisualsConfig) -> (Vec<crate::motion2d::CardScene>, bool) {
     use crate::motion2d::{fallback_scene, CardScene};
     let fallback: Vec<CardScene> = scenes.iter().enumerate().map(|(i, s)| fallback_scene(&s.narration, i)).collect();
-    let listing: String = scenes.iter().enumerate().map(|(i, s)| format!("{}. {}\n", i + 1, s.narration)).collect();
+    let roles = scenes.iter().any(|s| !s.role.is_empty());
+    let listing: String = scenes
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            if roles {
+                let extra = [(!s.on_screen.is_empty()).then(|| format!("texto: {}", s.on_screen)), (!s.visual_note.is_empty()).then(|| format!("visual: {}", s.visual_note))]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                format!("{}. [{}{}] {}{}\n", i + 1, role_label(&s.role), if s.item_no > 0 { format!(" {}/{}", s.item_no, s.items_total) } else { String::new() }, s.narration, if extra.is_empty() { String::new() } else { format!("  ({extra})") })
+            } else {
+                format!("{}. {}\n", i + 1, s.narration)
+            }
+        })
+        .collect();
+    let role_guide = if roles {
+        "\nCada frase trae su ROL según la skill. Úsalo así: gancho → title (titular del gancho; usa el texto si viene); \
+         anuncio de ítem → title con badge = número del ítem; problema → stamp verdict bad (X roja); solución → title, flow, compare o counter \
+         con el nombre propio de la herramienta o la idea; beneficio → stamp verdict good (✓ verde); giro → character mood surprised; \
+         cta → cta con keyword = la PALABRA que se pide comentar (o una palabra corta del llamado); remate → character o title. \
+         Dibuja lo que se dice: illustration muestra el sustantivo importante de esa frase.\n"
+    } else {
+        ""
+    };
     let system = format!(
         "Eres el director de arte de un canal de videos cortos verticales en español. Para cada frase numerada diseña UNA escena animada.\n\
          GUÍA DE ESTILO DEL DUEÑO:\n{}\n\
-         Layouts posibles: title, list, compare, counter, stat, flow, stamp, character.\n\
+         Layouts posibles: title, list, compare, counter, stat, flow, stamp, character, cta.{role_guide}\n\
          Campos: layout; headline (máx 6 palabras, en español); highlight (UNA palabra del headline); subtitle (opcional, corto); \
          items (solo list, 2-5 elementos de máx 4 palabras); left y right (compare: malo/bueno; flow: origen/destino); number y unit (counter/stat, \
          usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice Vorti, máx 10 palabras); \
-         badge (1-3 letras, opcional); illustration (EN INGLÉS: una escena ilustrada concreta que muestre la idea, con personajes u objetos, \
+         badge (1-3 letras, opcional); keyword (solo cta: la palabra a comentar); illustration (EN INGLÉS: una escena ilustrada concreta que muestre la idea, con personajes u objetos, \
          sin texto; ej. \"a tired office worker buried under emails at a desk, night\").\n\
          Todo texto visible (headline, subtitle, items, left, right, unit, say) va en español natural, sin palabras en inglés. \
          Cada escena DEBE llevar illustration.\n\
@@ -949,7 +976,107 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
             got += 1;
         }
     }
+    if roles {
+        apply_skill_roles(&mut out, scenes);
+    }
     (out, got > 0)
+}
+
+fn role_label(role: &str) -> &str {
+    match role {
+        "hook" => "gancho",
+        "item_intro" => "anuncio de ítem",
+        "problem" => "problema",
+        "solution" => "solución",
+        "benefit" => "beneficio",
+        "giro" => "giro",
+        "cta" => "cta",
+        "remate" => "remate",
+        _ => "escena",
+    }
+}
+
+/// Enforces the skill's visual grammar whatever the art director wrote: list counter, red X on
+/// the problem, green ✓ on the benefit, the CTA box, and 1–3 crash zooms on the punchlines.
+pub fn apply_skill_roles(cards: &mut [crate::motion2d::CardScene], scenes: &[SceneSpec]) {
+    let items_total = scenes.iter().map(|s| s.items_total).max().unwrap_or(0);
+    let last_item = scenes.iter().map(|s| s.item_no).max().unwrap_or(0);
+    let mut zooms = 0;
+    for (i, (c, s)) in cards.iter_mut().zip(scenes).enumerate() {
+        let first_of_block = i == 0 || scenes[i - 1].block_index != s.block_index;
+        if first_of_block && c.headline.trim().is_empty() && !s.on_screen.is_empty() {
+            c.headline = s.on_screen.clone();
+        }
+        match s.role.as_str() {
+            "item_intro" => {
+                c.layout = "title".into();
+                c.badge = s.item_no.to_string();
+                if first_of_block && !s.on_screen.is_empty() {
+                    c.headline = s.on_screen.clone();
+                }
+            }
+            "problem" => {
+                c.layout = "stamp".into();
+                c.verdict = "bad".into();
+            }
+            "benefit" => {
+                c.layout = "stamp".into();
+                c.verdict = "good".into();
+            }
+            "solution" if c.layout == "stamp" || c.layout == "character" => c.layout = "title".into(),
+            "giro" => {
+                c.layout = "character".into();
+                c.mood = "surprised".into();
+                if c.say.trim().is_empty() {
+                    c.say = s.narration.chars().take(70).collect();
+                }
+            }
+            "cta" => {
+                c.layout = "cta".into();
+                if c.keyword.trim().is_empty() {
+                    c.keyword = cta_keyword(&s.narration);
+                }
+            }
+            "remate" if c.layout != "character" && c.layout != "title" => c.layout = "title".into(),
+            _ => {}
+        }
+        if items_total >= 2 {
+            if s.item_no > 0 {
+                c.progress = format!("{}/{items_total}", s.item_no);
+            } else if s.role == "hook" {
+                c.progress = format!("0/{items_total}");
+            }
+        }
+        let punch = s.role == "remate" || (s.role == "benefit" && s.item_no == last_item && last_item > 0) || s.role == "giro";
+        if punch && zooms < 3 && first_of_block_or_benefit(s, i, scenes) {
+            c.crash_zoom = true;
+            zooms += 1;
+        }
+        c.shake = s.narration.trim_end().ends_with('!');
+        *c = std::mem::take(c).normalized(&s.narration);
+    }
+}
+
+fn first_of_block_or_benefit(s: &SceneSpec, i: usize, scenes: &[SceneSpec]) -> bool {
+    s.role == "benefit" || i == 0 || scenes[i - 1].block_index != s.block_index
+}
+
+/// "Comenta ATAJOS y te…" → "ATAJOS": the first all-caps word, else the word after "comenta".
+pub fn cta_keyword(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if let Some(w) = words.iter().find(|w| {
+        let t: String = w.chars().filter(|c| c.is_alphanumeric()).collect();
+        t.chars().count() >= 3 && t.chars().all(|c| !c.is_lowercase()) && t.chars().any(|c| c.is_alphabetic())
+    }) {
+        return w.chars().filter(|c| c.is_alphanumeric()).collect();
+    }
+    let low: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    if let Some(p) = low.iter().position(|w| w.starts_with("comenta")) {
+        if let Some(n) = words.get(p + 1) {
+            return n.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase();
+        }
+    }
+    "COMENTA".into()
 }
 
 /// Renders every scene without a clip as an animated card clip (in parallel, off the async runtime).
@@ -971,10 +1098,15 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         unload_ollama().await;
         let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
         crate::operation::stage("Escenas", "Ilustrando escenas con la IA local");
+        let mut drawn = 0u32;
         for (i, card) in cards.iter().enumerate() {
-            if scenes[i].clip_path.is_some() || card.layout == "character" || crate::operation::cancel_requested() {
+            if scenes[i].clip_path.is_some() || matches!(card.layout.as_str(), "character" | "cta") || scenes[i].role == "item_intro" || crate::operation::cancel_requested() {
                 continue;
             }
+            if drawn >= cfg.max_images_per_video {
+                break;
+            }
+            drawn += 1;
             // the storyboard's English visual prompt covers scenes the art director left without one
             let prompt = if card.illustration.trim().is_empty() { scenes[i].visual_prompt.clone() } else { card.illustration.clone() };
             if prompt.trim().is_empty() {

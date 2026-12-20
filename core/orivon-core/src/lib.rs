@@ -24,6 +24,8 @@ pub mod operation;
 pub mod voiceclone;
 pub mod auditors;
 pub mod testmode;
+pub mod skills;
+pub mod skill_check;
 pub mod orchestrator;
 pub mod production;
 pub mod publisher;

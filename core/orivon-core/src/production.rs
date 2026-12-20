@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SceneSpec {
     pub index: usize,
     pub engine: String,
@@ -24,6 +24,23 @@ pub struct SceneSpec {
     /// Real still (local AI or free photo) used instead of the procedural keyframe.
     #[serde(default)]
     pub image_path: Option<String>,
+    /// Skill block this sentence belongs to ("GANCHO", "ÍTEM 2"…); empty without a skill.
+    #[serde(default)]
+    pub block: String,
+    #[serde(default)]
+    pub block_index: usize,
+    /// hook | item_intro | problem | solution | benefit | giro | cta | remate | other
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub item_no: usize,
+    #[serde(default)]
+    pub items_total: usize,
+    /// What the skill script asks to show (VISUAL) and to write (TEXTO EN PANTALLA).
+    #[serde(default)]
+    pub visual_note: String,
+    #[serde(default)]
+    pub on_screen: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -912,7 +929,7 @@ fn render_project_media(
     hw_encoders: &[String],
     media_cfg: &crate::media::MediaConfig,
     grade: bool,
-) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport)> {
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport, Vec<SceneSpec>, Vec<(f64, f64)>)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
     let seed = title_seed(title);
@@ -925,8 +942,15 @@ fn render_project_media(
     // Voice: scene by scene (exact cuts) with Piper/OS voice; single pass as fallback.
     let texts: Vec<String> = scenes.iter().map(|s| s.narration.clone()).collect();
     let mut synced_scenes = scenes.to_vec();
+    // With a skill: continuous voice (the bible allows no pause over 0.5 s) — short breaths inside a
+    // block, a slightly longer one between blocks.
+    let gaps: Vec<f64> = if scenes.iter().any(|s| !s.block.is_empty()) {
+        scenes.windows(2).map(|w| if w[0].block_index == w[1].block_index { 0.12 } else { 0.28 }).collect()
+    } else {
+        Vec::new()
+    };
     let (audio_report, windows): (audio::AudioMixReport, Vec<(f64, f64)>) =
-        match audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, music.is_none() || ffmpeg_bin.is_none()) {
+        match audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, music.is_none() || ffmpeg_bin.is_none(), &gaps) {
             Some(track) => {
                 for (sc, d) in synced_scenes.iter_mut().zip(&track.scene_durations) {
                     sc.duration_sec = d.max(1.2);
@@ -993,9 +1017,16 @@ fn render_project_media(
         let _ = crate::media::install_fonts(&out_dir.join("fonts"));
     }
     if karaoke && media_cfg.brand_watermark {
-        let brand = crate::brand::NAME;
-        let _ = crate::media::append_watermark(&ass16, brand, 1920, 1080);
-        let _ = crate::media::append_watermark(&ass9, brand, 1080, 1920);
+        let sig = crate::motion2d::theme().signature;
+        if sig.is_empty() {
+            let brand = crate::brand::NAME;
+            let _ = crate::media::append_watermark(&ass16, brand, 1920, 1080);
+            let _ = crate::media::append_watermark(&ass9, brand, 1080, 1920);
+        } else {
+            // style bible: "@usuario" signature in the bottom 10 % of the frame
+            let _ = crate::media::append_signature(&ass16, &sig, 1920, 1080);
+            let _ = crate::media::append_signature(&ass9, &sig, 1080, 1920);
+        }
     }
     let thumb_ass = out_dir.join("thumbnail.ass");
     let thumb_text = media_cfg.thumbnail_text && crate::media::write_thumbnail_ass(&thumb_ass, title, 1280, 720).is_ok();
@@ -1028,7 +1059,7 @@ fn render_project_media(
         write_scene_keyframe_png_seeded(&thumb_png, 1280, 720, scenes[0].bg_rgb, bot_rgb, 1, scenes.len(), seed)?;
     }
 
-    Ok((mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report))
+    Ok((mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, synced_scenes, windows))
 }
 
 fn palette_for_seed(seed: u64) -> [[u8; 3]; 4] {
@@ -1117,6 +1148,7 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
             bg_rgb: pal[i % 4],
             clip_path: None,
             image_path: None,
+            ..Default::default()
         })
         .collect()
 }
@@ -1130,6 +1162,9 @@ pub struct ScriptDraft {
     pub writer: String,
     pub critic_provider: Option<String>,
     pub rewrites: u32,
+    /// Skill used to write it: {id, name, version, rev, candidate, format, report, text}.
+    #[serde(default)]
+    pub skill: Option<serde_json::Value>,
 }
 
 fn parse_scenes(raw: &serde_json::Value, title: &str, engine: &str) -> Option<Vec<SceneSpec>> {
@@ -1168,6 +1203,7 @@ fn parse_scenes(raw: &serde_json::Value, title: &str, engine: &str) -> Option<Ve
             bg_rgb: pal[i % 4],
             clip_path: None,
             image_path: None,
+            ..Default::default()
         });
     }
     (out.len() >= 3).then_some(out)
@@ -1243,6 +1279,13 @@ pub async fn draft_scenes_with_ai(
     language: &str,
     strategy_notes: Option<&str>,
 ) -> Option<ScriptDraft> {
+    // The primary skill (owner's style bible) writes in its own format and is checked with its targets.
+    if let Some(sk) = crate::skills::primary(db).filter(|s| s.has_script_targets()) {
+        if let Some(d) = draft_with_skill(db, workspace_dir, &sk, title, pillar, engine, strategy_notes).await {
+            return Some(d);
+        }
+        tracing::warn!("la skill {} no produjo un guion válido; uso el formato genérico", sk.id);
+    }
     let write = |feedback: Option<serde_json::Value>| {
         let (mut system, prompt) = script_brief(title, pillar, language, strategy_notes, feedback.as_ref());
         system.push_str(&crate::knowledge::context_for(db, crate::brain::TaskKind::Script, title));
@@ -1292,7 +1335,307 @@ pub async fn draft_scenes_with_ai(
         critic: critic.map(|(v, _)| v),
         writer,
         rewrites,
+        skill: None,
     })
+}
+
+fn critic_wants_rewrite(c: &Option<(serde_json::Value, String)>) -> bool {
+    c.as_ref()
+        .map(|(v, _)| v.get("score").and_then(|s| s.as_f64()).unwrap_or(100.0) < 75.0 || v.get("accuracy_risk").and_then(|r| r.as_str()) == Some("high"))
+        .unwrap_or(false)
+}
+
+/// Critic for a script written in the skill's format: sees the text and the validator's report.
+async fn critique_skill(db: &DbPool, workspace_dir: &Path, title: &str, text: &str, rep: &crate::skill_check::Report) -> Option<(serde_json::Value, String)> {
+    let fuera: Vec<String> = rep.checks.iter().filter(|c| c.verdict == "fuera").map(|c| format!("{} = {}", c.metric, c.value.map(|v| v.to_string()).unwrap_or("—".into()))).collect();
+    let res = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "av_evaluator".into(),
+            task: crate::brain::TaskKind::Critic,
+            system: format!(
+                "Eres un editor exigente de reels verticales. Evalúas si el guion cumple la SKILL PRINCIPAL y si va a retener a la gente, sin inflar notas. \
+                 Devuelve SOLO un JSON: {{\"score\": 0-100, \"hook\": 0-10, \"clarity\": 0-10, \"retention\": 0-10, \
+                 \"accuracy_risk\": \"low|medium|high\", \"issues\": [\"...\"], \"fixes\": [\"...\"]}}. accuracy_risk es high si hay cifras o \
+                 afirmaciones dudosas o sin respaldo.{}",
+                crate::knowledge::context_for(db, crate::brain::TaskKind::Critic, title)
+            ),
+            prompt: format!(
+                "Título: {title}\nValidador de la skill: {:.0}/100, {} palabras{}\nGuion:\n{text}",
+                rep.score,
+                rep.words,
+                if fuera.is_empty() { String::new() } else { format!(", fuera de rango: {}", fuera.join("; ")) }
+            ),
+            want_json: true,
+        },
+    )
+    .await;
+    if !res.ok {
+        return None;
+    }
+    let v = crate::brain::extract_json(&res.content)?;
+    v.get("score").and_then(|s| s.as_f64())?;
+    Some((v, format!("{}:{}", res.provider, res.model)))
+}
+
+/// Writers' room with a skill: the writer answers in the skill's script format, the skill's
+/// validator measures it and sends its corrections back (up to 3 versions, like the skill's own
+/// generar_local.py), then the critic reviews it and one more rewrite happens if needed.
+async fn draft_with_skill(
+    db: &DbPool,
+    workspace_dir: &Path,
+    sk: &crate::skills::ActiveSkill,
+    title: &str,
+    pillar: &str,
+    engine: &str,
+    strategy_notes: Option<&str>,
+) -> Option<ScriptDraft> {
+    use crate::skill_check::{check, parse, tighten, ParsedScript, Report};
+    let mut system = String::from(
+        "Eres el guionista principal de la casa. Escribes reels verticales en español siguiendo la SKILL PRINCIPAL al pie de la letra: \
+         su plantilla de tiempos, sus reglas y su FORMATO DEL GUION (texto plano con bloques [m:ss–m:ss], líneas VOZ:, VISUAL: y TEXTO EN PANTALLA:; \
+         sin JSON, sin negritas, sin emojis). VISUAL describe qué se dibuja en ese momento; TEXTO EN PANTALLA es el titular corto de la tarjeta.",
+    );
+    system.push_str(&crate::knowledge::context_for(db, crate::brain::TaskKind::Script, title));
+    let formulas = crate::skills::formulas(sk);
+    if !formulas.is_empty() {
+        system.push_str("\n\nFÓRMULAS DE LA SKILL:\n");
+        system.push_str(&formulas);
+    }
+    let mut base = format!(
+        "Escribe el guion del reel «{title}» (pilar del canal: {pillar}). Duración: 60 s. Elige el formato de la skill que mejor sirva al tema. \
+         Termina con la línea CHEQUEO.\n\
+         PRESUPUESTO DE PALABRAS (lo más importante: se lee a 3 palabras por segundo): cada VOZ lleva como máximo 3 palabras por cada segundo de su bloque \
+         (gancho de 4 s = 12 palabras, ítem de 11 s = 33 palabras, CTA de 4 s = 12 palabras). Total de VOZ: {wmin}–{wmax} palabras. \
+         Frases cortas de 6 a 12 palabras; nada de frases largas encadenadas con comas.\n",
+        wmin = word_range(&sk.targets).0,
+        wmax = word_range(&sk.targets).1,
+    );
+    if let Some(n) = strategy_notes.filter(|n| !n.trim().is_empty()) {
+        base.push_str(&format!("\nNotas del director de estrategia (úsalas si mejoran el guion):\n{}\n", n.trim()));
+    }
+    let call = |prompt: String| {
+        let system = system.clone();
+        async move {
+            let res = crate::brain::think(
+                db,
+                workspace_dir,
+                crate::brain::BrainRequest { agent_id: "scriptwriter".into(), task: crate::brain::TaskKind::Script, system, prompt, want_json: false },
+            )
+            .await;
+            res.ok.then(|| (res.content.clone(), format!("{}:{}", res.provider, res.model)))
+        }
+    };
+    let rank = |p: &ParsedScript, r: &Report| (p.blocks.len() < 3, r.out_of_range(), -(r.score * 10.0) as i64);
+    let mut best: Option<(String, ParsedScript, Report, String)> = None;
+    let mut prompt = base.clone();
+    for round in 1..=3 {
+        if crate::operation::cancel_requested() {
+            return None;
+        }
+        let Some((raw, writer)) = call(prompt.clone()).await else { break };
+        // short sentences and each VOZ fitted to its block, whatever the model wrote
+        let text = tighten(&raw);
+        let parsed = parse(&text);
+        let rep = check(&parsed, &sk.targets);
+        crate::operation::stage("Guion", &format!("Guionista: versión {round} · {} métricas fuera de la skill", rep.out_of_range()));
+        let done = parsed.blocks.len() >= 3 && rep.out_of_range() == 0;
+        if best.as_ref().map(|(_, bp, br, _)| rank(&parsed, &rep) < rank(bp, br)).unwrap_or(true) {
+            best = Some((text.clone(), parsed, rep.clone(), writer));
+        }
+        if done {
+            break;
+        }
+        prompt = format!(
+            "{base}\nTU VERSIÓN ANTERIOR:\n{text}\n\nCORRECCIONES DEL VALIDADOR DE LA SKILL (aplícalas todas y devuelve el guion completo):\n{}",
+            rep.fixes.join("\n")
+        );
+    }
+    let (mut text, mut parsed, mut rep, mut writer) = best.filter(|(_, p, _, _)| p.blocks.len() >= 3)?;
+    // Local models tend to overwrite: one focused trim pass with an explicit budget per block.
+    let (_, wmax) = word_range(&sk.targets);
+    let total_words: usize = parsed.blocks.iter().map(|b| b.words()).sum();
+    if total_words > wmax && !crate::operation::cancel_requested() {
+        crate::operation::stage("Guion", &format!("Recortando el guion: {total_words} palabras, la skill pide {wmax} como máximo"));
+        if let Some((t2, w2)) = call(trim_prompt(&text, &parsed)).await {
+            let t2 = tighten(&t2);
+            let p2 = parse(&t2);
+            let r2 = check(&p2, &sk.targets);
+            let w2n: usize = p2.blocks.iter().map(|b| b.words()).sum();
+            if p2.blocks.len() >= parsed.blocks.len().saturating_sub(1) && p2.blocks.len() >= 3 && w2n < total_words && r2.out_of_range() <= rep.out_of_range() {
+                text = t2;
+                parsed = p2;
+                rep = r2;
+                writer = w2;
+            }
+        }
+    }
+    let mut critic = critique_skill(db, workspace_dir, title, &text, &rep).await;
+    let mut rewrites = 0;
+    if critic_wants_rewrite(&critic) && !crate::operation::cancel_requested() {
+        let mut fixes: Vec<String> = critic
+            .as_ref()
+            .and_then(|(v, _)| v.get("fixes").and_then(|f| f.as_array()).cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|f| f.as_str().map(String::from))
+            .collect();
+        fixes.extend(rep.fixes.iter().cloned());
+        let p = format!("{base}\nTU VERSIÓN ANTERIOR:\n{text}\n\nCORRECCIONES DEL CRÍTICO Y DEL VALIDADOR (aplícalas todas y devuelve el guion completo):\n{}", fixes.join("\n"));
+        if let Some((t2, w2)) = call(p).await {
+            let t2 = tighten(&t2);
+            let p2 = parse(&t2);
+            let r2 = check(&p2, &sk.targets);
+            if p2.blocks.len() >= 3 && r2.out_of_range() <= rep.out_of_range() + 1 {
+                text = t2;
+                parsed = p2;
+                rep = r2;
+                writer = w2;
+                rewrites = 1;
+                critic = critique_skill(db, workspace_dir, title, &text, &rep).await.or(critic);
+            }
+        }
+    }
+    let scenes = scenes_from_script(&parsed, title, engine);
+    if scenes.len() < 3 {
+        return None;
+    }
+    Some(ScriptDraft {
+        scenes,
+        critic_provider: critic.as_ref().map(|(_, p)| p.clone()),
+        critic: critic.map(|(v, _)| v),
+        writer,
+        rewrites,
+        skill: Some(serde_json::json!({
+            "id": sk.id, "name": sk.name, "version": sk.version_label, "rev": sk.rev, "candidate": sk.candidate,
+            "format": parsed.format, "report": rep, "text": text, "parsed": parsed
+        })),
+    })
+}
+
+/// Total-word range the skill accepts for the voice of a 60 s reel.
+fn word_range(targets: &serde_json::Value) -> (usize, usize) {
+    let g = |k: &str| targets.pointer(&format!("/guion/palabras_por_60s/{k}")).and_then(|v| v.as_f64());
+    let (min, max) = (g("min").unwrap_or(170.0), g("max").unwrap_or(202.0));
+    // aim inside the measured range, with a margin under the top
+    ((min + 5.0).round() as usize, (max - 7.0).max(min + 10.0).round() as usize)
+}
+
+/// Asks the writer to shorten every VOZ to its time budget (3 words per second of its block).
+fn trim_prompt(text: &str, parsed: &crate::skill_check::ParsedScript) -> String {
+    let mut lines = Vec::new();
+    for b in &parsed.blocks {
+        let budget = b.dur().map(|d| (d * crate::skill_check::PPS).round() as usize).unwrap_or(30);
+        let n = b.words();
+        let mark = if n > budget { format!("RECORTAR {} palabras", n - budget) } else { "ok".to_string() };
+        lines.push(format!("- {}: tiene {n} palabras, máximo {budget} → {mark}", b.name));
+    }
+    format!(
+        "Este guion es demasiado largo para 60 segundos. Recorta cada VOZ hasta su presupuesto sin perder la idea ni el tono. \
+         Mantén los mismos bloques, tiempos, VISUAL y TEXTO EN PANTALLA. Frases de 6 a 12 palabras. Devuelve el guion completo en el mismo formato.\n\n\
+         PRESUPUESTO POR BLOQUE:\n{}\n\nGUION:\n{text}",
+        lines.join("\n")
+    )
+}
+
+/// The sentence names a problem or a mistake (gets the red X); a tip or a tool does not.
+fn sounds_negative(s: &str) -> bool {
+    let l = format!(" {} ", s.to_lowercase());
+    [
+        " no ", " nunca ", " error", " problema", " falla", " fallo", " pierdes", " pierde", " malgast", " olvid", " inventa", " alucina", " peor",
+        " roto", " lento", " caro", " riesgo", " sin verificar", " te cuesta", " evita", " deja de", " ignor", " copia", " plagio", " sesgo", " confund",
+    ]
+    .iter()
+    .any(|k| l.contains(k))
+}
+
+/// Words that announce an item ("Manía uno.", "El número dos…", "La tercera:").
+fn announces_item(s: &str) -> bool {
+    let l = s.to_lowercase();
+    let w = crate::skill_check::words(s).len();
+    w <= 5
+        || ["manía", "error", "número", "atajo", "paso", "truco", "herramienta", "la primera", "la segunda", "la tercera", "el siguiente", "el primero", "el segundo", "el tercero", "plugin"]
+            .iter()
+            .any(|k| l.starts_with(k))
+            && w <= 8
+}
+
+/// One scene per sentence (a visual beat every ~3 s, plus the pops inside each card), tagged with
+/// its block and its role so the art director and the renderer follow the skill (counter on lists,
+/// red X on the problem, green ✓ on the solution, CTA box, crash zoom on the punchline).
+pub fn scenes_from_script(p: &crate::skill_check::ParsedScript, title: &str, engine: &str) -> Vec<SceneSpec> {
+    use crate::skill_check::{sentences, words};
+    let pal = palette_for_seed(title_seed(title));
+    let humor = p.format.to_lowercase().contains("humor");
+    let items_total = p.blocks.iter().filter(|b| b.kind == "item").count();
+    let mut item_no = 0;
+    let mut out: Vec<SceneSpec> = Vec::new();
+    for (bi, b) in p.blocks.iter().enumerate() {
+        let mut sents = sentences(&b.voz);
+        // a lone 1-word fragment rides with the next sentence (too short to be a beat of its own)
+        let mut merged: Vec<String> = Vec::new();
+        for s in sents.drain(..) {
+            match merged.last_mut() {
+                Some(last) if words(last).len() <= 1 => {
+                    last.push(' ');
+                    last.push_str(&s);
+                }
+                _ => merged.push(s),
+            }
+        }
+        if merged.is_empty() {
+            continue;
+        }
+        if b.kind == "item" {
+            item_no += 1;
+        }
+        let has_intro = b.kind == "item" && announces_item(&merged[0]);
+        let body = merged.len() - has_intro as usize;
+        for (si, s) in merged.iter().enumerate() {
+            let role = match b.kind.as_str() {
+                "gancho" => "hook",
+                "giro" => "giro",
+                "cta" => "cta",
+                "remate" => "remate",
+                "item" if si == 0 && has_intro => "item_intro",
+                "item" if humor => "other",
+                "item" => {
+                    let r = si - has_intro as usize;
+                    if body == 1 {
+                        "solution"
+                    } else if r == 0 && sounds_negative(s) {
+                        // red X only when the sentence really names a problem (not on a tip)
+                        "problem"
+                    } else if r + 1 == body {
+                        "benefit"
+                    } else {
+                        "solution"
+                    }
+                }
+                _ => "other",
+            };
+            let n = words(s).len();
+            out.push(SceneSpec {
+                index: out.len() + 1,
+                engine: engine.to_string(),
+                duration_sec: (n as f64 / crate::skill_check::PPS).max(1.2),
+                narration: s.clone(),
+                visual_prompt: if b.visual.is_empty() { s.clone() } else { b.visual.clone() },
+                camera_motion: "static".into(),
+                bg_rgb: pal[bi % 4],
+                block: b.name.clone(),
+                block_index: bi,
+                role: role.into(),
+                item_no: if b.kind == "item" { item_no } else { 0 },
+                items_total,
+                visual_note: b.visual.clone(),
+                on_screen: b.texto.clone(),
+                ..Default::default()
+            });
+        }
+    }
+    out
 }
 
 /// Generates Kling clips for the first `clips_per_video` scenes when Kling is enabled.
@@ -1360,6 +1703,8 @@ pub async fn run_full_production(
 ) -> Result<ProductionProject> {
     let hw = crate::hardware::detect_hardware(Some(db))?;
     let engine = select_production_engine(&hw);
+    // The primary skill sets the look (palette, no slow zoom, signature) for this production.
+    crate::motion2d::set_theme(crate::skills::primary(db).and_then(|s| crate::motion2d::theme_from_targets(&s.targets, &format!("@{}", crate::brand::HANDLE))));
     crate::operation::checkpoint()?;
     crate::operation::stage("Guion", "Guionista y crítico escribiendo");
     let draft = draft_scenes_with_ai(db, workspace_dir, title, pillar, engine, language, strategy_notes).await;
@@ -1431,8 +1776,10 @@ pub fn produce_episode_with_scenes(
     let hook_words = scenes[0].narration.split_whitespace().count();
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
-    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
+    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, synced, windows) =
         render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &crate::media::get_config(db), crate::visuals::get_config(db).brand_grade)?;
+    // the storyboard keeps the real (voice-synced) durations
+    let scenes = synced;
 
     let script = serde_json::json!({
         "brand": "Vórtica",
@@ -1452,6 +1799,7 @@ pub fn produce_episode_with_scenes(
         "critic": draft.and_then(|d| d.critic.clone()),
         "critic_provider": draft.and_then(|d| d.critic_provider.clone()),
         "rewrites": draft.map(|d| d.rewrites).unwrap_or(0),
+        "skill": draft.and_then(|d| d.skill.clone()),
         "kling": clip_notes
     });
 
@@ -1465,6 +1813,7 @@ pub fn produce_episode_with_scenes(
         "fps": 30,
         "audio_master_lufs": -14.0,
         "audio_mix_report": audio_report,
+        "voice_windows": windows,
         "tracks": [
             {"kind": "video", "engine": engine, "clips": scenes.len()},
             {"kind": "voice", "provider": audio_report.tts_engine, "language": language},
@@ -1527,7 +1876,7 @@ pub fn rerender_project(
     let hw_encoders = crate::hardware::detect_hardware(Some(db))
         .map(|h| h.video_hw_encode)
         .unwrap_or_default();
-    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report) =
+    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, updated_scenes, windows) =
         render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &crate::media::get_config(db), crate::visuals::get_config(db).brand_grade)?;
 
     let mut timeline = existing.timeline.clone();
@@ -1535,6 +1884,7 @@ pub fn rerender_project(
         let ver = obj.get("version").and_then(|v| v.as_i64()).unwrap_or(1) + 1;
         obj.insert("version".into(), serde_json::json!(ver));
         obj.insert("audio_mix_report".into(), serde_json::to_value(&audio_report)?);
+        obj.insert("voice_windows".into(), serde_json::to_value(&windows)?);
     }
 
     let now = Utc::now().to_rfc3339();

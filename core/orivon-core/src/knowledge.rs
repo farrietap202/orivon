@@ -259,6 +259,15 @@ pub fn rate_stars(db: &DbPool, project_id: &str, stars: i64, note: &str) -> Resu
     Ok(())
 }
 
+/// The owner's recent comments as a bullet list (for the skill editor).
+pub fn owner_notes_text(db: &DbPool, n: usize) -> String {
+    let notes = recent_owner_notes(db, n);
+    if notes.is_empty() {
+        return "(sin comentarios todavía)".into();
+    }
+    notes.into_iter().map(|(t, s, note)| format!("- «{t}» ({s}★): {note}\n")).collect()
+}
+
 fn recent_owner_notes(db: &DbPool, n: usize) -> Vec<(String, i64, String)> {
     let conn = db.lock().unwrap();
     let Ok(mut stmt) = conn.prepare(
@@ -591,6 +600,8 @@ pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
     let cfg = get_config(db);
     // The editorial charter defines the channel: always present.
     let mut out = format!("\n\n{}", crate::trends::charter_text(db));
+    // The primary skill (owner's style bible) applies even with learning injection off.
+    out.push_str(&crate::skills::context_for(db, task));
     if !cfg.inject_enabled {
         return out;
     }

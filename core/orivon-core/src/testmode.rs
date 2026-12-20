@@ -15,6 +15,12 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// True while a demo round is producing: the agents then use the skill's candidate revision.
+static IN_ROUND: AtomicBool = AtomicBool::new(false);
+
+pub fn in_round() -> bool {
+    IN_ROUND.load(Ordering::SeqCst)
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NicheStat {
@@ -170,7 +176,10 @@ async fn run_loop(db: &DbPool, ws: &Path) {
             continue;
         }
         with(|s| s.round = round);
-        let msg = match one_round(db, ws, round).await {
+        IN_ROUND.store(true, Ordering::SeqCst);
+        let res = one_round(db, ws, round).await;
+        IN_ROUND.store(false, Ordering::SeqCst);
+        let msg = match res {
             Ok(m) => m,
             Err(e) if crate::operation::cancel_requested() => format!("Ronda {round} detenida ({e})"),
             Err(e) => format!("Ronda {round} con error: {e:#}"),
@@ -287,10 +296,27 @@ async fn one_round(db: &DbPool, ws: &Path, round: u32) -> anyhow::Result<String>
     let _ = crate::knowledge::learn_from_review(db, &proj, &qa);
     crate::operation::checkpoint()?;
     let audit = crate::auditors::audit_project(db, ws, &proj).await;
-    crate::operation::stage("Aprendizaje", "Actualizando el playbook y el modelo de la casa");
+    crate::operation::stage("Aprendizaje", "Actualizando el playbook, la skill y el modelo de la casa");
+    // The skill keeps its own record: compliance (skill auditor), the other auditors and QA.
+    let skill = proj.script.get("skill").cloned().unwrap_or_default();
+    let mut skill_note = String::new();
+    if let (Some(sid), Some(rev)) = (skill.get("id").and_then(|v| v.as_str()), skill.get("rev").and_then(|v| v.as_i64())) {
+        let (compliance, others) = match &audit {
+            Ok(a) => {
+                let comp = a.results.iter().find(|r| r.auditor == "skill").map(|r| r.score);
+                let rest: Vec<f64> = a.results.iter().filter(|r| r.auditor != "skill").map(|r| r.score).collect();
+                (comp, (!rest.is_empty()).then(|| rest.iter().sum::<f64>() / rest.len() as f64))
+            }
+            Err(_) => (None, None),
+        };
+        let _ = crate::skills::record_run(db, &proj.id, sid, rev, true, compliance, others, Some(qa.total_score));
+        if let Some(n) = crate::skills::evolve(db, ws).await {
+            skill_note = format!(" · {n}");
+        }
+    }
     let _ = crate::knowledge::maybe_distill(db, ws).await;
     Ok(match audit {
-        Ok(a) => format!("Ronda {round}: «{}» · auditores {:.0}/100 · QA {:.0}/100", proj.title, a.overall, qa.total_score),
-        Err(e) => format!("Ronda {round}: «{}» · QA {:.0}/100 (auditoría falló: {e})", proj.title, qa.total_score),
+        Ok(a) => format!("Ronda {round}: «{}» · auditores {:.0}/100 · QA {:.0}/100{skill_note}", proj.title, a.overall, qa.total_score),
+        Err(e) => format!("Ronda {round}: «{}» · QA {:.0}/100 (auditoría falló: {e}){skill_note}", proj.title, qa.total_score),
     })
 }

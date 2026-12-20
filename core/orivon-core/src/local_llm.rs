@@ -146,11 +146,15 @@ pub async fn generate_local_reasoning_opts(
         .unwrap_or_else(|_| reqwest::Client::new());
 
     if preferred_provider == "ollama" {
+        // Spanish runs ~3 characters per token. Long prompts (skill + playbook + previous draft +
+        // corrections) would overflow 8k and cut the answer mid-script, so grow the window then.
+        let est = (system_prompt.chars().count() + user_prompt.chars().count()) / 3 + 2500;
+        let num_ctx = if est <= 8192 { 8192 } else if est <= 16384 { 16384 } else { 24576 };
         let mut body = serde_json::json!({
             "model": model,
             "stream": false,
             // 8k context fits the playbook + examples; lower temperature for structured answers.
-            "options": { "num_gpu": 99, "num_ctx": 8192, "temperature": if want_json { 0.35 } else { 0.7 }, "top_p": 0.9, "repeat_penalty": 1.08 },
+            "options": { "num_gpu": 99, "num_ctx": num_ctx, "temperature": if want_json { 0.35 } else { 0.7 }, "top_p": 0.9, "repeat_penalty": 1.08 },
             "keep_alive": "10m",
             // thinking models (Qwen 3.x) answer directly; ignored by models without thinking
             "think": false,

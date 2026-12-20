@@ -1,0 +1,54 @@
+{
+  "_nota": "Anotación manual de bloques de guion (segundos), hecha sobre las marcas de tiempo de Whisper. Tipos: gancho, promesa, item, giro, remate, conclusion, cta, silencio.",
+  "V1": [
+    ["gancho", 0.0, 2.64, "Planteo: 'No se dice X, se dice…'"],
+    ["silencio", 2.64, 4.22, "Pausa cómica de 1,6 s"],
+    ["remate", 4.22, 10.34, "Remate rimado"],
+    ["silencio", 10.34, 14.58, "Cierre mudo con firma del autor"]
+  ],
+  "V2": [
+    ["gancho", 0.0, 3.52, "Premisa con número: tres cosas"],
+    ["promesa", 3.92, 6.16, "Todas tienen explicación"],
+    ["item", 6.44, 22.26, "1: el baño"],
+    ["item", 22.86, 33.38, "2: en qué piensas / en nada"],
+    ["item", 34.1, 44.54, "3: gripe de hombre"],
+    ["giro", 44.7, 53.62, "Dato: un médico lo estudió"],
+    ["conclusion", 54.1, 58.56, "Resumen de los tres en una frase"],
+    ["cta", 58.56, 60.92, "Compártelo y sígueme"]
+  ],
+  "V3": [
+    ["gancho", 0.0, 4.8, "Pregunta ¿Sabías que…?"],
+    ["item", 5.28, 12.4, "Truco 1: hub → diagram"],
+    ["item", 12.66, 23.44, "Truco 2: hub → ingest"],
+    ["cta", 23.66, 26.62, "Link en la bio"]
+  ],
+  "V4": [
+    ["gancho", 0.0, 4.0, "Antes de X, arregla estas 4 manías"],
+    ["item", 4.4, 16.6, "Manía 1 + solución Superpowers"],
+    ["item", 16.82, 27.52, "Manía 2 + reglas de Karpathy"],
+    ["item", 27.52, 38.5, "Manía 3 + I Have ADHD"],
+    ["item", 38.86, 47.98, "Manía 4 + Claude Octopus"],
+    ["giro", 48.18, 51.34, "Letra pequeña: gratis, cada modelo su cuenta"],
+    ["cta", 51.64, 55.96, "Comenta IA"],
+    ["remate", 55.96, 59.58, "Frase de cierre con contraste rápido/despacio"]
+  ],
+  "V5": [
+    ["gancho", 0.0, 3.78, "Nunca, nunca, nunca… antes de instalar estos 5"],
+    ["item", 4.1, 12.52, "#1 Playwright"],
+    ["item", 12.82, 21.0, "#2 OmniRoute"],
+    ["item", 21.24, 31.86, "#3 Headroom"],
+    ["item", 32.12, 40.26, "#4 MemPalace"],
+    ["item", 40.52, 53.5, "#5 Frontend Design (el que más recomiendo)"],
+    ["cta", 53.76, 56.68, "Comenta CLAUDE"]
+  ],
+  "V6": [
+    ["gancho", 0.0, 8.5, "¿Qué pasaría si…? + 'eso acaba de hacer'"],
+    ["promesa", 8.5, 15.0, "Quién y qué: Uncle Bob publicó ub-mode"],
+    ["item", 15.0, 20.86, "Problema: espagueti y tests falsos"],
+    ["item", 20.86, 26.14, "Cómo se usa: SKILL.md + /ub-mode"],
+    ["item", 26.14, 40.0, "Reglas: TDD, refactor, commits pequeños"],
+    ["giro", 40.0, 41.58, "Re-gancho: 'Pero espera, que viene lo más brutal'"],
+    ["item", 41.96, 57.2, "Tres jueces: crapper, dryer, mutator"],
+    ["cta", 57.2, 62.02, "Búscalo, guárdalo y sígueme"]
+  ]
+}

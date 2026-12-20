@@ -238,6 +238,12 @@ fun TestModeCard(client: OrivonClient, onMsg: (String) -> Unit) {
                 Text("${op.optString("stage")} — ${op.optString("detail")}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
             }
             if (!active) Text("Entrena a la IA con tus videos de referencia. No publica nada.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            val skill = s.optJSONObject("skill")
+            if (skill != null) {
+                val cand = skill.optJSONObject("candidate")
+                val extra = if (cand != null) " · probando r${cand.optInt("rev")} (${cand.optInt("runs")}/3)" else ""
+                Text("📘 Skill: ${skill.optString("name")} v${skill.optString("version")}$extra", style = MaterialTheme.typography.bodySmall)
+            }
             val last = tm.optString("last_message")
             if (last.isNotBlank()) Text(last, style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
             Spacer(Modifier.padding(4.dp))

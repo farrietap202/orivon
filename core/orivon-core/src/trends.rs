@@ -819,7 +819,8 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
                  NO propongas títulos de episodios sueltos como nicho. \
                  Responde SOLO JSON: {{\"options\":[{{\"name\":\"...\",\"promise\":\"una frase\",\"audience\":\"...\",\
                  \"pillars\":[\"4 a 6 subtemas\"],\"tone\":\"...\",\"why_viral\":\"por qué funciona hoy\",\"score\":0-100,\
-                 \"sample_titles\":[\"3 títulos de ejemplo\"]}}],\"recommended\":0}}"
+                 \"sample_titles\":[\"3 títulos de ejemplo\"]}}],\"recommended\":0}}{}",
+                crate::skills::context_for(db, crate::brain::TaskKind::Strategy)
             ),
             prompt: format!("Señales de tendencia observadas (últimas 72 h):\n{listing}\nElige y justifica."),
             want_json: true,

@@ -28,14 +28,16 @@ fn test_caption_chunks_and_karaoke_ass() {
     let ass = std::fs::read_to_string(&p).unwrap();
     assert!(ass.contains("PlayResY: 1920"));
     let events: Vec<&str> = ass.lines().filter(|l| l.starts_with("Dialogue:")).collect();
-    assert_eq!(events.len(), 3);
+    // one event per word: the chunk pops once and the active word is highlighted
+    assert_eq!(events.len(), 7);
     assert!(events[0].starts_with("Dialogue: 0,0:00:00.30,"));
-    assert!(events[1].contains(",0:00:02.30,"), "last chunk of a scene ends with its spoken window: {}", events[1]);
-    // Numbers / exclamations get the accent colour.
-    assert!(events[2].contains("\\c&H0000E5FF&") && events[2].contains("MIDE 300 METROS!"));
+    assert!(events[0].contains("\\fscx78") && !events[1].contains("\\fscx78"));
+    assert!(events[3].contains(",0:00:02.30,"), "last word of a scene ends with its spoken window: {}", events[3]);
+    assert!(events[4].contains("{\\c&H0000E5FF&}MIDE{\\c&H00FFFFFF&} 300 METROS!"), "{}", events[4]);
     // Braces from text never break ASS override blocks.
     media::write_karaoke_ass(&p, &[(0.0, 1.0, "a {b} c".into())], 1920, 1080).unwrap();
-    assert!(std::fs::read_to_string(&p).unwrap().contains("A (B) C"));
+    let ass = std::fs::read_to_string(&p).unwrap();
+    assert!(ass.contains("(B)") && !ass.contains("{b}"));
 }
 
 #[test]

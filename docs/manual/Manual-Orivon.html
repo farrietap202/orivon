@@ -39,7 +39,7 @@
 <div class="cover">
   <h1>Orivon — Manual de uso</h1>
   <p>Tu empresa de agentes de IA que crea videos y los publica en redes de forma autónoma.</p>
-  <p>Canal: <b>Vórtica</b> · Versión 0.3.7 · Windows, Mac y Android</p>
+  <p>Canal: <b>Vórtica</b> · Versión 0.3.8 · Windows, Mac y Android</p>
   <span class="tag">Guía rápida y completa</span>
 </div>
 
@@ -78,6 +78,7 @@
   <tr><td>Oficina</td><td>La empresa en vista isométrica de 3 pisos: ves a cada agente trabajar. Clic en un agente = su ficha.</td></tr>
   <tr><td>Panel CEO</td><td>Estado general, episodios por día y actualización.</td></tr><tr><td>Centro de Hardware</td><td>GPU, modelos y carpeta de datos (almacenamiento).</td></tr><tr><td>Centro de Seguridad</td><td>Vincular el celular (QR), parada de emergencia y registro de auditoría.</td></tr>
   <tr><td><b>Modo prueba</b></td><td>Entrenamiento: producir sin publicar, auditar, comparar nichos y calificar (sección 6).</td></tr>
+  <tr><td><b>Skills</b></td><td>Tu biblia de estilo y otras skills: cuál manda en los videos, sus versiones mejoradas y un validador de guiones (sección 6b).</td></tr>
   <tr><td>Estudio / Calendario</td><td>Episodios producidos y la programación de publicaciones.</td></tr>
   <tr><td>Laboratorio analítico</td><td>Todos los episodios con QA, auditores, tus estrellas, vistas y likes; ranking de nichos.</td></tr>
   <tr><td>Tendencias</td><td>Señales de Google Trends, Wikipedia y YouTube; botón <b>Elegir nicho viral con IA</b>.</td></tr>
@@ -115,7 +116,7 @@
 <ol class="steps">
   <li>Ve a <b>Modo prueba</b> y sube tus <b>videos de referencia</b> (puedes agregar más cuando quieras).</li>
   <li>Pulsa <b>🧪 Modo prueba</b>. Cambia a <b>“Ejecutando modo prueba · ronda N”</b> con el nicho y la etapa actual.</li>
-  <li>En cada ronda el equipo: propone nichos virales → elige uno → crea un título con gancho → produce el video completo → crítico y QA → <b>4 auditores</b> lo comparan con tus referencias → sus correcciones pasan al playbook.</li>
+  <li>En cada ronda el equipo: propone nichos virales → elige uno → crea un título con gancho → produce el video completo siguiendo la <b>skill principal</b> → crítico y QA → <b>5 auditores</b> lo revisan → sus correcciones pasan al playbook y a la skill.</li>
   <li>Califica los episodios con <b>1 a 5 estrellas</b> y un comentario (en la PC o en el celular). Tu calificación es la señal que más pesa.</li>
   <li>En <b>Nichos explorados</b> ves cuál rinde mejor. Cuando te convenza, pulsa <b>Usar en el canal</b>.</li>
   <li>Pulsa <b>■ Detener modo prueba</b> cuando quieras. También lo detiene “Detener todo”.</li>
@@ -126,8 +127,20 @@
   <tr><td>🔊 Sonido y voz</td><td>Volumen (−14 LUFS), pausas, velocidad, naturalidad de la voz, música.</td></tr>
   <tr><td>🖼️ Imágenes</td><td>Estilo coherente entre escenas, relación con lo narrado, sin deformaciones.</td></tr>
   <tr><td>🔤 Subtítulos y texto</td><td>Pocas palabras por subtítulo, palabra resaltada, ortografía, español natural.</td></tr>
+  <tr><td>📘 Auditor de la skill</td><td>Mide el video terminado con los números de la skill: palabras por minuto, gancho, CTA, pausas, volumen, luma, saturación y temperatura de color.</td></tr>
 </table>
 <div class="box warn">Lo que se hace en Modo prueba <b>nunca se publica</b>: la cola de publicación rechaza esos videos. Funciona cualquier día de la semana y no cuenta para la cuota diaria.</div>
+
+<h2>6b. Skills: tu biblia de estilo</h2>
+<p>Orivon trae instalada la skill <b>biblia-reels</b> (la que creaste con tus 6 reels de referencia). Es la <b>skill principal</b>: desde ella salen todos los videos.</p>
+<ol class="steps">
+  <li><b>Guion:</b> el guionista escribe con su plantilla de 60 s (gancho, 2–5 ítems, giro, CTA, remate). Su validador lo mide (palabras, gancho de 12–15 palabras, CTA al 85–94 %…) y le devuelve las correcciones hasta 3 veces.</li>
+  <li><b>Imagen:</b> una tarjeta por frase, paleta azul noche con blanco roto y acentos cian/ámbar, contador 1/4 en las listas, X roja en el problema y ✓ verde en la solución, crash zoom en los remates (nunca zoom lento) y firma @vortica abajo.</li>
+  <li><b>Voz y subtítulos:</b> voz continua (sin pausas de más de 0,5 s), −14 LUFS, subtítulos de 1–3 palabras con la palabra activa resaltada.</li>
+  <li><b>Modo prueba:</b> cada 3 rondas propone una <b>versión candidata</b> (ajustes extra y objetivos movidos solo dentro de los rangos medidos) y la prueba 3 rondas. Solo queda vigente si iguala o supera a la actual. Tus estrellas cuentan tanto como todo lo demás junto.</li>
+</ol>
+<p>En <b>Skills</b> puedes: agregar otra skill (<code>.skill</code> o <code>.zip</code>), activar o desactivar, elegir cuál es la principal, ver sus archivos, volver a la versión original y validar cualquier guion.</p>
+<div class="box">Orivon solo lee el texto y los objetivos de una skill; <b>nunca ejecuta sus scripts</b>. Los archivos originales no se modifican: las mejoras se guardan aparte.</div>
 
 <h2>7. Tu voz clonada</h2>
 <ol class="steps">
@@ -168,6 +181,6 @@
   <tr><td>YouTube sube los videos como privados</td><td>Normal hasta que Google audite tu proyecto; hazlos públicos en YouTube Studio.</td></tr>
   <tr><td>Videos sin imágenes de IA</td><td>Instala el generador en Calidad de video → Imágenes de las escenas.</td></tr>
 </table>
-<p class="small" style="margin-top:14px">Orivon · Vórtica — Manual generado para la versión 0.3.7.</p>
+<p class="small" style="margin-top:14px">Orivon · Vórtica — Manual generado para la versión 0.3.8.</p>
 </body>
 </html>
