@@ -1411,6 +1411,13 @@ async fn draft_with_skill(
         wmin = word_range(&sk.targets).0,
         wmax = word_range(&sk.targets).1,
     );
+    let promised = crate::skill_check::promised_items(title);
+    if let Some(n) = promised {
+        base.push_str(&format!(
+            "\nEl título promete {n}: escribe EXACTAMENTE {n} bloques ÍTEM (ÍTEM 1 … ÍTEM {n}), de unas {} palabras cada uno, y el gancho dice {n}.\n",
+            (word_range(&sk.targets).1 - 45) / n
+        ));
+    }
     if let Some(n) = strategy_notes.filter(|n| !n.trim().is_empty()) {
         base.push_str(&format!("\nNotas del director de estrategia (úsalas si mejoran el guion):\n{}\n", n.trim()));
     }
@@ -1426,7 +1433,8 @@ async fn draft_with_skill(
             res.ok.then(|| (res.content.clone(), format!("{}:{}", res.provider, res.model)))
         }
     };
-    let rank = |p: &ParsedScript, r: &Report| (p.blocks.len() < 3, r.out_of_range(), -(r.score * 10.0) as i64);
+    let keeps_promise = |p: &ParsedScript| promised.map(|n| crate::skill_check::count_items(p) == n).unwrap_or(true);
+    let rank = |p: &ParsedScript, r: &Report| (p.blocks.len() < 3, !keeps_promise(p), r.out_of_range(), -(r.score * 10.0) as i64);
     let mut best: Option<(String, ParsedScript, Report, String)> = None;
     let mut prompt = base.clone();
     for round in 1..=3 {
@@ -1439,7 +1447,11 @@ async fn draft_with_skill(
         let parsed = parse(&text);
         let rep = check(&parsed, &sk.targets);
         crate::operation::stage("Guion", &format!("Guionista: versión {round} · {} métricas fuera de la skill", rep.out_of_range()));
-        let done = parsed.blocks.len() >= 3 && rep.out_of_range() == 0;
+        let done = parsed.blocks.len() >= 3 && rep.out_of_range() == 0 && keeps_promise(&parsed);
+        let mut fixes = rep.fixes.clone();
+        if let (Some(n), false) = (promised, keeps_promise(&parsed)) {
+            fixes.insert(0, format!("El título promete {n} y escribiste {}: devuelve exactamente {n} bloques ÍTEM, cada uno con una idea distinta.", crate::skill_check::count_items(&parsed)));
+        }
         if best.as_ref().map(|(_, bp, br, _)| rank(&parsed, &rep) < rank(bp, br)).unwrap_or(true) {
             best = Some((text.clone(), parsed, rep.clone(), writer));
         }
@@ -1448,7 +1460,7 @@ async fn draft_with_skill(
         }
         prompt = format!(
             "{base}\nTU VERSIÓN ANTERIOR:\n{text}\n\nCORRECCIONES DEL VALIDADOR DE LA SKILL (aplícalas todas y devuelve el guion completo):\n{}",
-            rep.fixes.join("\n")
+            fixes.join("\n")
         );
     }
     let (mut text, mut parsed, mut rep, mut writer) = best.filter(|(_, p, _, _)| p.blocks.len() >= 3)?;
@@ -1545,7 +1557,8 @@ async fn polish_spanish(db: &DbPool, workspace_dir: &Path, title: &str, script: 
         crate::brain::BrainRequest {
             agent_id: "scriptwriter".into(),
             task: crate::brain::TaskKind::Light,
-            system: "Eres corrector de estilo de guiones que se leen en voz alta, en español latino neutro. Reescribes la voz de cada bloque para que suene como una persona \
+            system: "Eres el editor jefe de guiones que se leen en voz alta, en español latino neutro. Primero revisas la LÓGICA de cada bloque como un espectador exigente: \
+                     ¿es verdad?, ¿el consejo resuelve de verdad el problema que se acaba de contar? Si no, cámbialo por uno que sí. No inventes cifras. Después reescribes la voz de cada bloque para que suene como una persona \
                      contándoselo a un amigo: frases COMPLETAS de 6 a 14 palabras, con sujeto y verbo claros, que se entiendan a la primera. Quita relleno, frases cortadas, \
                      palabras rebuscadas, afirmaciones que no se entienden e instrucciones de edición. Si algo no tiene sentido, cámbialo por la idea correcta y concreta. \
                      Conserva la idea, el orden, los números («Error uno») y la palabra del CTA. Cantidad de palabras parecida. \

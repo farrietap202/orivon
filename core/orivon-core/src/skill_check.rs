@@ -279,6 +279,17 @@ pub fn is_clean_prose(voz: &str) -> bool {
         && !["píldora", "zoom", "subtítulo", "[", "vorti", "fondo azul"].iter().any(|d| low.contains(d))
 }
 
+/// "5 gastos hormiga…" promises five things (2–5; None when the title promises no number).
+pub fn promised_items(title: &str) -> Option<usize> {
+    const W: [&str; 4] = ["dos", "tres", "cuatro", "cinco"];
+    let first = title.trim_start_matches(|c: char| !c.is_alphanumeric()).split_whitespace().take(2).map(|w| w.to_lowercase()).collect::<Vec<_>>();
+    first.iter().find_map(|w| w.parse::<usize>().ok().or_else(|| W.iter().position(|x| x == w).map(|p| p + 2))).filter(|n| (2..=5).contains(n))
+}
+
+pub fn count_items(script: &ParsedScript) -> usize {
+    script.blocks.iter().filter(|b| kind_of(&b.name) == "item").count()
+}
+
 /// Items are announced with the word of the title: "4 errores…" → "Error uno.", never "Manía uno.".
 pub fn align_items(title: &str, script: &mut ParsedScript) {
     const NOUNS: [(&str, &str); 16] = [
@@ -289,7 +300,7 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
     const ORD: [&str; 7] = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete"];
     let low = title.to_lowercase();
     // the hook promises as many things as the episode really tells
-    let items = script.blocks.iter().filter(|b| matches!(kind_of(&b.name), "item")).count();
+    let items = count_items(script);
     if (2..=7).contains(&items) {
         if let Some(h) = script.blocks.first_mut() {
             let mut ws: Vec<String> = h.voz.split(' ').map(String::from).collect();
@@ -767,6 +778,10 @@ mod tests {
 
     #[test]
     fn small_language_slips_are_repaired() {
+        assert_eq!(promised_items("5 gastos hormiga que vacían tu cuenta"), Some(5));
+        assert_eq!(promised_items("Los tres errores del café"), Some(3));
+        assert_eq!(promised_items("Lo que tu jefe piensa"), None);
+        assert_eq!(promised_items("10 trucos"), None);
         assert_eq!(fix_articles("para evitar la insomnio crónico. La noche y la mano"), "para evitar el insomnio crónico. La noche y la mano");
         assert_eq!(fix_articles("Tiene una problema en el mano"), "Tiene un problema en la mano");
         assert_eq!(remove_tics("¿Y si tu batería durara el doble hoy mismo? Daña las celdas permanentemente hoy. Empieza hoy mismo."), "¿Y si tu batería durara el doble? Daña las celdas permanentemente. Empieza hoy mismo.");

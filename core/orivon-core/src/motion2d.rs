@@ -161,12 +161,17 @@ impl CardScene {
 }
 
 fn short_chars(s: &str, n: usize) -> String {
-    let t: String = s.trim().chars().take(n).collect();
-    if s.trim().chars().count() > n {
-        format!("{}…", t.trim_end())
-    } else {
-        t
+    let s = s.trim();
+    if s.chars().count() <= n {
+        return s.to_string();
     }
+    // cut between words, never inside one
+    let t: String = s.chars().take(n).collect();
+    let whole = match t.rfind(' ') {
+        Some(i) if i > t.len() / 2 && !s[t.len()..].starts_with(' ') => &t[..i],
+        _ => t.as_str(),
+    };
+    format!("{}…", whole.trim_end().trim_end_matches([',', ';', ':']))
 }
 
 fn short_words(s: &str, n: usize) -> String {
