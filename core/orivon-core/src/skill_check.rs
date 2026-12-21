@@ -260,8 +260,8 @@ pub fn remove_tics(voz: &str) -> String {
                 }
             }
         }
-        for (a, b) in [("mente hoy.", "mente."), ("mente ahora.", "mente.")] {
-            if t.ends_with(a) {
+        for (a, b) in [("mente hoy.", "mente."), ("mente ahora.", "mente."), (" hoy.", ".")] {
+            if t.ends_with(a) && (a != " hoy." || words(&t).len() >= 10) {
                 t = format!("{}{b}", &t[..t.len() - a.len()]);
             }
         }
@@ -288,6 +288,22 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
     ];
     const ORD: [&str; 7] = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete"];
     let low = title.to_lowercase();
+    // the hook promises as many things as the episode really tells
+    let items = script.blocks.iter().filter(|b| matches!(kind_of(&b.name), "item")).count();
+    if (2..=7).contains(&items) {
+        if let Some(h) = script.blocks.first_mut() {
+            let mut ws: Vec<String> = h.voz.split(' ').map(String::from).collect();
+            for i in 1..ws.len() {
+                let before = ws[i - 1].to_lowercase();
+                let n = ORD.iter().skip(1).position(|o| *o == ws[i].to_lowercase()).map(|p| p + 2);
+                if matches!(before.as_str(), "estas" | "estos" | "las" | "los" | "hay" | "tus") && n.map(|n| n != items).unwrap_or(false) {
+                    ws[i] = ORD[items - 1].to_string();
+                    break;
+                }
+            }
+            h.voz = ws.join(" ");
+        }
+    }
     let noun = low.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
     for b in &mut script.blocks {
         let mut it = b.voz.splitn(3, ' ');
@@ -763,6 +779,10 @@ mod tests {
         assert_eq!(s.blocks[0].voz, "Error uno. Usas el móvil en la cama.");
         assert_eq!(s.blocks[1].voz, "Manía de siempre.");
         align_items("Lo que tu jefe piensa", &mut s);
+        let named = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ..Default::default() };
+        let mut h = ParsedScript { blocks: vec![named("GANCHO", "Nunca pidas vacaciones sin saber estas tres cosas."), named("ÍTEM 1", "a"), named("ÍTEM 2", "b"), named("ÍTEM 3", "c"), named("ÍTEM 4", "d")], ..Default::default() };
+        align_items("Lo que tu jefe piensa", &mut h);
+        assert_eq!(h.blocks[0].voz, "Nunca pidas vacaciones sin saber estas cuatro cosas.");
         assert_eq!(s.blocks[0].voz, "Error uno. Usas el móvil en la cama.");
     }
 

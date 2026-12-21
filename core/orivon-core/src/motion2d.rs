@@ -1125,7 +1125,7 @@ fn trim_margin(img: Pixmap) -> Pixmap {
     rect.and_then(|r| img.clone_rect(r)).unwrap_or(img)
 }
 
-fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t_in: f32, t: f32, seed: u64) {
+fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t_in: f32, t: f32, seed: u64, zoom: f32) {
     let th = theme();
     let (x, y, w, h) = st.pic;
     let (iw, ih) = (img.width() as f32, img.height() as f32);
@@ -1136,7 +1136,7 @@ fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t_in: f32, t: f32, s
     let step = (t * 7.0) as u64;
     let j = |n: u64| if boil { ((step * 7919 + n * 104_729 + seed) % 1000) as f32 / 500.0 - 1.0 } else { 0.0 };
     let framed = th.composition == "frame";
-    let cover = (w / iw).max(h / ih) * if boil { 1.02 } else { 1.0 } * (1.0 + 0.10 * rest);
+    let cover = (w / iw).max(h / ih) * if boil { 1.02 } else { 1.0 } * (1.0 + 0.10 * rest) * zoom;
     let quality = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
     // a cropped picture keeps the upper part, where the subject is
     let (tx, ty) = ((w - iw * cover) / 2.0 + j(1) * 3.0, (h - ih * cover) * 0.38 + j(2) * 3.0);
@@ -1181,7 +1181,9 @@ fn fit(font: &FontRef, size: f32, s: &str, max_w: f32, max_lines: usize) -> f32 
 fn poster_text(ctx: &mut Ctx, font: &FontRef, size: f32, cx: f32, top: f32, max_w: f32, s: &str, highlight: &str, outline: bool) {
     let z = fit(font, size, s, max_w, 2);
     if outline {
-        let o = theme().caption_outline;
+        // always the opposite of the letters, whatever the palette
+        let t = pal().white;
+        let o = if luma([t.0, t.1, t.2]) > 140.0 { [0x12, 0x12, 0x16] } else { [0xFF, 0xFF, 0xFF] };
         let d = z * 0.055;
         for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d), (-d, -d), (d, d), (-d, d), (d, -d), (0.0, d * 2.0)] {
             draw_text_block(ctx, font, z, cx + dx, top + dy, max_w, s, Rgb(o[0], o[1], o[2]), "");
@@ -1231,12 +1233,25 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
         full_scene
     };
     if has_pic {
-        let half = if shots.len() > 1 { dur * 0.5 } else { f32::MAX };
-        let second = t >= half;
-        if second {
-            draw_picture(&mut pix, &shots[0], &st, 9.0, t, seed);
+        // a change of shot every ~3 s: first picture, second picture, then closer on the first one
+        let cuts = if dur > 6.0 { 3 } else { shots.len().min(2) };
+        let each = dur / cuts as f32;
+        let n = ((t / each) as usize).min(cuts - 1);
+        let shot = |n: usize| -> (&Pixmap, f32) {
+            match (n, shots.len()) {
+                (0, _) => (&shots[0], 1.0),
+                (1, 1) => (&shots[0], 1.28),
+                (1, _) => (&shots[1], 1.0),
+                (_, 1) => (&shots[0], 1.0),
+                _ => (&shots[0], 1.28),
+            }
+        };
+        if n > 0 {
+            let (img, zoom) = shot(n - 1);
+            draw_picture(&mut pix, img, &st, 9.0, t, seed, zoom);
         }
-        draw_picture(&mut pix, if second { &shots[1] } else { &shots[0] }, &st, if second { t - half } else { t }, t, seed + second as u64);
+        let (img, zoom) = shot(n);
+        draw_picture(&mut pix, img, &st, t - n as f32 * each, t, seed + n as u64, zoom);
         if th.composition == "full" {
             shade(&mut pix, 0.0, 500.0, 0.62, 0.0);
             shade(&mut pix, 1180.0, H as f32, 0.0, 0.72);

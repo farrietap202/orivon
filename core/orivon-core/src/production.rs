@@ -1823,7 +1823,9 @@ pub async fn run_full_production(
     crate::operation::checkpoint()?;
     // Pictures come from the local engine; if it lives in another Orivon folder, use it from there.
     crate::operation::stage("Dirección de arte", "Buscando el generador de imágenes");
-    crate::visuals::ensure_image_engine(workspace_dir).await;
+    if crate::visuals::get_config(db).local_ai_enabled {
+        crate::visuals::ensure_image_engine(workspace_dir).await;
+    }
     // Every episode gets its own look: drawing style, protagonist, world, palette, type, captions.
     crate::operation::stage("Dirección de arte", "El director creativo inventa un mundo nuevo para este video");
     let has_images = crate::visuals::can_illustrate(db, workspace_dir);
