@@ -162,6 +162,16 @@ input, select, textarea {
   color: var(--text);
   font-size: 13px;
 }
+/* check boxes and radios sit next to their text instead of taking the whole row */
+input[type="checkbox"], input[type="radio"] {
+  width: auto;
+  padding: 0;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+}
+input[type="range"] {
+  padding: 0;
+}
 @keyframes pulseRing {
   0% { transform: scale(0.92); opacity: 0.7; }
   50% { transform: scale(1.06); opacity: 1; }
