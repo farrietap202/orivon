@@ -42,7 +42,7 @@ pub const STYLES: &[Style] = &[
     Style { id: "photo", label: "Foto cinematográfica", prompt: "Cinematic realistic photograph, dramatic low-key lighting, 35mm lens, shallow depth of field, tactile detail", palettes: &["tinta", "petroleo", "atardecer"], fonts: &["anton", "poppins"], surfaces: &["none", "bar"], compositions: &["full", "split"], captions: &["outline", "box"], motion: "still" },
     Style { id: "pixel", label: "Videojuego pixel art", prompt: "Detailed 16-bit pixel art game scene, crisp pixels, limited palette, side-scrolling adventure look, glowing lights", palettes: &["arcade", "azul_noche"], fonts: &["archivo"], surfaces: &["bar", "comic"], compositions: &["poster", "frame"], captions: &["box", "pill"], motion: "still" },
     Style { id: "felt", label: "Muñecos de fieltro", prompt: "Needle-felted wool puppets in a handmade fabric set, fuzzy fibres, buttons and stitches, cosy warm lighting, stop-motion look", palettes: &["lavanda", "mandarina", "bosque"], fonts: &["titan", "patrick"], surfaces: &["sticker", "paper"], compositions: &["full", "frame"], captions: &["outline", "box"], motion: "boil" },
-    Style { id: "retro", label: "Afiche años 50", prompt: "Mid-century modern 1950s poster illustration, simplified stylised shapes, limited screen-print colours, slight ink misregistration", palettes: &["mostaza", "crema"], fonts: &["alfa", "archivo"], surfaces: &["flat", "paper"], compositions: &["poster", "frame"], captions: &["box", "outline"], motion: "still" },
+    Style { id: "retro", label: "Afiche años 50", prompt: "Mid-century modern 1950s editorial illustration, simplified stylised shapes, limited screen-print colours, slight ink misregistration", palettes: &["mostaza", "crema"], fonts: &["alfa", "archivo"], surfaces: &["flat", "paper"], compositions: &["poster", "frame"], captions: &["box", "outline"], motion: "still" },
     Style { id: "chalk", label: "Tiza en pizarra", prompt: "White and coloured chalk drawing on a dark blackboard, smudged chalk dust, hand-sketched lines, playful classroom doodle", palettes: &["pizarra", "tinta"], fonts: &["patrick"], surfaces: &["none", "bar"], compositions: &["full", "poster"], captions: &["marker", "outline"], motion: "boil" },
 ];
 
@@ -416,7 +416,7 @@ pub fn illustration_prompt(look: &Look, scene: &str, index: usize, second_shot: 
         "poster" => "main subject centred, some empty space at the very top",
         _ => "main subject centred, simple uncluttered top area",
     };
-    format!("{}. {shot}: {what}. Setting: {}. Colours: {colours}. Vertical 9:16 frame, {place}. Wordless picture without any writing, no text, no letters, no logos, no watermark.", st.prompt, look.world)
+    format!("{}. {shot}: {what}. Setting: {}. Colours: {colours}. Vertical 9:16 frame, {place}. Full-bleed artwork filling the whole frame edge to edge, no border, no margin, no frame. Wordless picture without any writing, no text, no letters, no logos, no watermark.", st.prompt, look.world)
 }
 
 #[cfg(test)]

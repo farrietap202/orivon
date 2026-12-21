@@ -193,6 +193,11 @@ fn test_vault_vector_store_and_autonomous_tick() {
     let mut tcfg = orivon_core::trends::get_config(&pool);
     tcfg.enabled = false;
     orivon_core::trends::set_config(&pool, &tcfg, "test").unwrap();
+    // nor the image engine or photos of this computer: minutes of GPU, or a 7 GB download
+    let mut vcfg = orivon_core::visuals::get_config(&pool);
+    vcfg.local_ai_enabled = false;
+    vcfg.photos_enabled = false;
+    orivon_core::visuals::set_config(&pool, &vcfg, "test").unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let tick = rt
         .block_on(autonomous_loop::run_autonomous_tick(&pool, dir.path(), true))

@@ -1506,6 +1506,11 @@ async fn draft_with_skill(
             }
         }
     }
+    for b in &mut parsed.blocks {
+        b.voz = crate::skill_check::remove_tics(&crate::skill_check::fix_articles(&b.voz));
+    }
+    crate::skill_check::align_items(title, &mut parsed);
+    text = crate::skill_check::to_text(&parsed);
     let scenes = scenes_from_script(&parsed, title, engine);
     if scenes.len() < 3 {
         return None;
@@ -1621,8 +1626,9 @@ fn pick_format(db: &DbPool, title: &str, skill_prompt: &str) -> String {
 fn word_range(targets: &serde_json::Value) -> (usize, usize) {
     let g = |k: &str| targets.pointer(&format!("/guion/palabras_por_60s/{k}")).and_then(|v| v.as_f64());
     let (min, max) = (g("min").unwrap_or(170.0), g("max").unwrap_or(202.0));
-    // aim inside the measured range, with a margin under the top
-    ((min + 5.0).round() as usize, (max - 7.0).max(min + 10.0).round() as usize)
+    // The narrators of the reference reels speak at ~207 words/min; a synthetic voice is only clear
+    // up to ~160. Aim at the low end of the range so the episode still lasts about a minute.
+    (min.round() as usize, (min + 10.0).min(max).round() as usize)
 }
 
 /// Asks the writer to shorten every VOZ to its time budget (3 words per second of its block).
@@ -1745,17 +1751,23 @@ pub fn scenes_from_script(p: &crate::skill_check::ParsedScript, title: &str, eng
 
 /// Generates Kling clips for the first `clips_per_video` scenes when Kling is enabled.
 /// Failures (budget, credentials, timeouts) are logged and the scene keeps its animated still.
-pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &mut [SceneSpec]) -> Vec<String> {
+pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &mut [SceneSpec], look: &crate::art_direction::Look) -> Vec<String> {
     let cfg = crate::kling::get_config(db);
     let mut notes = Vec::new();
     let batch = Uuid::new_v4().simple().to_string()[..10].to_string();
     let kling_on = cfg.enabled && crate::kling::credentials_set(workspace_dir);
     for scene in scenes.iter_mut().take(if kling_on { cfg.clips_per_video as usize } else { 0 }) {
         let out = workspace_dir.join("clips").join(&batch).join(format!("scene_{}.mp4", scene.index));
-        let prompt = format!(
-            "{}. Photorealistic, cinematic lighting, smooth camera motion, no text, no captions, no logos. Topic: {title}",
-            scene.visual_prompt.trim_end_matches('.')
-        );
+        // same drawing style, hero and colours as the rest of the episode
+        let prompt = if crate::visuals::get_config(db).style == "motion2d" {
+            let idea = if scene.visual_prompt.contains("HERO") { scene.visual_prompt.clone() } else { format!("HERO, {}", scene.visual_prompt) };
+            format!("{} The scene is animated with lively character motion and a smooth camera. Topic: {title}", crate::art_direction::illustration_prompt(look, &idea, scene.index as usize, false))
+        } else {
+            format!(
+                "{}. Photorealistic, cinematic lighting, smooth camera motion, no text, no captions, no logos. Topic: {title}",
+                scene.visual_prompt.trim_end_matches('.')
+            )
+        };
         match crate::kling::generate_clip(db, workspace_dir, None, Some(scene.index), &prompt, &out).await {
             Ok(p) => {
                 scene.clip_path = Some(p.to_string_lossy().to_string());
@@ -1826,7 +1838,7 @@ pub async fn run_full_production(
         .map(|d| d.scenes.clone())
         .unwrap_or_else(|| build_unique_fallback_scenes(title, engine, language));
     crate::operation::stage("Escenas", "Director de arte y animación de escenas");
-    let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes).await;
+    let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes, &look).await;
     clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes, &look).await);
     crate::operation::checkpoint()?;
     crate::operation::stage("Voz y montaje", "Narración, subtítulos, música y render final");

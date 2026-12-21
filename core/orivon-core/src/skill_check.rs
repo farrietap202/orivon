@@ -213,6 +213,95 @@ pub fn prose_problems(voz: &str) -> Vec<String> {
     out
 }
 
+/// Small models slip on the article of masculine words that look feminine and the other way round
+/// ("la insomnio", "la problema", "el mano"). A closed list, so nothing correct is touched.
+pub fn fix_articles(voz: &str) -> String {
+    const MASC: [&str; 16] = ["insomnio", "problema", "sistema", "tema", "programa", "día", "mapa", "planeta", "idioma", "clima", "síntoma", "dilema", "truco", "sueño", "cerebro", "descanso"];
+    const FEM: [&str; 8] = ["mano", "foto", "moto", "noche", "leche", "llave", "clave", "mente"];
+    let core = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let toks: Vec<&str> = voz.split(' ').collect();
+    let mut out: Vec<String> = toks.iter().map(|w| w.to_string()).collect();
+    for i in 0..toks.len().saturating_sub(1) {
+        let next = core(toks[i + 1]);
+        let to = match toks[i] {
+            "la" if MASC.contains(&next.as_str()) => "el",
+            "La" if MASC.contains(&next.as_str()) => "El",
+            "una" if MASC.contains(&next.as_str()) => "un",
+            "Una" if MASC.contains(&next.as_str()) => "Un",
+            "el" if FEM.contains(&next.as_str()) => "la",
+            "El" if FEM.contains(&next.as_str()) => "La",
+            "un" if FEM.contains(&next.as_str()) => "una",
+            "Un" if FEM.contains(&next.as_str()) => "Una",
+            _ => continue,
+        };
+        out[i] = to.into();
+    }
+    // "de el" / "a el" appear when the article above was corrected
+    out.join(" ").replace(" de el insomnio", " del insomnio").replace(" a el insomnio", " al insomnio")
+}
+
+/// Drops the tics that add nothing ("…hoy mismo", "permanentemente hoy") when the sentence stays whole.
+pub fn remove_tics(voz: &str) -> String {
+    const TICS: [&str; 8] = [" hoy mismo", " ahora mismo", " en este momento", " de forma inmediata", " hoy en día", " sin duda alguna", " en todo momento", " ahora ya"];
+    let mut out: Vec<String> = Vec::new();
+    for s in sentences(voz) {
+        let mut t = s.clone();
+        for tic in TICS {
+            // Spanish lower-casing keeps byte lengths for these letters; guard anyway
+            let low = t.to_lowercase();
+            if low.len() != t.len() {
+                break;
+            }
+            if let Some(i) = low.find(tic) {
+                let after = low[i + tic.len()..].chars().next();
+                let cut = format!("{}{}", &t[..i], &t[i + tic.len()..]);
+                if after.map(|c| !c.is_alphanumeric()).unwrap_or(true) && words(&cut).len() >= 4 {
+                    t = cut;
+                }
+            }
+        }
+        for (a, b) in [("mente hoy.", "mente."), ("mente ahora.", "mente.")] {
+            if t.ends_with(a) {
+                t = format!("{}{b}", &t[..t.len() - a.len()]);
+            }
+        }
+        out.push(t);
+    }
+    if out.is_empty() { voz.to_string() } else { out.join(" ") }
+}
+
+/// Can this narration teach the writer? Old episodes with read-aloud directions, broken sentences
+/// or filler must not be imitated.
+pub fn is_clean_prose(voz: &str) -> bool {
+    let low = voz.to_lowercase();
+    !FILLER.iter().any(|f| low.contains(f))
+        && prose_problems(voz).is_empty()
+        && !["píldora", "zoom", "subtítulo", "[", "vorti", "fondo azul"].iter().any(|d| low.contains(d))
+}
+
+/// Items are announced with the word of the title: "4 errores…" → "Error uno.", never "Manía uno.".
+pub fn align_items(title: &str, script: &mut ParsedScript) {
+    const NOUNS: [(&str, &str); 16] = [
+        ("errores", "Error"), ("trucos", "Truco"), ("señales", "Señal"), ("hábitos", "Hábito"), ("mentiras", "Mentira"), ("razones", "Razón"),
+        ("mitos", "Mito"), ("consejos", "Consejo"), ("manías", "Manía"), ("frases", "Frase"), ("trampas", "Trampa"), ("secretos", "Secreto"),
+        ("gastos", "Gasto"), ("pasos", "Paso"), ("ideas", "Idea"), ("herramientas", "Herramienta"),
+    ];
+    const ORD: [&str; 7] = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete"];
+    let low = title.to_lowercase();
+    let noun = low.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
+    for b in &mut script.blocks {
+        let mut it = b.voz.splitn(3, ' ');
+        let (Some(a), Some(n)) = (it.next(), it.next()) else { continue };
+        let rest = it.next().unwrap_or("").to_string();
+        let known = NOUNS.iter().any(|(_, s)| *s == a) || a == "Número";
+        if !known || !ORD.contains(&n.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()) {
+            continue;
+        }
+        let word = noun.unwrap_or(if a == "Manía" && !low.contains("manía") { "Número" } else { a });
+        b.voz = format!("{word} {n} {rest}").trim().to_string();
+    }
+}
+
 fn seconds(t: &str) -> Option<f64> {
     let t = t.trim().replace(',', ".");
     if let Some((m, s)) = t.split_once(':') {
@@ -659,6 +748,23 @@ pub fn retime(script: &ParsedScript, spans: &[(usize, f64, f64)], total: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_language_slips_are_repaired() {
+        assert_eq!(fix_articles("para evitar la insomnio crónico. La noche y la mano"), "para evitar el insomnio crónico. La noche y la mano");
+        assert_eq!(fix_articles("Tiene una problema en el mano"), "Tiene un problema en la mano");
+        assert_eq!(remove_tics("¿Y si tu batería durara el doble hoy mismo? Daña las celdas permanentemente hoy. Empieza hoy mismo."), "¿Y si tu batería durara el doble? Daña las celdas permanentemente. Empieza hoy mismo.");
+        assert_eq!(remove_tics("Hoy mismito lo dejo hecho."), "Hoy mismito lo dejo hecho.");
+        assert!(!is_clean_prose("Píldora magenta: COMISIONES. Tu banco cobra."));
+        assert!(is_clean_prose("Tu banco cobra por cada retiro en un cajero ajeno."));
+        let block = |v: &str| Block { voz: v.into(), ..Default::default() };
+        let mut s = ParsedScript { blocks: vec![block("Manía uno. Usas el móvil en la cama."), block("Manía de siempre.")], ..Default::default() };
+        align_items("4 errores que te roban el sueño", &mut s);
+        assert_eq!(s.blocks[0].voz, "Error uno. Usas el móvil en la cama.");
+        assert_eq!(s.blocks[1].voz, "Manía de siempre.");
+        align_items("Lo que tu jefe piensa", &mut s);
+        assert_eq!(s.blocks[0].voz, "Error uno. Usas el móvil en la cama.");
+    }
 
     fn targets() -> Value {
         serde_json::from_str(include_str!("../skills/biblia-reels/assets/objetivos.json")).unwrap()

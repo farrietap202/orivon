@@ -149,6 +149,10 @@ impl ScriptExample {
     fn script_text(&self) -> String {
         self.narration.join("\n")
     }
+    /// Only well written episodes are shown to the writer, unless the owner loved them.
+    fn teaches_well(&self) -> bool {
+        self.owner_stars.map(|s| s >= 4).unwrap_or(false) || crate::skill_check::is_clean_prose(&self.narration.join(" "))
+    }
 }
 
 fn critic_of(proj: &ProductionProject) -> Option<&serde_json::Value> {
@@ -577,7 +581,7 @@ pub fn similar_strong_examples(db: &DbPool, topic: &str, n: usize) -> Vec<Script
     let all = list_examples(db, 300).unwrap_or_default();
     let strong: Vec<&ScriptExample> = all
         .iter()
-        .filter(|e| e.strength() >= 75.0 && e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high"))
+        .filter(|e| e.strength() >= 75.0 && e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high") && e.teaches_well())
         .collect();
     if strong.is_empty() {
         return vec![];
@@ -636,7 +640,8 @@ pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
 pub fn local_model_system_prompt(rules: &[PlaybookRule]) -> String {
     format!(
         "Eres el guionista de la casa de un canal de videos cortos verticales (25-60 s). \
-         Escribes en español neutro, claro, cercano y atrapante; cada escena aporta algo nuevo; sin exageraciones falsas.\n\
+         Escribes en español neutro, claro, cercano y atrapante; cada escena aporta algo nuevo; sin exageraciones falsas. \
+         Frases completas y naturales, como quien se lo cuenta a un amigo; sin muletillas («hoy mismo», «ahora mismo») y sin cifras inventadas.\n\
          Reglas aprendidas por la empresa:\n{}",
         if rules.is_empty() { "- (todavía ninguna)".into() } else { playbook_text(rules) }
     )
@@ -649,7 +654,7 @@ pub async fn build_local_model(db: &DbPool) -> Result<String> {
     let rules = playbook(db, false)?;
     let system = local_model_system_prompt(&rules);
     let mut examples = list_examples(db, 200)?;
-    examples.retain(|e| e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high"));
+    examples.retain(|e| e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high") && e.teaches_well());
     examples.sort_by(|a, b| b.strength().partial_cmp(&a.strength()).unwrap_or(std::cmp::Ordering::Equal));
     let mut messages = Vec::new();
     for e in examples.iter().filter(|e| e.strength() >= 75.0).take(3) {

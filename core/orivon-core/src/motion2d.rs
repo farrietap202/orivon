@@ -1102,6 +1102,29 @@ fn widget_height(f: &FontRef, s: &CardScene) -> f32 {
 
 /// Draws the picture inside its rectangle (cover crop) with its entrance (a 6-frame whip from a
 /// side) and, for hand-made styles, the stop-motion jitter. Never a slow zoom.
+/// Some styles come with the margin of a printed sheet. When at least three sides show the same
+/// plain band, it is cut off (never more than 9 % per side).
+fn trim_margin(img: Pixmap) -> Pixmap {
+    let (w, h) = (img.width(), img.height());
+    let px = |x: u32, y: u32| img.pixel(x, y).map(|p| [p.red() as i32, p.green() as i32, p.blue() as i32]).unwrap_or([0; 3]);
+    let paper = px(2, h / 2);
+    let same = |c: [i32; 3]| (0..3).all(|i| (c[i] - paper[i]).abs() < 26);
+    let col = |x: u32| (0..h).step_by(6).filter(|y| same(px(x, *y))).count() * 100 >= (h as usize / 6) * 96;
+    let row = |y: u32| (0..w).step_by(6).filter(|x| same(px(*x, y))).count() * 100 >= (w as usize / 6) * 96;
+    let (mx, my) = (w * 9 / 100, h * 9 / 100);
+    let l = (0..mx).take_while(|x| col(*x)).count() as u32;
+    let r = (0..mx).take_while(|x| col(w - 1 - x)).count() as u32;
+    let t = (0..my).take_while(|y| row(*y)).count() as u32;
+    let b = (0..my).take_while(|y| row(h - 1 - y)).count() as u32;
+    if [l, r, t, b].iter().filter(|m| **m >= w / 80).count() < 3 {
+        return img;
+    }
+    // a few pixels more: the edge of the print is rough
+    let e = w / 100;
+    let rect = tiny_skia::IntRect::from_xywh((l + e) as i32, (t + e) as i32, w - l - r - 2 * e, h - t - b - 2 * e);
+    rect.and_then(|r| img.clone_rect(r)).unwrap_or(img)
+}
+
 fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t_in: f32, t: f32, seed: u64) {
     let th = theme();
     let (x, y, w, h) = st.pic;
@@ -1265,6 +1288,14 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
     if let (true, Some((y, size))) = (has_pic && (is_title || th.composition == "poster"), st.headline) {
         let text = if scene.layout == "character" && !scene.say.is_empty() { &scene.say } else { &full_scene.headline };
         let own_band = matches!(th.composition.as_str(), "poster" | "split" | "frame");
+        // split: the lower band belongs to the headline, so it fills it instead of leaving it empty
+        let (y, size) = if th.composition == "split" {
+            let z = fit(&fonts.xb, 132.0, text, 960.0, 2);
+            let lines = wrap(&fonts.xb, z, text, 960.0).len().clamp(1, 2) as f32;
+            (1250.0 + ((400.0 - lines * z * 1.2) / 2.0).max(10.0), z)
+        } else {
+            (y, size)
+        };
         FX.with(|c| c.set(FrameFx { fade: fade.powf(0.7), scale: 1.0, dy: 0.0 }));
         with_layer(&mut pix, t, 0.0, (cx, y + size), |c| poster_text(c, &fonts.xb, size, cx, y, 960.0, text, &scene.highlight, !own_band));
         if scene.layout == "stamp" {
@@ -1498,7 +1529,7 @@ pub fn render_scene_clip(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, 
 
 /// Renders a scene clip, optionally over one or two PNG illustrations (shots).
 pub fn render_scene_clip_with(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path, illustrations: &[PathBuf]) -> Result<PathBuf> {
-    let shots: Vec<Pixmap> = illustrations.iter().filter_map(|p| Pixmap::load_png(p).ok()).collect();
+    let shots: Vec<Pixmap> = illustrations.iter().filter_map(|p| Pixmap::load_png(p).ok()).map(trim_margin).collect();
     let frames_dir = work_dir.join(format!("frames_{seed}"));
     let _ = std::fs::remove_dir_all(&frames_dir);
     std::fs::create_dir_all(&frames_dir)?;
@@ -1592,5 +1623,30 @@ mod tests {
         assert_eq!(s.mood, "worried");
         let k: CardScene = serde_json::from_value(serde_json::json!({"layout":"counter","number":"1.000"})).unwrap();
         assert_eq!(k.number, 1000.0);
+    }
+}
+
+#[cfg(test)]
+mod margin_tests {
+    use super::*;
+
+    #[test]
+    fn printed_margins_are_cut_and_full_pictures_are_not() {
+        let mut p = Pixmap::new(768, 1344).unwrap();
+        p.fill(Color::from_rgba8(250, 240, 215, 255));
+        assert_eq!(trim_margin(p.clone()).width(), 768 - 2 * 69 - 14, "plain sheet: at most 9 % per side");
+        // art with a 40 px margin
+        let mut paint = Paint::default();
+        paint.set_color(Color::from_rgba8(30, 80, 120, 255));
+        p.fill_rect(tiny_skia::Rect::from_xywh(40.0, 40.0, 688.0, 1264.0).unwrap(), &paint, Transform::identity(), None);
+        let t = trim_margin(p);
+        assert!(t.width() <= 688 && t.width() > 660 && t.height() <= 1264, "{}x{}", t.width(), t.height());
+        // no margin: untouched
+        let mut q = Pixmap::new(768, 1344).unwrap();
+        for i in 0..20 {
+            paint.set_color(Color::from_rgba8(10 * i as u8, 90, 200 - 9 * i as u8, 255));
+            q.fill_rect(tiny_skia::Rect::from_xywh(i as f32 * 39.0, 0.0, 39.0, 1344.0).unwrap(), &paint, Transform::identity(), None);
+        }
+        assert_eq!(trim_margin(q).width(), 768);
     }
 }

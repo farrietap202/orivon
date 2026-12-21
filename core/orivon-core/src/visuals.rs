@@ -1056,7 +1056,7 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
          usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice el protagonista, máx 10 palabras); \
          badge (1-3 letras, opcional); keyword (solo cta: la palabra a comentar); illustration (EN INGLÉS, máx 30 palabras: UNA acción concreta y exagerada que muestre LITERALMENTE lo que dice la frase, con objetos \
          reconocibles; escribe HERO donde salga el protagonista, sin describirlo; ej. \"HERO drowning in a tsunami of unpaid bills, holding a tiny umbrella\").\n\
-         Cada ilustración es distinta: cambia la acción, los objetos y el lugar dentro del escenario; alterna escenas con HERO y planos de objetos. Si otra guía o regla menciona colores, fondos o mascotas fijas, manda la dirección de arte de este episodio. Nada de gente mirando una pantalla.\n\
+         Cada ilustración es distinta: cambia la acción, los objetos y el lugar dentro del escenario. HERO sale en TODAS y es el único personaje: nunca inventes otras personas. Si otra guía o regla menciona colores, fondos o mascotas fijas, manda la dirección de arte de este episodio. Nada de gente mirando una pantalla.\n\
          Todo texto visible (headline, subtitle, items, left, right, unit, say) va en español natural, sin palabras en inglés. \
          Cada escena DEBE llevar illustration.\n\
          Responde SOLO JSON: {{\"scenes\":[{{\"n\":1,\"layout\":\"...\",\"headline\":\"...\",\"highlight\":\"...\",\"illustration\":\"...\"}}]}}{}",
@@ -1277,7 +1277,14 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
     let mut illus: std::collections::HashMap<usize, Vec<PathBuf>> = std::collections::HashMap::new();
     let prompt_of = |i: usize| -> String {
         let p = if cards[i].illustration.trim().is_empty() { scenes[i].visual_prompt.trim() } else { cards[i].illustration.trim() };
-        if p.is_empty() { format!("HERO reacting to: {}", scenes[i].narration) } else { p.to_string() }
+        if p.is_empty() {
+            format!("HERO reacting to: {}", scenes[i].narration)
+        } else if p.contains("HERO") {
+            p.to_string()
+        } else {
+            // without the protagonist the engine invents a different person in every scene
+            format!("HERO, the only character of the picture, in this scene: {p}")
+        }
     };
     let wanted: Vec<usize> = (0..scenes.len()).filter(|i| scenes[*i].clip_path.is_none()).collect();
     if cfg.local_ai_enabled && local_ai_ready(ws) {

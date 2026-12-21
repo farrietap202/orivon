@@ -43,7 +43,7 @@ impl Default for MediaConfig {
             tts_engine: "auto".into(),
             // recognised with more confidence than the "claude" voice in our listening tests
             piper_voice: "es_MX-ald-medium".into(),
-            speech_length_scale: 0.97,
+            speech_length_scale: 0.93,
             karaoke_captions: true,
             music_enabled: true,
             music_volume: 0.22,

@@ -251,20 +251,41 @@ fn update_job(db: &DbPool, id: &str, task_id: &str, status: &str, video: Option<
 // Generation
 // ---------------------------------------------------------------------------------------------
 
-async fn create_text_to_video(cfg: &KlingConfig, auth: &str, prompt: &str) -> Result<String> {
-    let body = serde_json::json!({
+/// Request body. Orivon mixes its own narration and music (the clip's sound is dropped at render),
+/// so audio is asked "off" where the model allows it; newer models always make sound and reject
+/// the field, so there it is left out.
+fn request_body(cfg: &KlingConfig, prompt: &str, silent: bool) -> serde_json::Value {
+    let mut body = serde_json::json!({
         "prompt": prompt,
         "settings": {
             "resolution": cfg.resolution,
             "aspect_ratio": cfg.aspect_ratio,
-            "duration": cfg.duration_sec,
-            // Narration and music are mixed by Orivon.
-            "audio": "off"
+            "duration": cfg.duration_sec
         },
         "options": {"watermark_info": {"enabled": false}}
     });
+    if silent {
+        body["settings"]["audio"] = "off".into();
+    }
+    body
+}
+
+fn rejects_silent(error: &str) -> bool {
+    let e = error.to_lowercase();
+    e.contains("audio") && e.contains("not supported")
+}
+
+async fn create_text_to_video(cfg: &KlingConfig, auth: &str, prompt: &str) -> Result<String> {
+    // a rejected request costs nothing, so asking again without the field is free
+    match submit(cfg, auth, &request_body(cfg, prompt, !cfg.model.contains("4."))).await {
+        Err(e) if rejects_silent(&e.to_string()) => submit(cfg, auth, &request_body(cfg, prompt, false)).await,
+        r => r,
+    }
+}
+
+async fn submit(cfg: &KlingConfig, auth: &str, body: &serde_json::Value) -> Result<String> {
     let url = format!("{BASE_URL}/text-to-video/{}", cfg.model);
-    let resp = client()?.post(&url).bearer_auth(auth).json(&body).send().await?;
+    let resp = client()?.post(&url).bearer_auth(auth).json(body).send().await?;
     let status = resp.status();
     let v: serde_json::Value = resp.json().await.unwrap_or_default();
     let code_ok = v.get("code").and_then(|c| c.as_i64()).map(|c| c == 0).unwrap_or(true);
@@ -407,4 +428,18 @@ pub async fn test_credentials(workspace_dir: &Path) -> Result<String> {
         anyhow::bail!("{}", api_error(&v, status));
     }
     Ok(format!("Kling accepted the credentials (HTTP {})", status.as_u16()))
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn audio_field_is_left_out_when_the_model_rejects_it() {
+        let cfg = KlingConfig { model: "kling-4.0".into(), ..Default::default() };
+        assert_eq!(request_body(&cfg, "x", true)["settings"]["audio"], "off");
+        assert!(request_body(&cfg, "x", false)["settings"].get("audio").is_none());
+        assert!(rejects_silent("Kling HTTP 400 code 1201: audio mode 'off' is not supported by the current model"));
+        assert!(!rejects_silent("Kling HTTP 429 code 1102: Account balance not enough"));
+    }
 }

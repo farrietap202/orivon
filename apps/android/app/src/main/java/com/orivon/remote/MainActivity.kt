@@ -309,18 +309,19 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text(p.optString("title"), fontWeight = FontWeight.Bold)
-                                        Text("Estado: ${p.optString("status")} • Est. Viral: ${p.optDouble("viral_prediction_score")}")
+                                        Text("${statusEs(p.optString("status"))} • Potencial viral: ${p.optDouble("viral_prediction_score", 0.0).toInt()}/100")
                                         Spacer(Modifier.height(6.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            OutlinedButton(onClick = {
+                                            val tight = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
+                                            OutlinedButton(contentPadding = tight, onClick = {
                                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video_16_9"))))
-                                            }) { Text("Video 16:9") }
-                                            OutlinedButton(onClick = {
+                                            }) { Text("Horizontal", maxLines = 1) }
+                                            OutlinedButton(contentPadding = tight, onClick = {
                                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video_9_16"))))
-                                            }) { Text("Vertical 9:16") }
-                                            OutlinedButton(onClick = {
+                                            }) { Text("Vertical", maxLines = 1) }
+                                            OutlinedButton(contentPadding = tight, onClick = {
                                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "audio"))))
-                                            }) { Text("Audio") }
+                                            }) { Text("Audio", maxLines = 1) }
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         OutlinedTextField(
@@ -368,7 +369,7 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text(a.optString("title"), fontWeight = FontWeight.Bold)
                                         Text(a.optString("description"))
-                                        Text("Estado: ${a.optString("status")}")
+                                        Text(statusEs(a.optString("status")))
                                         if (a.optString("status") == "pending") {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Button(onClick = {
@@ -406,7 +407,7 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text(a.optString("title"), fontWeight = FontWeight.Bold)
                                         Text(a.optString("description"))
-                                        Text("Estado: ${a.optString("status")}")
+                                        Text(statusEs(a.optString("status")))
                                         if (a.optString("status") == "pending") {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Button(onClick = {
@@ -582,4 +583,16 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
             }
         )
     }
+}
+
+/** Internal states in plain Spanish. */
+private fun statusEs(s: String): String = when (s) {
+    "qa_approved" -> "Aprobado por calidad"
+    "qa_revision_requested" -> "Calidad pidió cambios"
+    "qa_blocked_legal" -> "Bloqueado por revisión legal"
+    "qa_fallback_reserve" -> "En reserva"
+    "pending" -> "Espera tu decisión"
+    "approved" -> "Aprobado"
+    "rejected" -> "Rechazado"
+    else -> s.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
