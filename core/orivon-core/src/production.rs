@@ -1254,6 +1254,7 @@ async fn critique(db: &DbPool, workspace_dir: &Path, title: &str, scenes: &[Scen
             ),
             prompt: format!("Título: {title}\nGuion:\n{}", serde_json::to_string_pretty(&script).unwrap_or_default()),
             want_json: true,
+            schema: None,
         },
     )
     .await;
@@ -1297,6 +1298,7 @@ pub async fn draft_scenes_with_ai(
                     system,
                     prompt,
                     want_json: true,
+                    schema: None,
                 },
             )
             .await;
@@ -1366,6 +1368,7 @@ async fn critique_skill(db: &DbPool, workspace_dir: &Path, title: &str, text: &s
                 if fuera.is_empty() { String::new() } else { format!(", fuera de rango: {}", fuera.join("; ")) }
             ),
             want_json: true,
+            schema: None,
         },
     )
     .await;
@@ -1427,7 +1430,7 @@ async fn draft_with_skill(
             let res = crate::brain::think(
                 db,
                 workspace_dir,
-                crate::brain::BrainRequest { agent_id: "scriptwriter".into(), task: crate::brain::TaskKind::Script, system, prompt, want_json: false },
+                crate::brain::BrainRequest { agent_id: "scriptwriter".into(), task: crate::brain::TaskKind::Script, system, prompt, want_json: false, schema: None },
             )
             .await;
             res.ok.then(|| (res.content.clone(), format!("{}:{}", res.provider, res.model)))
@@ -1482,10 +1485,19 @@ async fn draft_with_skill(
             }
         }
     }
+    // The title promises N things: N items reach the editor, who writes the missing ones.
+    let fitted = |p: &ParsedScript| {
+        let mut p = p.clone();
+        if let Some(n) = promised {
+            crate::skill_check::fit_items(&mut p, n, &sk.targets);
+        }
+        p
+    };
     // Last language pass: complete, natural sentences (small models leave broken ones).
-    if let Some(p2) = polish_spanish(db, workspace_dir, title, &parsed).await {
+    if let Some(mut p2) = polish_spanish(db, workspace_dir, title, &fitted(&parsed)).await {
+        crate::skill_check::drop_empty_items(&mut p2);
         let r2 = check(&p2, &sk.targets);
-        if r2.out_of_range() <= rep.out_of_range() + 1 {
+        if r2.out_of_range() <= rep.out_of_range() + 1 || (keeps_promise(&p2) && !keeps_promise(&parsed)) {
             text = crate::skill_check::to_text(&p2);
             parsed = p2;
             rep = r2;
@@ -1506,9 +1518,10 @@ async fn draft_with_skill(
         if let Some((t2, w2)) = call(p).await {
             let t2 = tighten(&crate::skill_check::plan_times(&t2, &sk.targets));
             let p2 = parse(&t2);
-            let p2 = polish_spanish(db, workspace_dir, title, &p2).await.unwrap_or(p2);
+            let mut p2 = polish_spanish(db, workspace_dir, title, &fitted(&p2)).await.unwrap_or(p2);
+            crate::skill_check::drop_empty_items(&mut p2);
             let r2 = check(&p2, &sk.targets);
-            if p2.blocks.len() >= 3 && r2.out_of_range() <= rep.out_of_range() + 1 {
+            if p2.blocks.len() >= 3 && r2.out_of_range() <= rep.out_of_range() + 1 && (keeps_promise(&p2) || !keeps_promise(&parsed)) {
                 text = crate::skill_check::to_text(&p2);
                 parsed = p2;
                 rep = r2;
@@ -1522,6 +1535,12 @@ async fn draft_with_skill(
         b.voz = crate::skill_check::remove_tics(&crate::skill_check::fix_articles(&b.voz));
     }
     crate::skill_check::align_items(title, &mut parsed);
+    // the call to comment needs a word to write
+    if let Some(b) = parsed.blocks.iter_mut().find(|b| crate::skill_check::kind_of(&b.name) == "cta") {
+        if cta_word(&b.voz).is_none() {
+            b.voz = "Comenta GUÍA y te mando la lista completa para guardarla.".into();
+        }
+    }
     text = crate::skill_check::to_text(&parsed);
     let scenes = scenes_from_script(&parsed, title, engine);
     if scenes.len() < 3 {
@@ -1540,10 +1559,153 @@ async fn draft_with_skill(
     })
 }
 
+/// Tells the draft again in short spoken sentences: the number of sentences of every block is fixed
+/// by a JSON schema, because a small model obeys structure but cannot count words. None when the
+/// answer does not have the asked shape.
+async fn tell_in_sentences(db: &DbPool, workspace_dir: &Path, title: &str, script: &crate::skill_check::ParsedScript) -> Option<crate::skill_check::ParsedScript> {
+    use crate::skill_check::{count_items, join_sentences, kind_of, prose_problems, sentence_plan};
+    if count_items(script) < 2 || crate::operation::cancel_requested() {
+        return None;
+    }
+    crate::operation::stage("Guion", "Editor jefe: frases cortas, con lógica y ejemplos");
+    let plan = sentence_plan(script);
+    let key = |i: usize| format!("b{:02}", i + 1);
+    let mut props = serde_json::Map::new();
+    let mut lines = Vec::new();
+    for (i, b) in script.blocks.iter().enumerate() {
+        let k = plan[i];
+        let min = if kind_of(&b.name) == "gancho" { 55 } else { 20 };
+        props.insert(key(i), serde_json::json!({ "type": "array", "minItems": k, "maxItems": k, "items": { "type": "string", "minLength": min, "maxLength": 110 } }));
+        let draft = if b.voz.trim().is_empty() { "(sin borrador: escribe una cosa NUEVA y verdadera que cumpla el título, distinta de las demás)" } else { b.voz.as_str() };
+        lines.push(format!("{} · {} · {k} frase(s) · borrador: {draft}", key(i), b.name));
+    }
+    let required: Vec<String> = (0..script.blocks.len()).map(key).collect();
+    let res = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "scriptwriter".into(),
+            task: crate::brain::TaskKind::Light,
+            system: "Eres guionista de reels en español latino neutro. Te doy el BORRADOR de un guion con frases largas y torpes. Usa solo sus ideas y escríbelo de nuevo \
+                     para decirlo en voz alta, como se lo contarías a un amigo.\nREGLAS\n\
+                     - Cada elemento es UNA oración corta y completa, de 7 a 12 palabras, con punto final. Nunca copies una frase larga: pártela o dila más simple.\n\
+                     - Todo debe ser verdad y tener lógica: el consejo resuelve justo el problema que acabas de contar. No inventes cifras ni datos.\n\
+                     - Háblale de tú al espectador («tú», «tu», «te»).\n\
+                     - GANCHO: de 11 a 14 palabras, con el número de cosas que promete el título si lo hay.\n\
+                     - ÍTEM: 1.ª frase, el número y la cosa. 2.ª, un ejemplo cotidiano que se pueda ver. 3.ª, la consecuencia o qué hacer.\n\
+                     - GIRO: la 1.ª frase crea intriga («Pero espera, que viene lo más brutal.») y las siguientes REVELAN algo concreto y verdadero.\n\
+                     - CTA: conserva la palabra en mayúsculas. REMATE: una frase corta que cierre la idea del gancho.\n\
+                     EJEMPLO de ítem: [\"Error uno: dejas el celular cargando toda la noche.\", \"Llega al cien por ciento y sigue enchufado horas.\", \"Desconéctalo al ochenta y la batería dura más.\"]"
+                .into(),
+            prompt: format!("Título: {title}\n{}\n\nDevuelve SOLO JSON {{\"b01\":[\"...\"],\"b02\":[\"...\",\"...\"],…}} con la cantidad exacta de frases de cada bloque.", lines.join("\n")),
+            want_json: true,
+            schema: Some(serde_json::json!({ "type": "object", "properties": props, "required": required })),
+        },
+    )
+    .await;
+    if !res.ok {
+        return None;
+    }
+    let j = crate::brain::extract_json(&res.content)?;
+    let mut out = script.clone();
+    let mut changed = 0;
+    let mut said: Vec<String> = Vec::new();
+    for (i, b) in out.blocks.iter_mut().enumerate() {
+        let parts: Vec<String> = j[key(i)].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+        let Some(mut v) = join_sentences(&parts).filter(|_| parts.len() == plan[i]) else { continue };
+        if parts.iter().any(|p| said.iter().any(|s| crate::skill_check::same_sentence(p, s))) {
+            continue;
+        }
+        said.extend(parts);
+        if kind_of(&b.name) == "cta" {
+            // the comment word must survive: it is the one drawn on the button
+            let word = cta_word(&b.voz);
+            if !v.to_lowercase().contains("comenta") || word.as_ref().map(|w| !v.contains(w.as_str())).unwrap_or(false) {
+                continue;
+            }
+            v = v.replacen("COMENTA ", "Comenta ", 1);
+        }
+        if prose_problems(&v).len() <= prose_problems(&b.voz).len() {
+            changed += (b.voz != v) as usize;
+            b.voz = v;
+        }
+    }
+    (changed * 2 > script.blocks.len()).then_some(out)
+}
+
+/// Fact check with the reason first (that is what makes a small model notice "a fridge at 15 °C"):
+/// false or doubtful sentences are replaced by a true one.
+async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mut crate::skill_check::ParsedScript) {
+    use crate::skill_check::{kind_of, prose_problems, same_sentence, sentences, words};
+    if crate::operation::cancel_requested() {
+        return;
+    }
+    crate::operation::stage("Guion", "Verificador de datos: revisa cada afirmación");
+    let list: Vec<(usize, String)> = script
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| matches!(kind_of(&b.name), "item" | "giro" | "promesa" | "otro"))
+        .flat_map(|(i, b)| sentences(&b.voz).into_iter().map(move |s| (i, s)))
+        .take(18)
+        .collect();
+    if list.is_empty() {
+        return;
+    }
+    let key = |i: usize| format!("f{:02}", i + 1);
+    let one = serde_json::json!({ "type": "object", "required": ["a_motivo", "b_correcta", "c_corregida"], "properties": {
+        "a_motivo": { "type": "string", "maxLength": 140 }, "b_correcta": { "type": "boolean" }, "c_corregida": { "type": "string", "maxLength": 110 } } });
+    let props: serde_json::Map<String, serde_json::Value> = (0..list.len()).map(|i| (key(i), one.clone())).collect();
+    let required: Vec<String> = (0..list.len()).map(key).collect();
+    let res = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "scriptwriter".into(),
+            task: crate::brain::TaskKind::Light,
+            system: "Eres verificador de datos de un canal en español. Para cada frase decide si lo que afirma es CORRECTO según el conocimiento general. \
+                     Primero escribe en \"a_motivo\" lo que sabes del tema (máximo 15 palabras) y después \"b_correcta\": true o false. \
+                     Si es falsa, dudosa o trae una cifra inventada, escribe en \"c_corregida\" una frase verdadera de 7 a 12 palabras que ocupe su lugar y conserve su inicio («Paso tres: …»); \
+                     si es correcta, repite la frase. Las bromas, preguntas, ejemplos y opiniones cuentan como correctas. \
+                     Responde SOLO JSON: {\"f01\":{\"a_motivo\":\"...\",\"b_correcta\":true,\"c_corregida\":\"...\"},…}"
+                .into(),
+            prompt: format!("Tema: {title}\n{}", list.iter().enumerate().map(|(i, (_, s))| format!("{}: {s}", key(i))).collect::<Vec<_>>().join("\n")),
+            want_json: true,
+            schema: Some(serde_json::json!({ "type": "object", "properties": props, "required": required })),
+        },
+    )
+    .await;
+    let Some(j) = res.ok.then(|| crate::brain::extract_json(&res.content)).flatten() else { return };
+    for (n, (i, old)) in list.iter().enumerate() {
+        let a = &j[key(n)];
+        let new = crate::skill_check::strip_directions(a["c_corregida"].as_str().unwrap_or("").trim());
+        let len = words(&new).len();
+        let voz = &script.blocks[*i].voz;
+        // a correction that is cut short, repeats another sentence or reads worse is not used
+        let usable = a["b_correcta"] == false && (5..=17).contains(&len) && new.ends_with(['.', '!', '?']) && new != *old
+            && !sentences(voz).iter().any(|s| s != old && same_sentence(s, &new))
+            && prose_problems(&new).len() <= prose_problems(old).len();
+        if usable && voz.contains(old.as_str()) {
+            script.blocks[*i].voz = voz.replacen(old.as_str(), &new, 1);
+        }
+    }
+}
+
+/// "Comenta BANCO y te mando…" → BANCO
+fn cta_word(voz: &str) -> Option<String> {
+    voz.split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string())
+        .find(|w| w.chars().count() >= 3 && w != "COMENTA" && w.chars().all(|c| c.is_uppercase() || c.is_ascii_digit()))
+}
+
 /// Style editor: rewrites each VOZ as complete, natural spoken Spanish. None when the brain does
 /// not answer; a block keeps its text if the correction is empty, much longer/shorter or worse.
 async fn polish_spanish(db: &DbPool, workspace_dir: &Path, title: &str, script: &crate::skill_check::ParsedScript) -> Option<crate::skill_check::ParsedScript> {
     use crate::skill_check::{prose_problems, strip_directions, words};
+    if let Some(mut told) = tell_in_sentences(db, workspace_dir, title, script).await {
+        check_facts(db, workspace_dir, title, &mut told).await;
+        return Some(told);
+    }
     if crate::operation::cancel_requested() {
         return None;
     }
@@ -1570,6 +1732,7 @@ async fn polish_spanish(db: &DbPool, workspace_dir: &Path, title: &str, script: 
                 serde_json::Value::from(blocks)
             ),
             want_json: true,
+            schema: None,
         },
     )
     .await;
@@ -2116,4 +2279,31 @@ pub fn list_projects(db: &DbPool) -> Result<Vec<ProductionProject>> {
     let mut out = Vec::new();
     for r in rows { out.push(r?); }
     Ok(out)
+}
+
+#[cfg(test)]
+mod script_lab {
+    /// Writes scripts with the local AI, without drawing: ORIVON_LAB_WS=<data folder> ORIVON_LAB_TITLES="a|b".
+    #[tokio::test]
+    #[ignore]
+    async fn lab_scripts() {
+        let ws = std::path::PathBuf::from(std::env::var("ORIVON_LAB_WS").unwrap());
+        let db = crate::db::open_database(&ws.join("orivon.db")).unwrap();
+        let sk = crate::skills::primary(&db).expect("primary skill");
+        for title in std::env::var("ORIVON_LAB_TITLES").unwrap().split('|') {
+            let t = std::time::Instant::now();
+            let Some(d) = super::draft_with_skill(&db, &ws, &sk, title, "curiosidades", "local", None).await else {
+                println!("== {title}: SIN GUION");
+                continue;
+            };
+            let s = d.skill.unwrap();
+            println!("== {title} · {} s · {} · crítico {} · skill {} · {} palabras", t.elapsed().as_secs(), s["format"], d.critic.map(|c| c["score"].to_string()).unwrap_or_default(), s["report"]["score"], s["report"]["words"]);
+            for c in s["report"]["checks"].as_array().unwrap().iter().filter(|c| c["verdict"] == "fuera") {
+                println!("   fuera: {} = {}", c["metric"], c["value"]);
+            }
+            for b in s["parsed"]["blocks"].as_array().unwrap() {
+                println!("   {} · {}", b["name"].as_str().unwrap_or(""), b["voz"].as_str().unwrap_or(""));
+            }
+        }
+    }
 }

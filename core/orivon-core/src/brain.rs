@@ -391,6 +391,9 @@ pub struct BrainRequest {
     pub prompt: String,
     /// Ask for a bare JSON answer (providers that support it switch to JSON mode).
     pub want_json: bool,
+    /// JSON schema the local model is forced to follow (small models obey structure, not counts).
+    #[serde(default)]
+    pub schema: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -571,11 +574,11 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
 
 async fn call_local(cfg: &BrainConfig, req: &BrainRequest) -> Result<ProviderAnswer> {
     local_llm::ensure_ollama().await;
-    let mut r = local_llm::generate_local_reasoning_opts("ollama", &cfg.local_model, &req.system, &req.prompt, req.want_json).await;
+    let mut r = local_llm::generate_local_reasoning_opts("ollama", &cfg.local_model, &req.system, &req.prompt, req.want_json, req.schema.as_ref()).await;
     if !r.live_daemon_used && cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME {
         // The house model may have been removed from Ollama: fall back to its base model.
         let base = crate::knowledge::get_config_base_model();
-        r = local_llm::generate_local_reasoning_opts("ollama", &base, &req.system, &req.prompt, req.want_json).await;
+        r = local_llm::generate_local_reasoning_opts("ollama", &base, &req.system, &req.prompt, req.want_json, req.schema.as_ref()).await;
     }
     anyhow::ensure!(r.live_daemon_used, "Ollama not reachable on 127.0.0.1:11434");
     Ok(ProviderAnswer { model: r.model, content: r.content, cost_usd: None })
@@ -955,6 +958,7 @@ pub async fn test_provider(db: &DbPool, workspace_dir: &Path, provider: &str, pr
         system: "Responde en una sola frase corta, en español.".into(),
         prompt: if prompt.trim().is_empty() { "Di hola y qué modelo eres.".into() } else { prompt.to_string() },
         want_json: false,
+        schema: None,
     };
     let mut skipped = Vec::new();
     if let Some(cap) = cfg.daily_cap(provider) {

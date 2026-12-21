@@ -30,6 +30,7 @@ async fn plan_scenes_with_local_brain() {
             system: "You are the art director of a short science video channel. For each numbered narration line, give (a) an English photo search query of 2-4 words naming a concrete, photographable subject, and (b) an English image prompt (one sentence). Answer ONLY JSON: {\"scenes\":[{\"n\":1,\"query\":\"...\",\"prompt\":\"...\"}]}".into(),
             prompt: "Video title: Por qué Saturno tiene anillos\n1. Los anillos de Saturno están hechos de hielo y roca.\n2. Giran alrededor del planeta a gran velocidad.\n".into(),
             want_json: true,
+            schema: None,
         },
     )
     .await;

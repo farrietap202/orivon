@@ -354,6 +354,7 @@ async fn fetch_gemini_research(db: &DbPool, workspace_dir: &Path, charter: &Edit
                 charter.pillars.join(", ")
             ),
             want_json: true,
+            schema: None,
         },
     )
     .await;
@@ -697,6 +698,7 @@ pub async fn refresh(db: &DbPool, workspace_dir: &Path) -> RefreshReport {
                 if past.is_empty() { "(ninguno)".into() } else { past.join("\n") }
             ),
             want_json: true,
+            schema: None,
         },
     )
     .await;
@@ -824,6 +826,7 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
             ),
             prompt: format!("Señales de tendencia observadas (últimas 72 h):\n{listing}\nElige y justifica."),
             want_json: true,
+            schema: None,
         },
     )
     .await;

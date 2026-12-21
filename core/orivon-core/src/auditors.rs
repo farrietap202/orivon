@@ -619,6 +619,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                         system: format!("{}{}\n{AUDIT_FORMAT}", system_for(id), skill_ctx(crate::brain::TaskKind::Critic)),
                         prompt,
                         want_json: true,
+                        schema: None,
                     },
                 )
                 .await;

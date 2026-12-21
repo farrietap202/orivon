@@ -474,6 +474,7 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
                 .into(),
             prompt,
             want_json: true,
+            schema: None,
         },
     )
     .await;

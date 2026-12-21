@@ -261,6 +261,7 @@ pub async fn run_autonomous_tick(
             ),
             prompt: format!("Tema: {topic_title}\nPilar: {pillar}\n{}", trend_brief.as_deref().unwrap_or("")),
             want_json: false,
+            schema: None,
         },
     )
     .await;

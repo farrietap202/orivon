@@ -357,6 +357,7 @@ pub async fn design(db: &DbPool, ws: &Path, title: &str, signature: &str, has_im
                     if used_worlds.is_empty() { "ninguno".into() } else { used_worlds.join("; ") }
                 ),
                 want_json: true,
+                schema: None,
             },
         )
         .await;

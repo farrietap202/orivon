@@ -180,7 +180,9 @@ pub fn strip_directions(voz: &str) -> String {
             _ => {}
         }
     }
-    let kept: Vec<String> = sentences(&flat).into_iter().filter(|s| !is_direction(s)).collect();
+    // "@vortica" on its own is the logo of the last shot, not something to read aloud
+    let handle = |s: &str| s.trim().starts_with('@') && s.split_whitespace().count() <= 2;
+    let kept: Vec<String> = sentences(&flat).into_iter().filter(|s| !is_direction(s) && !handle(s)).collect();
     kept.join(" ")
 }
 
@@ -288,6 +290,83 @@ pub fn promised_items(title: &str) -> Option<usize> {
 
 pub fn count_items(script: &ParsedScript) -> usize {
     script.blocks.iter().filter(|b| kind_of(&b.name) == "item").count()
+}
+
+/// The title promises N things: leaves exactly N item blocks. Extra ones go away; missing ones are
+/// added with an empty VOZ for the editor to write (see 'drop_empty_items').
+pub fn fit_items(script: &mut ParsedScript, n: usize, targets: &Value) {
+    let have = count_items(script);
+    if have == n || have < 2 {
+        return;
+    }
+    if have > n {
+        let mut seen = 0;
+        script.blocks.retain(|b| {
+            seen += usize::from(kind_of(&b.name) == "item");
+            kind_of(&b.name) != "item" || seen <= n
+        });
+    } else if let Some(last) = script.blocks.iter().rposition(|b| kind_of(&b.name) == "item") {
+        for k in 0..n - have {
+            let mut b = Block { name: format!("ÍTEM {}", have + k + 1), kind: "item".into(), ..Default::default() };
+            (b.ini, b.fin) = (script.blocks[last].ini, script.blocks[last].fin);
+            script.blocks.insert(last + 1 + k, b);
+        }
+    }
+    let timed = parse(&plan_times(&to_text(script), targets));
+    if timed.blocks.len() == script.blocks.len() {
+        for (b, t) in script.blocks.iter_mut().zip(timed.blocks) {
+            (b.ini, b.fin) = (t.ini, t.fin);
+        }
+    }
+}
+
+pub fn drop_empty_items(script: &mut ParsedScript) {
+    script.blocks.retain(|b| !b.voz.trim().is_empty());
+}
+
+/// Almost the same sentence twice (a small model that lost its place repeats itself).
+pub fn same_sentence(a: &str, b: &str) -> bool {
+    let (x, y) = (words(&a.to_lowercase()), words(&b.to_lowercase()));
+    let (short, long) = if x.len() <= y.len() { (&x, &y) } else { (&y, &x) };
+    let common = short.iter().filter(|w| long.contains(w)).count();
+    (short.len() >= 4 && common * 10 >= long.len() * 8) || (short.len() >= 7 && common == short.len())
+}
+
+/// How many spoken sentences each block takes (~12 words each) in a 60 s reel of ~175 words.
+pub fn sentence_plan(script: &ParsedScript) -> Vec<usize> {
+    let n = count_items(script).max(1);
+    let mut item = 0;
+    script
+        .blocks
+        .iter()
+        .map(|b| match kind_of(&b.name) {
+            "item" => {
+                item += 1;
+                (10 / n + usize::from(item <= 10 % n)).clamp(1, 3)
+            }
+            "giro" => 2,
+            _ => 1,
+        })
+        .collect()
+}
+
+/// Joins the sentences of a block; None if one is empty, cut short or not spoken text.
+pub fn join_sentences(parts: &[String]) -> Option<String> {
+    let mut out = Vec::new();
+    for p in parts {
+        let t = strip_directions(p.trim());
+        let t = t.trim();
+        if words(t).len() < 3 || t.chars().count() > 125 || t.contains('@') {
+            return None;
+        }
+        // "Sabías que tu nevera…." is a question and has to sound like one
+        if t.to_lowercase().starts_with("sabías que") {
+            out.push(format!("¿{}?", t.trim_end_matches(['.', '?', '!'])));
+            continue;
+        }
+        out.push(if t.ends_with(['.', '!', '?', '…']) { t.to_string() } else { format!("{t}.") });
+    }
+    (!out.is_empty()).then(|| out.join(" "))
 }
 
 /// Items are announced with the word of the title: "4 errores…" → "Error uno.", never "Manía uno.".
@@ -944,6 +1023,37 @@ CHEQUEO: palabras=…";
         assert_eq!(kind_of("ÍTEM 3"), "item");
     }
 
+    #[test]
+    fn items_match_the_promise_and_repeats_are_seen() {
+        let b = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ini: Some(0.0), fin: Some(4.0), ..Default::default() };
+        let base = ParsedScript { blocks: vec![b("GANCHO", "Hola"), b("ÍTEM 1", "uno"), b("ÍTEM 2", "dos"), b("ÍTEM 3", "tres"), b("CTA", "Comenta")], ..Default::default() };
+        let t = serde_json::json!({});
+        let mut more = base.clone();
+        fit_items(&mut more, 5, &t);
+        assert_eq!(more.blocks.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["GANCHO", "ÍTEM 1", "ÍTEM 2", "ÍTEM 3", "ÍTEM 4", "ÍTEM 5", "CTA"]);
+        drop_empty_items(&mut more);
+        assert_eq!(more.blocks.len(), 5);
+        let mut less = base.clone();
+        fit_items(&mut less, 2, &t);
+        assert_eq!(less.blocks.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["GANCHO", "ÍTEM 1", "ÍTEM 2", "CTA"]);
+        assert!(same_sentence("Te mira al móvil y no a los ojos.", "Te mira al móvil y no a los ojos cuando le hablas."));
+        assert!(!same_sentence("Error uno: cargas toda la noche.", "Error dos: usas un cable barato."));
+    }
+    #[test]
+    fn sentences_are_planned_and_joined() {
+        assert_eq!(strip_directions("Ser puntual es la clave. @vortica"), "Ser puntual es la clave.");
+        let b = |n: &str| Block { name: n.into(), ..Default::default() };
+        let mut s = ParsedScript { blocks: vec![b("GANCHO"), b("ÍTEM 1"), b("ÍTEM 2"), b("ÍTEM 3"), b("ÍTEM 4"), b("ÍTEM 5"), b("GIRO"), b("CTA")], ..Default::default() };
+        assert_eq!(sentence_plan(&s), [1, 2, 2, 2, 2, 2, 2, 1]);
+        s.blocks.drain(4..6);
+        assert_eq!(sentence_plan(&s), [1, 3, 3, 3, 2, 1]);
+        s.blocks.insert(1, b("ÍTEM 4"));
+        assert_eq!(sentence_plan(&s), [1, 3, 3, 2, 2, 2, 1]);
+        let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(join_sentences(&v(&["Error uno: cargas toda la noche.", "Desconéctalo al ochenta"])).unwrap(), "Error uno: cargas toda la noche. Desconéctalo al ochenta.");
+        assert!(join_sentences(&v(&["Una frase bien escrita.", ""])).is_none());
+        assert_eq!(join_sentences(&v(&["Sabías que tu nevera gasta más."])).unwrap(), "¿Sabías que tu nevera gasta más?");
+    }
     #[test]
     fn template_times_replace_guessed_ones() {
         let targets = serde_json::json!({ "guion": {

@@ -87,6 +87,7 @@ pub async fn fresh_title(db: &DbPool, ws: &Path, niche: &str, pillars: &[String]
                     if rejected.is_empty() { String::new() } else { format!("Rechazados por repetidos: {}\n", rejected.join(" | ")) },
                 ),
                 want_json: true,
+                schema: None,
             },
         )
         .await;

@@ -933,7 +933,7 @@ pub async fn evolve(db: &DbPool, ws: &Path) -> Option<String> {
     let r = crate::brain::think(
         db,
         ws,
-        crate::brain::BrainRequest { agent_id: "skill_editor".into(), task: TaskKind::Strategy, system, prompt: user, want_json: true },
+        crate::brain::BrainRequest { agent_id: "skill_editor".into(), task: TaskKind::Strategy, system, prompt: user, want_json: true, schema: None },
     )
     .await;
     let v = r.ok.then(|| crate::brain::extract_json(&r.content)).flatten()?;
@@ -991,6 +991,7 @@ async fn guard(db: &DbPool, ws: &Path, prompt: &str, rules: Vec<String>) -> Vec<
             ),
             prompt: listing,
             want_json: true,
+            schema: None,
         },
     )
     .await;

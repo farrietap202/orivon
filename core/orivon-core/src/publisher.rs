@@ -527,6 +527,7 @@ pub async fn generate_metadata(db: &DbPool, ws: &Path, project: &ProductionProje
             ),
             prompt: format!("Título de trabajo: {}\nPilar: {}\nGuion: {}", project.title, project.pillar, short(&narration, 1800)),
             want_json: true,
+            schema: None,
         },
     )
     .await;

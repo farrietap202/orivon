@@ -127,7 +127,7 @@ pub async fn generate_local_reasoning(
     system_prompt: &str,
     user_prompt: &str,
 ) -> LocalLlmResponse {
-    generate_local_reasoning_opts(preferred_provider, model, system_prompt, user_prompt, false).await
+    generate_local_reasoning_opts(preferred_provider, model, system_prompt, user_prompt, false, None).await
 }
 
 /// Same as 'generate_local_reasoning'; with 'want_json' Ollama is forced into JSON mode
@@ -138,6 +138,7 @@ pub async fn generate_local_reasoning_opts(
     system_prompt: &str,
     user_prompt: &str,
     want_json: bool,
+    schema: Option<&serde_json::Value>,
 ) -> LocalLlmResponse {
     let client = reqwest::Client::builder()
         // A cold 7B model load (e.g. right after image generation freed the GPU) can take a while.
@@ -167,7 +168,7 @@ pub async fn generate_local_reasoning_opts(
             ]
         });
         if want_json {
-            body["format"] = serde_json::json!("json");
+            body["format"] = schema.cloned().unwrap_or_else(|| serde_json::json!("json"));
         }
         let mut sent = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await;
         // Preferred model not downloaded yet: answer with the fallback model meanwhile.

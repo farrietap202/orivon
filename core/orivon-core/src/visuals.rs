@@ -833,6 +833,7 @@ pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpe
                 .into(),
             prompt: format!("Video title: {title}\n{listing}"),
             want_json: true,
+            schema: None,
         },
     )
     .await;
@@ -1077,6 +1078,7 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
             system,
             prompt: format!("Video: {title}\n{listing}"),
             want_json: true,
+            schema: None,
         },
     )
     .await;
