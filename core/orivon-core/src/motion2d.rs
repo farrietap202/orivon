@@ -160,7 +160,7 @@ impl CardScene {
     }
 }
 
-fn short_chars(s: &str, n: usize) -> String {
+pub(crate) fn short_chars(s: &str, n: usize) -> String {
     let s = s.trim();
     if s.chars().count() <= n {
         return s.to_string();
@@ -1110,6 +1110,7 @@ fn widget_height(f: &FontRef, s: &CardScene) -> f32 {
 /// Some styles come with the margin of a printed sheet. When at least three sides show the same
 /// plain band, it is cut off (never more than 9 % per side).
 fn trim_margin(img: Pixmap) -> Pixmap {
+    let img = trim_white_bands(img);
     let (w, h) = (img.width(), img.height());
     let px = |x: u32, y: u32| img.pixel(x, y).map(|p| [p.red() as i32, p.green() as i32, p.blue() as i32]).unwrap_or([0; 3]);
     let paper = px(2, h / 2);
@@ -1646,6 +1647,32 @@ mod tests {
     }
 }
 
+/// The model sometimes leaves a blank white strip on one side of a dark picture. A strip counts only
+/// when it ends abruptly: white backgrounds go on into the picture and are left alone.
+fn trim_white_bands(img: Pixmap) -> Pixmap {
+    let (w, h) = (img.width(), img.height());
+    let white = |x: u32, y: u32| img.pixel(x, y).map(|p| p.red() > 236 && p.green() > 236 && p.blue() > 236).unwrap_or(false);
+    let col = |x: u32| (0..h).step_by(6).filter(|y| white(x, *y)).count() * 600 / h as usize;
+    let row = |y: u32| (0..w).step_by(6).filter(|x| white(*x, y)).count() * 600 / w as usize;
+    let band = |len: u32, share: &dyn Fn(u32) -> usize| -> u32 {
+        // skips a thin dark line printed before the strip
+        let max = len * 16 / 100;
+        let Some(start) = (0..len / 50).find(|i| share(*i) >= 60) else { return 0 };
+        let end = (start..max).find(|i| share(*i) < 60).unwrap_or(max);
+        let thick = end - start >= len / 100;
+        let after = (end + len / 100..end + len / 25).map(share).max().unwrap_or(100);
+        if thick && end < max && after < 30 { end + len / 150 } else { 0 }
+    };
+    let l = band(w, &|i| col(i));
+    let r = band(w, &|i| col(w - 1 - i));
+    let t = band(h, &|i| row(i));
+    let b = band(h, &|i| row(h - 1 - i));
+    if l + r + t + b == 0 {
+        return img;
+    }
+    tiny_skia::IntRect::from_xywh(l as i32, t as i32, w - l - r, h - t - b).and_then(|r| img.clone_rect(r)).unwrap_or(img)
+}
+
 #[cfg(test)]
 mod margin_tests {
     use super::*;
@@ -1668,5 +1695,29 @@ mod margin_tests {
             q.fill_rect(tiny_skia::Rect::from_xywh(i as f32 * 39.0, 0.0, 39.0, 1344.0).unwrap(), &paint, Transform::identity(), None);
         }
         assert_eq!(trim_margin(q).width(), 768);
+        // a white strip on top of a dark picture goes away; a white background stays
+        let mut d = Pixmap::new(768, 1344).unwrap();
+        d.fill(Color::from_rgba8(12, 8, 30, 255));
+        paint.set_color(Color::WHITE);
+        d.fill_rect(tiny_skia::Rect::from_xywh(90.0, 0.0, 600.0, 110.0).unwrap(), &paint, Transform::identity(), None);
+        let d = trim_white_bands(d);
+        assert!(d.width() == 768 && (1215..=1234).contains(&d.height()), "{}x{}", d.width(), d.height());
+        let mut s = Pixmap::new(768, 1344).unwrap();
+        s.fill(Color::WHITE);
+        paint.set_color(Color::from_rgba8(200, 40, 60, 255));
+        s.fill_rect(tiny_skia::Rect::from_xywh(200.0, 500.0, 300.0, 844.0).unwrap(), &paint, Transform::identity(), None);
+        assert_eq!(trim_white_bands(s).height(), 1344);
+    }
+
+    /// Prints what would be cut from real pictures: ORIVON_TRIM_DIR=<folder with png>.
+    #[test]
+    fn trim_real_pictures() {
+        let Ok(dir) = std::env::var("ORIVON_TRIM_DIR") else { return };
+        for f in std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().extension().map(|e| e == "png").unwrap_or(false)) {
+            let p = Pixmap::load_png(f.path()).unwrap();
+            let (w, h) = (p.width(), p.height());
+            let t = trim_margin(p);
+            println!("{} {w}x{h} -> {}x{}", f.file_name().to_string_lossy(), t.width(), t.height());
+        }
     }
 }

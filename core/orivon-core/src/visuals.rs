@@ -1195,7 +1195,8 @@ pub fn apply_skill_roles(cards: &mut [crate::motion2d::CardScene], scenes: &[Sce
                 c.layout = "character".into();
                 c.mood = "surprised".into();
                 if c.say.trim().is_empty() {
-                    c.say = s.narration.chars().take(70).collect();
+                    // what fits the balloon, cut between words
+                    c.say = crate::motion2d::short_chars(&s.narration, 70);
                 }
             }
             "cta" => {
