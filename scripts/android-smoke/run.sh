@@ -12,9 +12,11 @@ adb logcat -c
 adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://127.0.0.1:47821 --es token smoke
 sleep 12
 for i in 0 1 2 3 4; do
+  adb shell am force-stop com.orivon.remote
   adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://127.0.0.1:47821 --es token smoke --ei tab $i
   sleep $([ "$i" = 3 ] && echo 25 || echo 8)
   adb exec-out screencap -p > "shots/tab_$i.png"
 done
 adb logcat -d | grep -iE "orivon|chromium|AndroidRuntime" | tail -200 > shots/logcat.txt
+grep -q "GET /api/v1/office" shots/fake-pc.log || { echo "The office tab never opened"; exit 1; }
 node scripts/android-smoke/check-office.mjs shots/tab_3.png
