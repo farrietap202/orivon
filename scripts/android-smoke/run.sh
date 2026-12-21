@@ -8,6 +8,7 @@ node scripts/android-smoke/fake-pc.mjs > shots/fake-pc.log 2>&1 &
 adb reverse tcp:47821 tcp:47821
 adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tee shots/webview.txt
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://127.0.0.1:47821 --es token smoke
 sleep 12

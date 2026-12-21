@@ -110,7 +110,7 @@ fun OperationCard(client: OrivonClient, onMsg: (String) -> Unit) {
                     }
                     Button(
                         enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B), contentColor = Color.White),
                         onClick = { call("/api/v1/operation/stop", "Deteniendo todo…") }
                     ) { Text("■ Detener todo") }
                 }
@@ -250,7 +250,7 @@ fun TestModeCard(client: OrivonClient, onMsg: (String) -> Unit) {
             if (active) {
                 Button(
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B), contentColor = Color.White),
                     onClick = { call("/api/v1/testmode/stop", "Deteniendo el modo prueba…") }
                 ) { Text("■ Detener modo prueba") }
             } else {

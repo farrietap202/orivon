@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   publicDir: false,
   build: {
+    // phones with an old Android System WebView (Android 8-10)
+    target: ['es2018', 'chrome64'],
     outDir: '../android/app/src/main/assets/office',
     emptyOutDir: false,
     lib: {

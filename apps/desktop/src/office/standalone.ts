@@ -36,8 +36,9 @@ const root = document.getElementById('office') as HTMLElement;
 let office: IsoOffice;
 try {
   office = new IsoOffice(root, {
-  lang: (params.get('lang') as Lang) || 'es',
-  compact: true,
+    lang: (params.get('lang') as Lang) || 'es',
+    compact: true,
+    onDrawn: (info) => (window as any).OrivonBridge?.onDrawn?.(info),
     onSelectAgent: (id) => (window as any).OrivonBridge?.onSelect?.(id ?? ''),
   });
   office.start();
@@ -45,6 +46,8 @@ try {
   showError(String(e?.message || e));
   throw e;
 }
+
+window.addEventListener('resize', () => office.refit());
 
 (window as any).orivonOffice = {
   update(snap: OfficeSnapshot | string) {

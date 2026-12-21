@@ -37,6 +37,7 @@ export interface OfficeOptions {
   compact?: boolean; // phone layout: panels collapse into toggles
   onSelectAgent?: (id: string | null) => void;
   onProp?: (id: string) => void;
+  onDrawn?: (info: string) => void; // first frame painted with a real size
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -407,6 +408,7 @@ export class IsoOffice {
   private graphNodes: { x: number; y: number; vx: number; vy: number; r: number; color: string; label: string; kind: string }[] = [];
   private graphEdges: [number, number][] = [];
   private ro: ResizeObserver;
+  private reported = false;
 
   constructor(root: HTMLElement, opts: OfficeOptions = {}) {
     this.root = root;
@@ -474,6 +476,10 @@ export class IsoOffice {
       this.lastFrame = t;
       this.step(dt);
       this.draw();
+      if (!this.reported && this.canvas.clientHeight > 40) {
+        this.reported = true;
+        this.opts.onDrawn?.(`${this.canvas.clientWidth}x${this.canvas.clientHeight}`);
+      }
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -523,9 +529,15 @@ export class IsoOffice {
     if (instant) this.cam = { ...this.camTarget };
   }
 
+  refit() {
+    this.resize();
+  }
+
   private resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const r = this.root.getBoundingClientRect();
+    const box = this.root.getBoundingClientRect();
+    // a host that has not measured the page yet reports 0: use the window instead of a blank canvas
+    const r = { width: box.width > 40 ? box.width : window.innerWidth, height: box.height > 40 ? box.height : window.innerHeight };
     this.canvas.width = Math.max(320, Math.round(r.width * dpr));
     this.canvas.height = Math.max(240, Math.round(r.height * dpr));
     this.canvas.style.width = r.width + 'px';

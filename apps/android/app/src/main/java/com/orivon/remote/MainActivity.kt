@@ -35,7 +35,11 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF06B6D4),
+                    onPrimary = Color(0xFF04131A),
                     secondary = Color(0xFF6366F1),
+                    onSurface = Color(0xFFE8EDF5),
+                    surfaceVariant = Color(0xFF1B2433),
+                    onSurfaceVariant = Color(0xFFCBD5E1),
                     background = Color(0xFF0B0F17),
                     surface = Color(0xFF131A26),
                 )
@@ -72,7 +76,7 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
     var quickPin by remember { mutableStateOf("") }
     var quickBusy by remember { mutableStateOf(false) }
     var qrInput by remember { mutableStateOf("") }
-    var reviewNote by remember { mutableStateOf("") }
+    val reviewNotes = remember { mutableStateMapOf<String, String>() }
 
     val scope = rememberCoroutineScope()
 
@@ -242,7 +246,6 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                         }
 
                         item {
-                            val emergency = dashboard?.optBoolean("emergency_stop", false) ?: false
                             val gemOn = geminiImg?.optBoolean("enabled", false) ?: false
                             val gemBrainOn = geminiImg?.optBoolean("brain_enabled", false) ?: false
                             Card(Modifier.fillMaxWidth()) {
@@ -253,40 +256,6 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                     Text("GPU: ${hardware?.optString("gpu_name", "Sin conectar")} (${hardware?.optString("profile", "-")})")
                                     Text("Modo Claude: ${claude?.optString("mode", "LocalOnly")}")
                                     Text("Fase Costa Rica: ${calendar?.optJSONObject("cadence")?.optString("operational_phase", "-")}")
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            enabled = connected,
-                                            onClick = {
-                                                scope.launch {
-                                                    try {
-                                                        statusMsg = "Ejecutando ciclo autónomo en tu PC..."
-                                                        val res = client.postJson("/api/v1/autonomy/tick", JSONObject().put("force_production", true))
-                                                        statusMsg = "Ciclo listo (${res.optString("llm_provider_used")}): QA ${res.optDouble("quality_score")}/100"
-                                                        refresh()
-                                                    } catch (e: Exception) {
-                                                        statusMsg = e.message ?: "Error ciclo autónomo"
-                                                    }
-                                                }
-                                            }
-                                        ) { Text("Operar Ahora") }
-                                        Button(
-                                            enabled = connected,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (emergency) Color(0xFF10B981) else Color(0xFFDC2626)
-                                            ),
-                                            onClick = {
-                                                scope.launch {
-                                                    try {
-                                                        client.postJson("/api/v1/security/emergency-stop", JSONObject().put("active", !emergency))
-                                                        refresh()
-                                                    } catch (e: Exception) {
-                                                        statusMsg = e.message ?: "Error"
-                                                    }
-                                                }
-                                            }
-                                        ) { Text(if (emergency) "Reanudar" else "PARADA GLOBAL") }
-                                    }
                                     Spacer(Modifier.height(4.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
@@ -355,8 +324,8 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         OutlinedTextField(
-                                            value = reviewNote,
-                                            onValueChange = { reviewNote = it },
+                                            value = reviewNotes[pid].orEmpty(),
+                                            onValueChange = { reviewNotes[pid] = it },
                                             label = { Text("Comentario del propietario") },
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -370,10 +339,10 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                                         .put("narrative_score", 9).put("audio_score", 8)
                                                         .put("voice_score", 8).put("pacing_score", 9)
                                                         .put("thumbnail_score", 9).put("originality_score", 9)
-                                                        .put("comment", reviewNote.ifBlank { "Aprobado desde Android CEO" })
+                                                        .put("comment", reviewNotes[pid].orEmpty().ifBlank { "Aprobado desde Android CEO" })
                                                         .put("is_permanent", true)
                                                     client.postJson("/api/v1/reviews/human", body)
-                                                    reviewNote = ""
+                                                    reviewNotes.remove(pid)
                                                     statusMsg = "Evaluación enviada y aprendida"
                                                 } catch (e: Exception) {
                                                     statusMsg = e.message ?: "Error"
