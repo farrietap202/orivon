@@ -1665,7 +1665,7 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
             task: crate::brain::TaskKind::Light,
             system: "Eres verificador de datos de un canal en español. Para cada frase decide si lo que afirma es CORRECTO según el conocimiento general. \
                      Primero escribe en \"a_motivo\" lo que sabes del tema (máximo 15 palabras) y después \"b_correcta\": true o false. \
-                     Si es falsa, dudosa o trae una cifra inventada, escribe en \"c_corregida\" una frase verdadera de 7 a 12 palabras que ocupe su lugar y conserve su inicio («Paso tres: …»); \
+                     Si es falsa, dudosa o trae una cifra inventada, escribe en \"c_corregida\" una frase verdadera de 7 a 12 palabras que ocupe su lugar y conserve su mismo inicio y número si los tiene; \
                      si es correcta, repite la frase. Las bromas, preguntas, ejemplos y opiniones cuentan como correctas. \
                      Responde SOLO JSON: {\"f01\":{\"a_motivo\":\"...\",\"b_correcta\":true,\"c_corregida\":\"...\"},…}"
                 .into(),
@@ -1691,6 +1691,65 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
     }
 }
 
+/// The sentences drift to 15+ words and the reel to 75 s: the longest ones are said again in ten
+/// words until the script fits ~60 s.
+async fn shorten_sentences(db: &DbPool, workspace_dir: &Path, script: &mut crate::skill_check::ParsedScript) {
+    use crate::skill_check::{kind_of, prose_problems, sentences, words};
+    const FITS: usize = 176;
+    let mut total: usize = script.blocks.iter().map(|b| b.words()).sum();
+    let mut long: Vec<(usize, String, usize)> = script
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(i, b)| sentences(&b.voz).into_iter().map(move |s| { let n = words(&s).len(); (i, s, n) }))
+        .filter(|(_, _, n)| *n > 12)
+        .collect();
+    if total <= FITS || long.is_empty() || crate::operation::cancel_requested() {
+        return;
+    }
+    crate::operation::stage("Guion", &format!("Acortando frases: {total} palabras, caben unas {FITS}"));
+    long.sort_by_key(|(_, _, n)| std::cmp::Reverse(*n));
+    long.truncate(14);
+    let key = |i: usize| format!("f{:02}", i + 1);
+    const MAX_CHARS: usize = 96;
+    let props: serde_json::Map<String, serde_json::Value> = (0..long.len()).map(|i| (key(i), serde_json::json!({ "type": "string", "minLength": 20, "maxLength": MAX_CHARS }))).collect();
+    let required: Vec<String> = (0..long.len()).map(key).collect();
+    let res = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "scriptwriter".into(),
+            task: crate::brain::TaskKind::Light,
+            system: "Acortas frases de un reel que se lee en voz alta, en español latino neutro. Reescribe cada frase con un MÁXIMO de 10 palabras: quita adjetivos, adverbios \
+                     y explicaciones que sobran («por completo», «inmediata», «todo el día», «constantes»). Debe seguir siendo una oración completa y natural, con la misma idea \
+                     y su inicio («Error uno: …», «Comenta PALABRA …»). Responde SOLO JSON {\"f01\":\"...\",\"f02\":\"...\"}.\n\
+                     EJEMPLO: «El primer día sientes niebla mental antes de que la energía se estabilice por completo.» → «El primer día sientes la mente nublada y poca energía.»"
+                .into(),
+            prompt: long.iter().enumerate().map(|(i, (_, s, _))| format!("{}: {s}", key(i))).collect::<Vec<_>>().join("\n"),
+            want_json: true,
+            schema: Some(serde_json::json!({ "type": "object", "properties": props, "required": required })),
+        },
+    )
+    .await;
+    let Some(j) = res.ok.then(|| crate::brain::extract_json(&res.content)).flatten() else { return };
+    for (n, (i, old, len)) in long.iter().enumerate() {
+        if total <= FITS {
+            break;
+        }
+        let new = crate::skill_check::strip_directions(j[key(n)].as_str().unwrap_or("").trim());
+        let now = words(&new).len();
+        let block = &mut script.blocks[*i];
+        let least = if kind_of(&block.name) == "gancho" { 12 } else { 6 };
+        // at the character limit the sentence may be cut in half
+        let whole = new.ends_with(['.', '!', '?']) && new.chars().count() + 3 < MAX_CHARS;
+        let word_kept = kind_of(&block.name) != "cta" || cta_word(old).map(|w| new.contains(w.as_str())).unwrap_or(true);
+        if whole && word_kept && now >= least && now < *len && prose_problems(&new).len() <= prose_problems(old).len() && block.voz.contains(old.as_str()) {
+            block.voz = block.voz.replacen(old.as_str(), &new, 1);
+            total = total + now - len;
+        }
+    }
+}
+
 /// "Comenta BANCO y te mando…" → BANCO
 fn cta_word(voz: &str) -> Option<String> {
     voz.split_whitespace()
@@ -1704,6 +1763,7 @@ async fn polish_spanish(db: &DbPool, workspace_dir: &Path, title: &str, script: 
     use crate::skill_check::{prose_problems, strip_directions, words};
     if let Some(mut told) = tell_in_sentences(db, workspace_dir, title, script).await {
         check_facts(db, workspace_dir, title, &mut told).await;
+        shorten_sentences(db, workspace_dir, &mut told).await;
         return Some(told);
     }
     if crate::operation::cancel_requested() {

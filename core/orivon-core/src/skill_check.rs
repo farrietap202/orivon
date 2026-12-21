@@ -395,7 +395,11 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
         }
     }
     let noun = low.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
+    // the same word for every item, counted in order ("Paso tres" cannot open item 1)
+    let mut same: Option<String> = noun.map(String::from);
+    let mut item = 0;
     for b in &mut script.blocks {
+        item += usize::from(kind_of(&b.name) == "item");
         let mut it = b.voz.splitn(3, ' ');
         let (Some(a), Some(n)) = (it.next(), it.next()) else { continue };
         let rest = it.next().unwrap_or("").to_string();
@@ -403,7 +407,12 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
         if !known || !ORD.contains(&n.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()) {
             continue;
         }
-        let word = noun.unwrap_or(if a == "Manía" && !low.contains("manía") { "Número" } else { a });
+        let word = same.get_or_insert_with(|| if a == "Manía" && !low.contains("manía") { "Número".into() } else { a.to_string() }).clone();
+        let mark: String = n.chars().rev().take_while(|c| !c.is_alphanumeric()).collect::<Vec<_>>().into_iter().rev().collect();
+        let n = match kind_of(&b.name) {
+            "item" if (1..=ORD.len()).contains(&item) => format!("{}{mark}", ORD[item - 1]),
+            _ => n.to_string(),
+        };
         b.voz = format!("{word} {n} {rest}").trim().to_string();
     }
 }
@@ -928,6 +937,10 @@ mod tests {
         assert_eq!(s.blocks[0].voz, "Error uno. Usas el móvil en la cama.");
         assert_eq!(s.blocks[1].voz, "Manía de siempre.");
         align_items("Lo que tu jefe piensa", &mut s);
+        let step = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ..Default::default() };
+        let mut m = ParsedScript { blocks: vec![step("ÍTEM 1", "Paso tres: cierra la puerta."), step("ÍTEM 2", "Número dos: deja enfriar."), step("ÍTEM 3", "Paso tres: limpia la rejilla.")], ..Default::default() };
+        align_items("¿Sabías que tu nevera gasta más?", &mut m);
+        assert_eq!(m.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>(), ["Paso uno: cierra la puerta.", "Paso dos: deja enfriar.", "Paso tres: limpia la rejilla."]);
         let named = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ..Default::default() };
         let mut h = ParsedScript { blocks: vec![named("GANCHO", "Nunca pidas vacaciones sin saber estas tres cosas."), named("ÍTEM 1", "a"), named("ÍTEM 2", "b"), named("ÍTEM 3", "c"), named("ÍTEM 4", "d")], ..Default::default() };
         align_items("Lo que tu jefe piensa", &mut h);

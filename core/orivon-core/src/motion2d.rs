@@ -1110,8 +1110,12 @@ fn widget_height(f: &FontRef, s: &CardScene) -> f32 {
 /// Some styles come with the margin of a printed sheet. When at least three sides show the same
 /// plain band, it is cut off (never more than 9 % per side).
 fn trim_margin(img: Pixmap) -> Pixmap {
+    let full = (img.width(), img.height());
     let img = trim_white_bands(img);
     let (w, h) = (img.width(), img.height());
+    if w < full.0 && h < full.1 {
+        return img; // the margin is already gone: cutting twice would eat the drawing
+    }
     let px = |x: u32, y: u32| img.pixel(x, y).map(|p| [p.red() as i32, p.green() as i32, p.blue() as i32]).unwrap_or([0; 3]);
     let paper = px(2, h / 2);
     let same = |c: [i32; 3]| (0..3).all(|i| (c[i] - paper[i]).abs() < 26);
@@ -1651,7 +1655,10 @@ mod tests {
 /// when it ends abruptly: white backgrounds go on into the picture and are left alone.
 fn trim_white_bands(img: Pixmap) -> Pixmap {
     let (w, h) = (img.width(), img.height());
-    let white = |x: u32, y: u32| img.pixel(x, y).map(|p| p.red() > 236 && p.green() > 236 && p.blue() > 236).unwrap_or(false);
+    // white or cream paper
+    let white = |x: u32, y: u32| {
+        img.pixel(x, y).map(|p| { let (a, b, c) = (p.red(), p.green(), p.blue()); a.min(b).min(c) > 205 && a.max(b).max(c) - a.min(b).min(c) < 36 }).unwrap_or(false)
+    };
     let col = |x: u32| (0..h).step_by(6).filter(|y| white(x, *y)).count() * 600 / h as usize;
     let row = |y: u32| (0..w).step_by(6).filter(|x| white(*x, y)).count() * 600 / w as usize;
     let band = |len: u32, share: &dyn Fn(u32) -> usize| -> u32 {
