@@ -684,7 +684,7 @@ pub async fn refresh(db: &DbPool, workspace_dir: &Path) -> RefreshReport {
             task: TaskKind::Strategy,
             system: format!(
                 "Eres el editor de tendencias del canal. Conviertes lo que la gente busca hoy en episodios de ciencia que \
-                 respetan la línea editorial. Si una tendencia no tiene un ángulo científico real y verificable, descártala. \
+                 respetan la línea editorial. Si una tendencia no encaja con la promesa del canal o no tiene un ángulo real y verificable, descártala. \
                  Nunca uses temas prohibidos.\n\n{}",
                 cfg.charter.as_text()
             ),
@@ -811,9 +811,9 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
             task: crate::brain::TaskKind::Strategy,
             system: format!(
                 "Eres el director de estrategia de un canal NUEVO de videos cortos verticales en español (TikTok, Reels, Shorts). \
-                 El canal debe enfocarse en UN SOLO nicho para crecer rápido. Formato visual fijo: animación 2D con tarjetas, \
-                 listas, comparaciones, contadores y un presentador animado (estilo: {style}). \
-                 Propón 3 NICHOS DE CANAL distintos con alto potencial viral y sostenible en 2026, que encajen con ese formato. \
+                 El canal debe enfocarse en UN SOLO nicho para crecer rápido. Cada video es ilustrado y cambia de técnica, protagonista y mundo; \
+                 lo constante es el ritmo, la voz y la estructura (estilo: {style}). \
+                 Propón 3 NICHOS DE CANAL distintos con alto potencial viral y sostenible en 2026, que encajen con ese formato y no se parezcan entre sí. \
                  Un nicho es el TEMA GENERAL de todo el canal, del que saldrán cientos de videos (por ejemplo: \
                  \"IA y herramientas tecnológicas explicadas fácil\", \"Humor de pareja y vida cotidiana\", \"Finanzas personales para jóvenes\"). \
                  NO propongas títulos de episodios sueltos como nicho. \

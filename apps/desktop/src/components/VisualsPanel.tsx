@@ -92,15 +92,20 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
 
   return (
     <div className="card">
+      {st.local_ai_supported && !ready && (
+        <div style={{ border: '1px solid #f59e0b', background: 'rgba(245,158,11,.12)', borderRadius: 8, padding: 10, fontSize: 13, marginBottom: 12 }}>
+          ⚠️ {tr('El generador de imágenes no está instalado: los videos salen con fotos o sin ilustraciones y se parecen mucho entre sí. Orivon lo instala solo al producir si hay espacio (20 GB libres), o puedes instalarlo ahora abajo.', 'The image generator is not installed: videos fall back to photos or no pictures and look alike. Orivon installs it by itself when producing if there is room (20 GB free), or install it now below.')}
+        </div>
+      )}
       <h3 style={{ marginTop: 0 }}>{tr('Estilo visual de los videos', 'Video visual style')}</h3>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13, marginBottom: 8 }}>
         <select value={cfg.style} onChange={(e) => save({ ...cfg, style: e.target.value })}>
-          <option value="motion2d">{tr('Animación 2D tipo reels (tarjetas + Vorti)', '2D reel animation (cards + Vorti)')}</option>
+          <option value="motion2d">{tr('Reels ilustrados: un estilo distinto en cada video', 'Illustrated reels: a different style every video')}</option>
           <option value="images">{tr('Imágenes IA / fotos reales con movimiento', 'AI images / real photos with motion')}</option>
         </select>
         <span style={small}>
           {cfg.style === 'motion2d'
-            ? tr('Tarjetas animadas, listas Top N, comparaciones, contadores, sellos ✓/✗ y el presentador Vorti; subtítulos arriba. Se genera en tu PC, gratis.', 'Animated cards, Top N lists, comparisons, counters, ✓/✗ stamps and the Vorti presenter; captions on top. Rendered on your PC, free.')
+            ? tr('Para cada video la IA elige técnica (papel, plastilina, cómic, 3D, acuarela, píxel… 14 en total), protagonista, mundo, colores, letra y composición, sin repetir los últimos. Se genera en tu PC, gratis.', 'For every video the AI picks a technique (paper, clay, comic, 3D, watercolour, pixel… 14 in all), protagonist, world, colours, type and layout, avoiding the latest ones. Made on your PC, free.')
             : tr('Cada escena usa una imagen de IA local o una foto libre.', 'Each scene uses a local AI image or a free photo.')}
         </span>
       </div>
@@ -170,6 +175,10 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
         <label>
           <input type="checkbox" checked={cfg.pexels_photos_enabled} onChange={(e) => save({ ...cfg, pexels_photos_enabled: e.target.checked })} /> Pexels{' '}
           {!st.pexels_key_set && <span style={small}>({tr('sin clave', 'no key')})</span>}
+        </label>
+        <label>
+          {tr('Imágenes por video', 'Images per video')}{' '}
+          <input type="number" min={1} max={40} style={{ width: 60 }} value={cfg.max_images_per_video} onChange={(e) => setCfg({ ...cfg, max_images_per_video: Number(e.target.value) })} onBlur={() => save({ ...cfg, max_images_per_video: Math.min(40, Math.max(1, cfg.max_images_per_video || 26)) })} />
         </label>
         <label><input type="checkbox" checked={cfg.brand_grade} onChange={(e) => save({ ...cfg, brand_grade: e.target.checked })} /> {tr('Color Vórtica', 'Vórtica grade')}</label>
       </div>

@@ -23,7 +23,7 @@ pub struct MediaConfig {
     /// auto = Piper if installed, otherwise the OS voice. piper | os force one.
     pub tts_engine: String,
     pub piper_voice: String,
-    /// Piper length_scale: < 1 speaks faster (short-form pace).
+    /// Piper length_scale: < 1 speaks faster. Below ~0.9 words start to be hard to understand.
     pub speech_length_scale: f64,
     pub karaoke_captions: bool,
     pub music_enabled: bool,
@@ -41,8 +41,9 @@ impl Default for MediaConfig {
     fn default() -> Self {
         Self {
             tts_engine: "auto".into(),
-            piper_voice: "es_MX-claude-high".into(),
-            speech_length_scale: 0.92,
+            // recognised with more confidence than the "claude" voice in our listening tests
+            piper_voice: "es_MX-ald-medium".into(),
+            speech_length_scale: 0.97,
             karaoke_captions: true,
             music_enabled: true,
             music_volume: 0.22,
@@ -60,8 +61,20 @@ pub fn get_config(db: &DbPool) -> MediaConfig {
     let raw: String = conn
         .query_row("SELECT media_config_json FROM company_state WHERE id = 1", [], |r| r.get(0))
         .unwrap_or_else(|_| "{}".into());
-    serde_json::from_str(&raw).unwrap_or_default()
+    let mut c: MediaConfig = serde_json::from_str(&raw).unwrap_or_default();
+    // older versions let the skill auditor speed the voice up to 0.72: words became unintelligible
+    if c.speech_length_scale < MIN_LENGTH_SCALE {
+        c.speech_length_scale = MediaConfig::default().speech_length_scale;
+        // that config never chose its voice by hand after the fix: move it to the clearer one
+        if c.piper_voice == "es_MX-claude-high" {
+            c.piper_voice = MediaConfig::default().piper_voice;
+        }
+    }
+    c
 }
+
+/// Fastest pace at which the voice stays clear.
+pub const MIN_LENGTH_SCALE: f64 = 0.90;
 
 pub fn set_config(db: &DbPool, cfg: &MediaConfig, actor: &str) -> Result<MediaConfig> {
     let mut c = cfg.clone();
@@ -71,7 +84,7 @@ pub fn set_config(db: &DbPool, cfg: &MediaConfig, actor: &str) -> Result<MediaCo
     if voice(&c.piper_voice).is_none() {
         c.piper_voice = MediaConfig::default().piper_voice;
     }
-    c.speech_length_scale = c.speech_length_scale.clamp(0.7, 1.3);
+    c.speech_length_scale = c.speech_length_scale.clamp(MIN_LENGTH_SCALE, 1.3);
     c.music_volume = c.music_volume.clamp(0.0, 0.6);
     c.stock_max_per_video = c.stock_max_per_video.min(8);
     {
@@ -257,7 +270,7 @@ pub fn piper_synthesize(workspace_dir: &Path, voice_id: &str, length_scale: f64,
         .arg("--length_scale")
         .arg(format!("{length_scale:.2}"))
         .arg("--sentence_silence")
-        .arg("0.15")
+        .arg("0.18")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -477,25 +490,41 @@ pub fn install_fonts(dir: &Path) -> Result<()> {
 /// Karaoke captions; `top` puts them in the upper band (reel style, keyword highlighted).
 pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], width: u32, height: u32, top: bool) -> Result<()> {
     let vertical = height > width;
-    let font_size = if vertical { (height as f64 * 0.052).round() } else { (height as f64 * 0.075).round() };
-    let margin_v = if top {
-        (height as f64 * if vertical { 0.12 } else { 0.08 }).round()
-    } else if vertical {
-        (height as f64 * 0.30).round()
-    } else {
-        (height as f64 * 0.12).round()
-    };
-    let align = if top { 8 } else { 2 };
     let th = crate::motion2d::theme();
+    let (family, k) = crate::motion2d::font_family(&th.font).unwrap_or(("Poppins ExtraBold", 1.0));
+    let style = th.caption_style.as_str();
+    let font_size = (if vertical { height as f64 * 0.050 } else { height as f64 * 0.075 } * k as f64).round();
+    // the composition of the episode decides where the captions live, so they never cover the subject
+    let (align, margin_v) = match th.composition.as_str() {
+        "poster" if vertical => (2, (height as f64 * 0.185).round()),
+        "split" if vertical => (2, (height as f64 * 0.372).round()),
+        "frame" if vertical => (8, (height as f64 * 0.115).round()),
+        _ if top => (8, (height as f64 * if vertical { 0.12 } else { 0.08 }).round()),
+        _ => (2, (height as f64 * if vertical { 0.30 } else { 0.12 }).round()),
+    };
     let bgr = |c: [u8; 3]| format!("&H00{:02X}{:02X}{:02X}", c[2], c[1], c[0]);
-    let (primary, accent) = (bgr(th.caption_text), bgr(th.caption_accent));
+    let over = |c: [u8; 3]| if crate::motion2d::luma(c) > 140.0 { [0x15, 0x15, 0x1A] } else { [0xFA, 0xF8, 0xF3] };
+    let (primary, accent, line) = (bgr(th.caption_text), bgr(th.caption_accent), bgr(th.caption_outline));
+    // box: every chunk on a solid plate; pill: only the active word gets a coloured plate
+    let (border_style, outline, back, outline_w) = match style {
+        "box" => (3, bgr(th.caption_outline), "&HFF000000".to_string(), (font_size * 0.20).round()),
+        "marker" => (1, line.clone(), "&HFF000000".to_string(), (font_size * 0.05).round()),
+        _ => (1, line.clone(), "&H96000000".to_string(), (font_size * 0.09).round()),
+    };
+    let shadow = if matches!(style, "box" | "marker") { 0.0 } else { (font_size * 0.05).round() };
+    // tags that switch the active word on and off
+    let (on, off) = match style {
+        "pill" => {
+            let plate = th.warm2;
+            (format!("\\c{}&\\3c{}&\\bord{}", bgr(over(plate)), bgr(plate), (font_size * 0.17).round()), format!("\\c{primary}&\\3c{line}&\\bord{outline_w}"))
+        }
+        _ => (format!("\\c{accent}&"), format!("\\c{primary}&")),
+    };
     let mut s = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Pop,Poppins ExtraBold,{font_size},{primary},{accent},&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},{align},60,60,{margin_v},1\n\n\
+         Style: Pop,{family},{font_size},{primary},{accent},{outline},{back},0,0,0,0,100,100,0,0,{border_style},{outline_w},{shadow},{align},60,60,{margin_v},1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
-        outline = (font_size * 0.09).round(),
-        shadow = (font_size * 0.05).round(),
     );
     for (start, end, text) in scene_windows {
         let chunks = caption_chunks(text);
@@ -506,7 +535,7 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
             let d = span * c.chars().count().max(1) as f64 / total.max(1) as f64;
             let e = if i + 1 == chunks.len() { *end } else { t + d };
             // Karaoke: the chunk pops in once, then the active word is highlighted word by word.
-            let ws: Vec<String> = c.split_whitespace().map(|w| ass_escape(&w.to_uppercase())).collect();
+            let ws: Vec<String> = c.split_whitespace().map(|w| ass_escape(&if style == "marker" { w.to_string() } else { w.to_uppercase() })).collect();
             let wtotal: usize = ws.iter().map(|w| w.chars().count().max(1)).sum();
             let mut wt = t;
             for (j, _) in ws.iter().enumerate() {
@@ -515,7 +544,7 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
                 let line: Vec<String> = ws
                     .iter()
                     .enumerate()
-                    .map(|(k, w)| if k == j { format!("{{\\c{accent}&}}{w}{{\\c{primary}&}}") } else { w.clone() })
+                    .map(|(k, w)| if k == j { format!("{{{on}}}{w}{{{off}}}") } else { w.clone() })
                     .collect();
                 let pop = if j == 0 { "{\\fscx78\\fscy78\\t(0,90,\\fscx104\\fscy104)\\t(90,150,\\fscx100\\fscy100)}" } else { "" };
                 s.push_str(&format!("Dialogue: 0,{},{},Pop,,0,0,0,,{pop}{}\n", ass_time(wt), ass_time(we), line.join(" ")));
@@ -538,11 +567,13 @@ pub fn write_thumbnail_ass(path: &Path, text: &str, width: u32, height: u32) -> 
     let words: Vec<&str> = words.into_iter().take(7).collect();
     let mid = words.len().div_ceil(2);
     let line = format!("{}\\N{}", words[..mid].join(" "), words[mid..].join(" "));
-    let fs = (height as f64 * 0.13).round();
+    let th = crate::motion2d::theme();
+    let (family, k) = crate::motion2d::font_family(&th.font).unwrap_or(("Poppins ExtraBold", 1.0));
+    let fs = (height as f64 * 0.13 * k as f64).round();
     let s = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Thumb,Arial Black,{fs},&H00FFFFFF,&H0000E5FF,&H00000000,&HA0000000,1,0,0,0,100,100,0,0,1,{o},{sh},1,70,70,70,1\n\n\
+         Style: Thumb,{family},{fs},&H00FFFFFF,&H0000E5FF,&H00000000,&HA0000000,1,0,0,0,100,100,0,0,1,{o},{sh},1,70,70,70,1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\
          Dialogue: 0,0:00:00.00,0:00:10.00,Thumb,,0,0,0,,{}\n",
         ass_escape(&line.to_uppercase()).replace("\\\\N", "\\N"),

@@ -507,7 +507,7 @@ export class IsoOffice {
   }
 
   private worldBounds(f: 'all' | number) {
-    if (f === 'all') return { x0: 30, y0: -30, x1: 770, y1: 330 + (GW + GD) * (TH / 2) + 30 };
+    if (f === 'all') return { x0: 30, y0: -30, x1: 815, y1: 330 + (GW + GD) * (TH / 2) + 30 };
     const o = this.floorOrigin[f];
     return { x0: o.x - GD * (TW / 2) - 20, y0: o.y - WALL - 30, x1: o.x + GW * (TW / 2) + 20, y1: o.y + (GW + GD) * (TH / 2) + 20 };
   }

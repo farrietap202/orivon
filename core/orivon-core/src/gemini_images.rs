@@ -309,6 +309,11 @@ async fn try_image_model(
 
 /// Generates an image via official Google Generative Language API ONLY when enabled by the owner.
 /// Automatically cascades across active models and falls back cleanly on any failure.
+/// Gemini pictures are switched on and there is a key to use them.
+pub fn images_enabled(db: &DbPool, ws: &Path) -> bool {
+    get_config(db, ws).enabled && read_gemini_key(ws).is_some()
+}
+
 pub async fn generate_image_if_enabled(
     db: &DbPool,
     workspace_dir: &Path,

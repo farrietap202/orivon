@@ -148,7 +148,7 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
             {tr('Ritmo', 'Pace')}{' '}
             <input
               type="range"
-              min={0.75}
+              min={0.9}
               max={1.15}
               step={0.01}
               value={cfg.speech_length_scale}
@@ -156,7 +156,7 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
               onMouseUp={() => save(cfg)}
               onTouchEnd={() => save(cfg)}
             />{' '}
-            {cfg.speech_length_scale < 0.97 ? tr('rápido', 'fast') : cfg.speech_length_scale > 1.03 ? tr('pausado', 'slow') : tr('normal', 'normal')}
+            {cfg.speech_length_scale < 0.95 ? tr('rápido', 'fast') : cfg.speech_length_scale > 1.03 ? tr('pausado', 'slow') : tr('normal', 'normal')}
           </span>
         </div>
       </div>

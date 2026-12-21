@@ -97,7 +97,10 @@ fun OperationCard(client: OrivonClient, onMsg: (String) -> Unit) {
             }
             val detail = when {
                 running -> listOf(op.optString("detail"), op.optString("title").let { if (it.isBlank()) "" else "«$it»" }).filter { it.isNotBlank() }.joinToString(" · ")
-                else -> op.optString("last_result").let { if (it.isBlank()) "" else "Último: $it" }
+                else -> listOf(
+                    if (stopped) "" else s.optString("waiting_reason"),
+                    op.optString("last_result").let { if (it.isBlank()) "" else "Último: $it" }
+                ).filter { it.isNotBlank() }.joinToString("\n")
             }
             if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
             Spacer(Modifier.padding(4.dp))

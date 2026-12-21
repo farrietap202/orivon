@@ -517,7 +517,7 @@ pub async fn generate_metadata(db: &DbPool, ws: &Path, project: &ProductionProje
             agent_id: "publisher".into(),
             task: crate::brain::TaskKind::Light,
             system: format!(
-                "Eres el editor de publicación de un canal de divulgación científica en video corto, en español latino. \
+                "Eres el editor de publicación de un canal de video corto, en español latino. \
                  Escribe textos honestos: nada de clickbait falso ni promesas que el video no cumple. \
                  Responde SOLO JSON: {{\"title\": \"máx 80 caracteres, intrigante y verdadero\", \
                  \"description\": \"2 a 4 frases que resumen el dato y cierran con una pregunta al público\", \

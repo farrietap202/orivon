@@ -21,7 +21,7 @@ export type Episode = {
   skill?: { name: string; version: string | null; candidate: boolean; script_score: number | null } | null;
 };
 
-const ICON: Record<string, string> = { visual: '🎨', audio: '🔊', images: '🖼️', text: '🔤', skill: '📘' };
+const ICON: Record<string, string> = { visual: '🎨', audio: '🔊', images: '🖼️', text: '🔤', skill: '📘', variety: '🎲' };
 
 export function scoreColor(s: number | null | undefined) {
   if (s == null) return 'var(--muted)';

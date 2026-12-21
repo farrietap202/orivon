@@ -535,6 +535,12 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         "UPDATE company_state SET media_brand = 'Vórtica', niche = 'Ciencia visual: lo que mueve el mundo sin que lo veas' WHERE id = 1 AND media_brand IN ('VektorLab', 'PrismaOculto')",
         [],
     );
+    // Rules written by auditors of older versions that tied every episode to one background, one
+    // mascot or a hurried voice. The owner's own rules are not touched.
+    let _ = conn.execute(
+        "UPDATE learnings SET active = 0 WHERE origin LIKE 'auditor:%' AND active = 1 AND (rule_text LIKE '%azul noche%' OR rule_text LIKE '%vorti%' OR rule_text LIKE '%voz más rápida%' OR rule_text LIKE '%fondo oscuro%')",
+        [],
+    );
     // Test mode + quality auditors (v0.3.7)
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN demo INTEGER NOT NULL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE company_state ADD COLUMN testmode_niches_json TEXT NOT NULL DEFAULT '[]'", []);

@@ -154,7 +154,10 @@ pub async fn generate_local_reasoning_opts(
             "model": model,
             "stream": false,
             // 8k context fits the playbook + examples; lower temperature for structured answers.
-            "options": { "num_gpu": 99, "num_ctx": num_ctx, "temperature": if want_json { 0.35 } else { 0.7 }, "top_p": 0.9, "repeat_penalty": 1.08 },
+            "options": { "num_gpu": 99, "num_ctx": num_ctx, "temperature": if want_json { 0.35 } else { 0.7 }, "top_p": 0.9, "top_k": 40,
+                // Qwen ships with presence_penalty 1.5: in long Spanish texts it bans ordinary words and
+                // the sentences drift into filler ("hoy mismo", "jamás nunca más"). Off on purpose.
+                "presence_penalty": 0.0, "frequency_penalty": 0.0, "repeat_penalty": 1.03 },
             "keep_alive": "10m",
             // thinking models (Qwen 3.x) answer directly; ignored by models without thinking
             "think": false,

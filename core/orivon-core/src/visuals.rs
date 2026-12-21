@@ -46,10 +46,10 @@ pub struct VisualsConfig {
     pub style_notes: String,
 }
 
-pub const DEFAULT_STYLE_NOTES: &str = "Estilo reels explicativos (como los ejemplos del dueño): fondo oscuro tecnológico, una idea por escena, \
+pub const DEFAULT_STYLE_NOTES: &str = "Estilo reels explicativos (como los ejemplos del dueño): una idea por escena, \
 titular corto (máx. 6 palabras) con UNA palabra clave resaltada. Usa: list para enumeraciones o rankings (Top N), compare para contrastes \
 (lo malo arriba, lo bueno abajo), counter o stat para cifras y porcentajes, flow para causa → efecto o \"de X a Y\", stamp para mitos, errores o \
-\"no hagas esto\" (verdict bad) y aciertos (verdict good), character para preguntas, reacciones y remates de humor con el personaje Vorti. \
+\"no hagas esto\" (verdict bad) y aciertos (verdict good), character para preguntas, reacciones y remates de humor con el protagonista del episodio. \
 No repitas el mismo layout en dos escenas seguidas. Humor cotidiano y cercano, lenguaje simple, nada de relleno.";
 
 impl Default for VisualsConfig {
@@ -64,7 +64,7 @@ impl Default for VisualsConfig {
             pexels_photos_enabled: true,
             brand_grade: true,
             ai_steps: 8,
-            max_images_per_video: 10,
+            max_images_per_video: 26,
             style: "motion2d".into(),
             style_notes: DEFAULT_STYLE_NOTES.into(),
         }
@@ -76,7 +76,15 @@ pub fn get_config(db: &DbPool) -> VisualsConfig {
     let raw: String = conn
         .query_row("SELECT visuals_config_json FROM company_state WHERE id = 1", [], |r| r.get(0))
         .unwrap_or_else(|_| "{}".into());
-    serde_json::from_str(&raw).unwrap_or_default()
+    let mut c: VisualsConfig = serde_json::from_str(&raw).unwrap_or_default();
+    // values saved by older versions: they tied every video to one background and one mascot
+    if c.style_notes.contains("fondo oscuro tecnológico") && c.style_notes.contains("Vorti") {
+        c.style_notes = DEFAULT_STYLE_NOTES.into();
+    }
+    if c.max_images_per_video == 10 {
+        c.max_images_per_video = VisualsConfig::default().max_images_per_video;
+    }
+    c
 }
 
 pub fn set_config(db: &DbPool, cfg: &VisualsConfig, actor: &str) -> Result<VisualsConfig> {
@@ -85,7 +93,7 @@ pub fn set_config(db: &DbPool, cfg: &VisualsConfig, actor: &str) -> Result<Visua
         c.prefer = "ai".into();
     }
     c.ai_steps = c.ai_steps.clamp(4, 16);
-    c.max_images_per_video = c.max_images_per_video.clamp(1, 20);
+    c.max_images_per_video = c.max_images_per_video.clamp(1, 40);
     if !["motion2d", "images"].contains(&c.style.as_str()) {
         c.style = "motion2d".into();
     }
@@ -168,13 +176,80 @@ fn has_nvidia() -> bool {
         .unwrap_or(false)
 }
 
+/// Orivon folder that holds the image engine when it is not the data folder in use (it is ~8 GB, so
+/// an engine already installed on another drive is reused instead of ignored).
+static ENGINE_ROOT: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+fn has_engine(root: &Path) -> bool {
+    find_file(&root.join("bin").join("sd"), SD_NAMES, 3).is_some()
+        && MODEL_FILES.iter().all(|m| std::fs::metadata(root.join("models").join("zimage").join(m.file)).map(|md| md.len() == m.size).unwrap_or(false))
+}
+
+fn engine_root(ws: &Path) -> PathBuf {
+    if has_engine(ws) {
+        return ws.to_path_buf();
+    }
+    if let Some(r) = ENGINE_ROOT.read().ok().and_then(|g| g.clone()).filter(|r| r.exists()) {
+        return r;
+    }
+    ws.to_path_buf()
+}
+
+/// Looks for a complete engine in the other places Orivon uses (default folder, X:\Orivon\data).
+pub fn discover_engine(ws: &Path) -> Option<PathBuf> {
+    if has_engine(ws) {
+        return Some(ws.to_path_buf());
+    }
+    #[allow(unused_mut)]
+    let mut places = vec![crate::storage::default_data_dir()];
+    #[cfg(windows)]
+    for d in b'C'..=b'Z' {
+        places.push(PathBuf::from(format!("{}:\\Orivon\\data", d as char)));
+    }
+    let found = places.into_iter().find(|p| p.exists() && has_engine(p));
+    if let Ok(mut g) = ENGINE_ROOT.write() {
+        *g = found.clone();
+    }
+    found
+}
+
+/// Makes the image engine usable before a production: reuses one from another folder, or, when the
+/// GPU can run it and there is room, starts installing it in the background (this episode uses
+/// photos or the animated character meanwhile).
+pub async fn ensure_image_engine(ws: &Path) {
+    let ws2 = ws.to_path_buf();
+    let found = tokio::task::spawn_blocking(move || discover_engine(&ws2)).await.ok().flatten();
+    if found.is_some() || progress_text().is_some() || engine_bundles().is_empty() {
+        return;
+    }
+    let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
+    if vram < 7_500 || crate::storage::free_space(ws).unwrap_or(0) < 20 * 1024 * 1024 * 1024 {
+        return;
+    }
+    let ws2 = ws.to_path_buf();
+    set_progress(Some("Preparando la instalación del generador de imágenes".into()));
+    tokio::spawn(async move {
+        if let Err(e) = install_local_ai(&ws2).await {
+            tracing::warn!("no se pudo instalar el generador de imágenes: {e:#}");
+        }
+    });
+}
+
+/// There is some way to draw the scenes (local engine, Gemini or free photos).
+pub fn can_illustrate(db: &DbPool, ws: &Path) -> bool {
+    let c = get_config(db);
+    c.enabled && ((c.local_ai_enabled && local_ai_ready(ws)) || c.photos_enabled || crate::gemini_images::images_enabled(db, ws))
+}
+
 fn sd_dir(ws: &Path) -> PathBuf {
-    ws.join("bin").join("sd")
+    engine_root(ws).join("bin").join("sd")
 }
 
 fn models_dir(ws: &Path) -> PathBuf {
-    ws.join("models").join("zimage")
+    engine_root(ws).join("models").join("zimage")
 }
+
+const SD_NAMES: &[&str] = &["sd-cli.exe", "sd-cli", "sd.exe", "sd"];
 
 fn find_file(dir: &Path, names: &[&str], depth: u32) -> Option<PathBuf> {
     let rd = std::fs::read_dir(dir).ok()?;
@@ -196,7 +271,7 @@ fn find_file(dir: &Path, names: &[&str], depth: u32) -> Option<PathBuf> {
 }
 
 pub fn sd_exe(ws: &Path) -> Option<PathBuf> {
-    find_file(&sd_dir(ws), &["sd-cli.exe", "sd-cli", "sd.exe", "sd"], 3)
+    find_file(&sd_dir(ws), SD_NAMES, 3)
 }
 
 pub fn models_installed(ws: &Path) -> bool {
@@ -228,7 +303,12 @@ fn set_progress(msg: Option<String>) {
     *PROGRESS.lock().unwrap() = msg;
 }
 
+fn progress_text() -> Option<String> {
+    PROGRESS.lock().unwrap().clone()
+}
+
 pub fn status(ws: &Path) -> VisualsStatus {
+    discover_engine(ws);
     let hw = crate::hardware::detect_hardware(None).ok();
     let bundles = engine_bundles();
     let mut remaining = 0;
@@ -394,16 +474,40 @@ pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, s
 }
 
 /// Flat 2D cartoon illustration (the look of the reference reels) for the motion-2D style.
-pub async fn generate_illustration(ws: &Path, prompt: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
-    let full = format!(
-        "Flat 2D vector cartoon illustration, clean bold shapes, soft vibrant colors, simple cel shading, friendly characters, \
-         vertical composition with the main subject in the upper half. {}. Wordless: no text, no letters, no logos.",
-        clean_ai_prompt(prompt)
-    );
+/// One picture in the drawing style of the episode's look.
+pub async fn generate_illustration(ws: &Path, look: &crate::art_direction::Look, prompt: &str, index: usize, second_shot: bool, out: &Path, steps: u32, vram_mb: u64) -> Result<()> {
+    let full = crate::art_direction::illustration_prompt(look, prompt, index, second_shot);
+    let seed = look.seed % 1_000_000 + index as u64 * 31 + second_shot as u64 * 7;
     run_sd(ws, &full, out, seed, steps, vram_mb).await
 }
 
+/// How long one picture may take. With everything in VRAM it is ~10 s; far beyond that the card
+/// has run out of memory and is swapping, and starting again is faster than waiting.
+fn sd_time_limit(vram_mb: u64) -> Duration {
+    Duration::from_secs(if vram_mb >= 10_000 { 150 } else { 600 })
+}
+
+/// Draws one picture. If another program (usually the text model) takes the card's memory in the
+/// middle, the attempt is dropped, the memory freed and the picture tried once more.
 async fn run_sd(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
+    unload_ollama().await;
+    match run_sd_once(ws, full, out, seed, steps, vram_mb).await {
+        Err(e) if !stop_drawing() => {
+            tracing::warn!("imagen: {e}; se libera la memoria de la tarjeta y se reintenta");
+            unload_ollama().await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            run_sd_once(ws, full, out, seed, steps, vram_mb).await
+        }
+        r => r,
+    }
+}
+
+/// "Detener todo" while an operation is drawing (previews outside an operation are not affected).
+fn stop_drawing() -> bool {
+    crate::operation::is_running() && crate::operation::cancel_requested()
+}
+
+async fn run_sd_once(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
     let exe = sd_exe(ws).ok_or_else(|| anyhow::anyhow!("motor de imágenes no instalado"))?;
     let md = models_dir(ws);
     if let Some(parent) = out.parent() {
@@ -436,9 +540,19 @@ async fn run_sd(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, vram_m
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let child = cmd.spawn().context("no se pudo iniciar sd-cli")?;
-    let output = tokio::time::timeout(Duration::from_secs(600), child.wait_with_output())
-        .await
-        .map_err(|_| anyhow::anyhow!("la generación de imagen tardó más de 10 minutos"))??;
+    let limit = sd_time_limit(vram_mb);
+    let stopped = async {
+        while !stop_drawing() {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    };
+    // dropping the child kills it (kill_on_drop)
+    let output = tokio::select! {
+        r = tokio::time::timeout(limit, child.wait_with_output()) => {
+            r.map_err(|_| anyhow::anyhow!("la imagen tardó más de {} s", limit.as_secs()))??
+        }
+        _ = stopped => anyhow::bail!("Detenido por el dueño"),
+    };
     if !output.status.success() || !out.exists() {
         let err = String::from_utf8_lossy(&output.stderr);
         let tail: String = err.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
@@ -756,16 +870,15 @@ pub async fn plan_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpe
 }
 
 /// Fills `image_path` for scenes without a video clip. Returns notes; credits start with "credit: ".
-pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mut [SceneSpec]) -> Vec<String> {
+pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mut [SceneSpec], look: &crate::art_direction::Look) -> Vec<String> {
     let cfg = get_config(db);
     let mut notes = Vec::new();
     if !cfg.enabled {
         return notes;
     }
-    // A primary skill with its own palette is drawn in motion 2D whatever the image style says.
-    let skill_look = crate::motion2d::theme().from_skill;
-    if cfg.style == "motion2d" || skill_look {
-        return motion2d_scenes(db, ws, title, scenes, &cfg).await;
+    // A primary skill is drawn in motion 2D whatever the image style says.
+    if cfg.style == "motion2d" || crate::skills::primary(db).is_some() {
+        return motion2d_scenes(db, ws, title, scenes, &cfg, look).await;
     }
     let pending: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.clip_path.is_none()).map(|(i, _)| i).collect();
     if pending.is_empty() {
@@ -903,7 +1016,7 @@ pub fn compose_frame(ffmpeg: &Path, src: &Path, out: &Path, w: u32, h: u32, grad
 
 /// Asks the art director (hybrid routing: Claude/Gemini if enabled, else local) for one card per
 /// scene. Returns specs normalized for rendering, plus whether the brain answered.
-pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec], cfg: &VisualsConfig) -> (Vec<crate::motion2d::CardScene>, bool) {
+pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec], cfg: &VisualsConfig, look: &crate::art_direction::Look) -> (Vec<crate::motion2d::CardScene>, bool) {
     use crate::motion2d::{fallback_scene, CardScene};
     let fallback: Vec<CardScene> = scenes.iter().enumerate().map(|(i, s)| fallback_scene(&s.narration, i)).collect();
     let roles = scenes.iter().any(|s| !s.role.is_empty());
@@ -912,7 +1025,8 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
         .enumerate()
         .map(|(i, s)| {
             if roles {
-                let extra = [(!s.on_screen.is_empty()).then(|| format!("texto: {}", s.on_screen)), (!s.visual_note.is_empty()).then(|| format!("visual: {}", s.visual_note))]
+                let on = clean_on_screen(&s.on_screen);
+                let extra = [(!on.is_empty()).then(|| format!("texto: {on}")), (!s.visual_note.is_empty()).then(|| format!("visual: {}", s.visual_note))]
                     .into_iter()
                     .flatten()
                     .collect::<Vec<_>>()
@@ -935,16 +1049,23 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
     let system = format!(
         "Eres el director de arte de un canal de videos cortos verticales en español. Para cada frase numerada diseña UNA escena animada.\n\
          GUÍA DE ESTILO DEL DUEÑO:\n{}\n\
+         DIRECCIÓN DE ARTE DE ESTE EPISODIO (única, no uses otra): técnica «{}»; protagonista: {} ({}); escenario: {}. Idea visual: {}\n\
          Layouts posibles: title, list, compare, counter, stat, flow, stamp, character, cta.{role_guide}\n\
          Campos: layout; headline (máx 6 palabras, en español); highlight (UNA palabra del headline); subtitle (opcional, corto); \
          items (solo list, 2-5 elementos de máx 4 palabras); left y right (compare: malo/bueno; flow: origen/destino); number y unit (counter/stat, \
-         usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice Vorti, máx 10 palabras); \
-         badge (1-3 letras, opcional); keyword (solo cta: la palabra a comentar); illustration (EN INGLÉS: una escena ilustrada concreta que muestre la idea, con personajes u objetos, \
-         sin texto; ej. \"a tired office worker buried under emails at a desk, night\").\n\
+         usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice el protagonista, máx 10 palabras); \
+         badge (1-3 letras, opcional); keyword (solo cta: la palabra a comentar); illustration (EN INGLÉS, máx 30 palabras: UNA acción concreta y exagerada que muestre LITERALMENTE lo que dice la frase, con objetos \
+         reconocibles; escribe HERO donde salga el protagonista, sin describirlo; ej. \"HERO drowning in a tsunami of unpaid bills, holding a tiny umbrella\").\n\
+         Cada ilustración es distinta: cambia la acción, los objetos y el lugar dentro del escenario; alterna escenas con HERO y planos de objetos. Si otra guía o regla menciona colores, fondos o mascotas fijas, manda la dirección de arte de este episodio. Nada de gente mirando una pantalla.\n\
          Todo texto visible (headline, subtitle, items, left, right, unit, say) va en español natural, sin palabras en inglés. \
          Cada escena DEBE llevar illustration.\n\
          Responde SOLO JSON: {{\"scenes\":[{{\"n\":1,\"layout\":\"...\",\"headline\":\"...\",\"highlight\":\"...\",\"illustration\":\"...\"}}]}}{}",
         cfg.style_notes,
+        look.style_label,
+        look.hero,
+        look.hero_prompt,
+        look.world,
+        look.concept,
         crate::knowledge::context_for(db, crate::brain::TaskKind::Light, title)
     );
     let resp = crate::brain::think(
@@ -971,7 +1092,11 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
         if n == 0 || n > out.len() {
             continue;
         }
-        if let Ok(card) = serde_json::from_value::<CardScene>(it.clone()) {
+        if let Ok(mut card) = serde_json::from_value::<CardScene>(it.clone()) {
+            for t in [&mut card.headline, &mut card.subtitle, &mut card.left, &mut card.right, &mut card.say, &mut card.unit] {
+                *t = clean_on_screen(t);
+            }
+            card.items = card.items.iter().map(|t| clean_on_screen(t)).collect();
             out[n - 1] = card.normalized(&scenes[n - 1].narration);
             got += 1;
         }
@@ -980,6 +1105,47 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
         apply_skill_roles(&mut out, scenes);
     }
     (out, got > 0)
+}
+
+/// Removes stage directions that models leave inside the visible text ("Verdict Bad: …",
+/// "Píldora violeta: …", "[MUELLES]", "| Flecha…", "#0D161F", "Vorti: …"). Empty = nothing usable.
+pub fn clean_on_screen(s: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for ch in s.chars() {
+        match ch {
+            '[' | '(' | '{' => depth += 1,
+            ']' | ')' | '}' => depth = (depth - 1).max(0),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    // keep the first part of "texto | dirección" lists that reads as text
+    let directions = [
+        "flecha", "píldora", "pildora", "fondo", "animación", "animacion", "aparece", "crash", "zoom", "esquina", "verdict", "layout", "badge", "sello", "icono", "ícono", "tarjeta",
+        "casilla", "contador", "subtítulo", "subtitulo", "highlight", "resaltad", "transición", "personaje", "mascota", "cámara", "plano ", "stamp", "headline", "texto en pantalla", "muelle",
+    ];
+    let is_direction = |t: &str| {
+        let l = t.trim().to_lowercase();
+        l.contains('#') || directions.iter().any(|d| l.starts_with(d)) || (l.split_whitespace().count() <= 3 && directions.iter().any(|d| l.contains(d)))
+    };
+    for part in out.split(['|', '\n', '•', '→']) {
+        let mut p = part.trim();
+        // "Etiqueta: texto" — drop the label when it is a direction or a speaker
+        while let Some((label, rest)) = p.split_once(':') {
+            let words = label.split_whitespace().count();
+            if words <= 4 && (is_direction(label) || ["vorti", "hero", "protagonista", "narrador", "voz", "texto", "título", "titular", "globo", "bocadillo"].iter().any(|k| label.to_lowercase().contains(k))) {
+                p = rest.trim();
+            } else {
+                break;
+            }
+        }
+        let p = p.trim_matches(|c: char| c == '"' || c == '«' || c == '»' || c == '“' || c == '”' || c == '*' || c == '-' || c.is_whitespace());
+        if p.chars().filter(|c| c.is_alphanumeric()).count() >= 2 && !is_direction(p) {
+            return p.split_whitespace().filter(|w| !w.starts_with('#')).collect::<Vec<_>>().join(" ");
+        }
+    }
+    String::new()
 }
 
 fn role_label(role: &str) -> &str {
@@ -1004,15 +1170,16 @@ pub fn apply_skill_roles(cards: &mut [crate::motion2d::CardScene], scenes: &[Sce
     let mut zooms = 0;
     for (i, (c, s)) in cards.iter_mut().zip(scenes).enumerate() {
         let first_of_block = i == 0 || scenes[i - 1].block_index != s.block_index;
-        if first_of_block && c.headline.trim().is_empty() && !s.on_screen.is_empty() {
-            c.headline = s.on_screen.clone();
+        let on_screen = clean_on_screen(&s.on_screen);
+        if first_of_block && c.headline.trim().is_empty() && !on_screen.is_empty() {
+            c.headline = on_screen.clone();
         }
         match s.role.as_str() {
             "item_intro" => {
                 c.layout = "title".into();
                 c.badge = s.item_no.to_string();
-                if first_of_block && !s.on_screen.is_empty() {
-                    c.headline = s.on_screen.clone();
+                if first_of_block && !on_screen.is_empty() {
+                    c.headline = on_screen.clone();
                 }
             }
             "problem" => {
@@ -1061,6 +1228,20 @@ fn first_of_block_or_benefit(s: &SceneSpec, i: usize, scenes: &[SceneSpec]) -> b
     s.role == "benefit" || i == 0 || scenes[i - 1].block_index != s.block_index
 }
 
+/// Re-encodes a downloaded picture (JPEG/WebP saved as .png) as a real PNG for the renderer.
+fn normalize_png(ff: &Path, p: &Path) -> bool {
+    let tmp = p.with_extension("tmp.png");
+    let ok = crate::hardware::quiet_cmd(ff)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(p)
+        .args(["-vf", "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920", "-frames:v", "1"])
+        .arg(&tmp)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    ok && std::fs::rename(&tmp, p).is_ok()
+}
+
 /// "Comenta ATAJOS y te…" → "ATAJOS": the first all-caps word, else the word after "comenta".
 pub fn cta_keyword(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -1080,56 +1261,115 @@ pub fn cta_keyword(text: &str) -> String {
 }
 
 /// Renders every scene without a clip as an animated card clip (in parallel, off the async runtime).
-async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [SceneSpec], cfg: &VisualsConfig) -> Vec<String> {
+async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [SceneSpec], cfg: &VisualsConfig, look: &crate::art_direction::Look) -> Vec<String> {
     let mut notes = Vec::new();
     let Some(ff) = crate::runtime_tools::resolve_ffmpeg(ws) else {
         notes.push("motion2d: FFmpeg no está instalado".into());
         return notes;
     };
-    let (cards, planned) = plan_cards(db, ws, title, scenes, cfg).await;
+    let (cards, planned) = plan_cards(db, ws, title, scenes, cfg, look).await;
     if !planned {
         notes.push("motion2d: el director de arte no respondió; se usaron tarjetas automáticas".into());
     }
     let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let dir = ws.join("motion2d").join(&batch);
-    // Optional flat illustrations behind the cards (local AI on the GPU, ~10 s each).
-    let mut illus: std::collections::HashMap<usize, PathBuf> = std::collections::HashMap::new();
-    if cfg.local_ai_enabled && planned && local_ai_ready(ws) {
+    // One illustration per scene (two for long ones), all in the drawing style of the episode.
+    let mut illus: std::collections::HashMap<usize, Vec<PathBuf>> = std::collections::HashMap::new();
+    let prompt_of = |i: usize| -> String {
+        let p = if cards[i].illustration.trim().is_empty() { scenes[i].visual_prompt.trim() } else { cards[i].illustration.trim() };
+        if p.is_empty() { format!("HERO reacting to: {}", scenes[i].narration) } else { p.to_string() }
+    };
+    let wanted: Vec<usize> = (0..scenes.len()).filter(|i| scenes[*i].clip_path.is_none()).collect();
+    if cfg.local_ai_enabled && local_ai_ready(ws) {
         unload_ollama().await;
         let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
-        crate::operation::stage("Escenas", "Ilustrando escenas con la IA local");
-        let mut drawn = 0u32;
-        for (i, card) in cards.iter().enumerate() {
-            if scenes[i].clip_path.is_some() || matches!(card.layout.as_str(), "character" | "cta") || scenes[i].role == "item_intro" || crate::operation::cancel_requested() {
-                continue;
-            }
-            if drawn >= cfg.max_images_per_video {
+        // first shot of every scene, then a second one for the longest scenes while the budget lasts
+        let mut jobs: Vec<(usize, bool)> = wanted.iter().map(|i| (*i, false)).collect();
+        jobs.extend(wanted.iter().filter(|i| scenes[**i].duration_sec >= 3.2).map(|i| (*i, true)));
+        jobs.truncate(cfg.max_images_per_video as usize);
+        let total = jobs.len();
+        let mut failed = 0;
+        for (n, (i, second)) in jobs.into_iter().enumerate() {
+            if crate::operation::cancel_requested() {
                 break;
             }
-            drawn += 1;
-            // the storyboard's English visual prompt covers scenes the art director left without one
-            let prompt = if card.illustration.trim().is_empty() { scenes[i].visual_prompt.clone() } else { card.illustration.clone() };
-            if prompt.trim().is_empty() {
-                continue;
-            }
-            let out = dir.join(format!("illus_{}.png", i + 1));
-            match generate_illustration(ws, &prompt, &out, 2000 + i as u64, cfg.ai_steps, vram).await {
+            crate::operation::stage("Escenas", &format!("Dibujando en «{}»: imagen {}/{total}", look.style_label, n + 1));
+            let out = dir.join(format!("illus_{}{}.png", i + 1, if second { "b" } else { "" }));
+            match generate_illustration(ws, look, &prompt_of(i), i, second, &out, cfg.ai_steps, vram).await {
                 Ok(()) => {
-                    illus.insert(i, out);
+                    failed = 0;
+                    illus.entry(i).or_default().push(out);
                 }
                 Err(e) => {
                     notes.push(format!("motion2d: ilustración {} falló ({e})", i + 1));
-                    break;
+                    // one bad picture doesn't cost the rest; two in a row means the engine is broken
+                    failed += 1;
+                    if failed >= 2 {
+                        break;
+                    }
                 }
             }
         }
-        crate::operation::stage("Escenas", "Animando tarjetas y presentador");
     }
-    let jobs: Vec<(usize, crate::motion2d::CardScene, f32, Option<PathBuf>)> = scenes
+    // Without the local engine: Gemini pictures when the owner enabled them, then free photos.
+    let missing: Vec<usize> = wanted.iter().copied().filter(|i| !illus.contains_key(i)).collect();
+    if !missing.is_empty() && !crate::operation::cancel_requested() {
+        let mut gemini_ok = true;
+        let mut used = Vec::new();
+        for (n, i) in missing.iter().copied().enumerate() {
+            if n as u32 >= cfg.max_images_per_video || crate::operation::cancel_requested() {
+                break;
+            }
+            crate::operation::stage("Escenas", &format!("Buscando imagen {}/{}", n + 1, missing.len()));
+            let out = dir.join(format!("illus_{}.png", i + 1));
+            if gemini_ok {
+                let full = crate::art_direction::illustration_prompt(look, &prompt_of(i), i, false);
+                let g = crate::gemini_images::generate_image_if_enabled(db, ws, &full, "9:16", &out).await;
+                if g.used_gemini && out.exists() && normalize_png(&ff, &out) {
+                    illus.insert(i, vec![out]);
+                    continue;
+                }
+                gemini_ok = false; // disabled, no key or out of quota: don't insist on every scene
+            }
+            if cfg.photos_enabled {
+                let q = crate::media::stock_query(&prompt_of(i).replace("HERO", ""));
+                let two: String = q.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+                if let Ok(credit) = find_photo_any(ws, cfg, &[q, two], &mut used, &out).await {
+                    if normalize_png(&ff, &out) {
+                        illus.insert(i, vec![out]);
+                        notes.push(format!("credit: {credit}"));
+                    }
+                }
+            }
+        }
+    }
+    let drawn = illus.len();
+    if drawn == 0 {
+        // nothing to show in the picture area: use the layout made for cards and character
+        let mut t = crate::motion2d::theme();
+        t.composition = "full".into();
+        if t.surface == "none" {
+            t.surface = "flat".into();
+        }
+        crate::motion2d::set_theme(Some(t));
+    } else {
+        // a scene without its own picture shows the nearest one instead of an empty frame
+        for i in wanted.iter().copied() {
+            if !illus.contains_key(&i) {
+                if let Some(k) = illus.keys().copied().min_by_key(|k| k.abs_diff(i)) {
+                    let p = illus[&k].last().cloned().into_iter().collect();
+                    illus.insert(i, p);
+                }
+            }
+        }
+    }
+    notes.push(format!("look: {} · {} · {drawn}/{} escenas con imagen", look.style_label, look.hero, wanted.len()));
+    crate::operation::stage("Escenas", "Animando las escenas");
+    let jobs: Vec<(usize, crate::motion2d::CardScene, f32, Vec<PathBuf>)> = scenes
         .iter()
         .enumerate()
         .filter(|(_, s)| s.clip_path.is_none())
-        .map(|(i, s)| (i, cards[i].clone(), (s.duration_sec as f32).clamp(1.5, 12.0), illus.get(&i).cloned()))
+        .map(|(i, s)| (i, cards[i].clone(), (s.duration_sec as f32).clamp(1.2, 12.0), illus.get(&i).cloned().unwrap_or_default()))
         .collect();
     let dir2 = dir.clone();
     let results = tokio::task::spawn_blocking(move || {
@@ -1140,7 +1380,7 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
                     let (ff, dir) = (ff.clone(), dir2.clone());
                     sc.spawn(move || {
                         let out = dir.join(format!("scene_{}.mp4", i + 1));
-                        (*i, card.layout.clone(), crate::motion2d::render_scene_clip_with(&ff, card, *dur, 1000 + *i as u64, &dir, &out, img.as_deref()))
+                        (*i, card.layout.clone(), crate::motion2d::render_scene_clip_with(&ff, card, *dur, 1000 + *i as u64, &dir, &out, img))
                     })
                 })
                 .collect();

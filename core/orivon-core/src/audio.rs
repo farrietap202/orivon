@@ -152,7 +152,7 @@ pub fn synthesize_episode_audio(
     let mut voice_samples: Vec<f32> = Vec::new();
     let mut tts_engine = "ambient_clean_fallback".to_string();
 
-    if let Some(engine) = try_native_os_tts(workspace_dir, narration_text, language, &tmp_tts) {
+    if let Some(engine) = try_native_os_tts(workspace_dir, &crate::speech::speakable(narration_text, language), language, &tmp_tts) {
         if let Some((sr, pcm)) = read_wav_mono_f32(&tmp_tts) {
             if pcm.len() > sr as usize / 2 {
                 sample_rate = sr;
@@ -322,22 +322,56 @@ pub struct SceneVoiceTrack {
     pub report: AudioMixReport,
 }
 
-fn resample_linear(pcm: &[f32], from: u32, to: u32) -> Vec<f32> {
+/// Band-limited resampling (Hann-windowed sinc, 32 taps). Linear interpolation dulled the voice.
+fn resample(pcm: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || pcm.is_empty() {
         return pcm.to_vec();
     }
     let ratio = from as f64 / to as f64;
+    let cut = (1.0 / ratio).min(1.0);
+    let half = (16.0 / cut).ceil() as i64;
     let n = (pcm.len() as f64 / ratio) as usize;
     (0..n)
         .map(|i| {
             let x = i as f64 * ratio;
-            let j = x as usize;
-            let f = (x - j as f64) as f32;
-            let a = pcm[j.min(pcm.len() - 1)];
-            let b = pcm[(j + 1).min(pcm.len() - 1)];
-            a + (b - a) * f
+            let c = x.floor() as i64;
+            let mut acc = 0.0;
+            for k in (c - half + 1)..=(c + half) {
+                if k < 0 || k as usize >= pcm.len() {
+                    continue;
+                }
+                let d = x - k as f64;
+                let w = 0.5 + 0.5 * (std::f64::consts::PI * d / half as f64).cos();
+                let a = std::f64::consts::PI * d * cut;
+                let sinc = if a.abs() < 1e-9 { 1.0 } else { a.sin() / a };
+                acc += pcm[k as usize] as f64 * sinc * cut * w;
+            }
+            acc as f32
         })
         .collect()
+}
+
+/// Removes the silence the engines leave around each line (keeping a soft edge), so the pace comes
+/// from tight cuts and not from speeding the voice up.
+fn trim_silence(pcm: &[f32], sr: u32) -> Vec<f32> {
+    let win = (sr as usize / 100).max(1);
+    let peak = pcm.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    let gate = (peak * 0.018).max(0.0015);
+    let loud = |c: &[f32]| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt() > gate;
+    let frames: Vec<bool> = pcm.chunks(win).map(loud).collect();
+    let (Some(a), Some(b)) = (frames.iter().position(|x| *x), frames.iter().rposition(|x| *x)) else { return pcm.to_vec() };
+    // word endings fade slowly: keep more after than before
+    let start = a.saturating_sub(3) * win;
+    let end = ((b + 9) * win).min(pcm.len());
+    let mut out = pcm[start..end].to_vec();
+    let f = (sr as usize / 125).min(out.len() / 2);
+    let n = out.len();
+    for i in 0..f {
+        let k = i as f32 / f as f32;
+        out[i] *= k;
+        out[n - 1 - i] *= k;
+    }
+    out
 }
 
 /// Synthesizes every scene separately (Piper neural voice when available, else the OS voice),
@@ -364,10 +398,12 @@ pub fn synthesize_scene_voices(
     if cfg.tts_engine == "piper" && !use_piper {
         return None;
     }
+    // what is said: figures, acronyms and English names written as they sound
+    let spoken: Vec<String> = texts.iter().map(|t| crate::speech::speakable(t, lang)).collect();
     // The owner's cloned voice: one batch run for every scene (model loaded once).
     let mut cloned: Option<Vec<PathBuf>> = None;
     if (cfg.tts_engine == "clone" || cfg.tts_engine == "auto") && crate::voiceclone::ready(workspace_dir) {
-        let items: Vec<(String, PathBuf)> = texts.iter().enumerate().map(|(i, t)| (t.clone(), workspace_dir.join(format!("tmp_clone_voice_{i}.wav")))).collect();
+        let items: Vec<(String, PathBuf)> = spoken.iter().enumerate().map(|(i, t)| (t.clone(), workspace_dir.join(format!("tmp_clone_voice_{i}.wav")))).collect();
         match crate::voiceclone::synthesize(workspace_dir, &items, lang) {
             Ok(()) => cloned = Some(items.into_iter().map(|(_, p)| p).collect()),
             Err(e) => tracing::warn!("voz clonada falló, uso la voz local: {e}"),
@@ -381,7 +417,7 @@ pub fn synthesize_scene_voices(
     let mut track: Vec<f32> = vec![0.0; (SR as f64 * lead) as usize];
     let mut windows = Vec::new();
     let mut engine = String::new();
-    for (i, text) in texts.iter().enumerate() {
+    for (i, text) in spoken.iter().enumerate() {
         let tmp = workspace_dir.join(format!("tmp_scene_voice_{i}.wav"));
         let ok_engine = if let Some(files) = &cloned {
             let _ = std::fs::rename(&files[i], &tmp);
@@ -401,7 +437,11 @@ pub fn synthesize_scene_voices(
             return None;
         }
         engine = ok_engine.unwrap_or_default();
-        let pcm = resample_linear(&pcm, sr, SR);
+        let pcm = resample(&trim_silence(&pcm, sr), sr, SR);
+        // every line at the same level: engines render short lines louder or softer
+        let rms = (pcm.iter().map(|x| x * x).sum::<f32>() / pcm.len().max(1) as f32).sqrt();
+        let k = if rms > 0.003 { (0.11 / rms).clamp(0.4, 3.0) } else { 1.0 };
+        let pcm: Vec<f32> = pcm.iter().map(|x| x * k).collect();
         let start = track.len() as f64 / SR as f64;
         track.extend(pcm);
         let end = track.len() as f64 / SR as f64;
@@ -427,4 +467,25 @@ pub fn synthesize_scene_voices(
     }
     let report = mix_and_write(out_wav_path, SR, track, true, engine.clone(), pad_enabled).ok()?;
     Some(SceneVoiceTrack { engine, scene_durations: durations, windows, report })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resampling_keeps_the_tone_and_trimming_keeps_the_words() {
+        let sr = 22050;
+        let tone: Vec<f32> = (0..sr).map(|i| (TAU * 440.0 * i as f32 / sr as f32).sin() * 0.5).collect();
+        let r = resample(&tone, sr as u32, 24000);
+        assert!((r.len() as i64 - 24000).abs() < 3);
+        let peak = r[2000..22000].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!((peak - 0.5).abs() < 0.02, "{peak}");
+        let mut padded = vec![0.0; 11025];
+        padded.extend(&tone);
+        padded.extend(vec![0.0; 11025]);
+        let t = trim_silence(&padded, sr as u32);
+        assert!(t.len() >= tone.len() && t.len() < tone.len() + 4000);
+    }
 }

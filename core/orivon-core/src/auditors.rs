@@ -31,6 +31,7 @@ pub const VISION_MODEL: &str = crate::local_llm::PREFERRED_MODEL;
 
 /// The fifth auditor: measures the rendered episode against the primary skill's targets.
 pub const SKILL_AUDITOR: (&str, &str) = ("skill", "Auditor de la skill");
+pub const VARIETY_AUDITOR: (&str, &str) = ("variety", "Auditor de variedad");
 
 // ---------------------------------------------------------------------------------------------
 // Skill compliance (deterministic: no AI needed)
@@ -124,7 +125,10 @@ pub fn skill_audit(project: &crate::production::ProductionProject, sk: &crate::s
     let beats = project.storyboard.len() as f64 * 2.0 / mins;
     rep.checks.push(rng(Some(beats), &t["visual"]["beats_por_minuto"], "Cambios visuales por minuto", ""));
     rep.checks.push(rng(metrics.lufs, &json!({"objetivo": t["audio"]["lufs_integrado"].as_f64().unwrap_or(-14.0), "min": -15.0, "max": -13.0}), "Volumen integrado", "LUFS"));
-    if let Some(c) = colors {
+    // The skill's colour ranges describe ITS palette. Episodes art-directed with another one are not
+    // pushed back to it: that pressure is what made every video look the same.
+    let own_palette = project.script.get("look").and_then(|l| l.get("skill_palette")).and_then(|b| b.as_bool()).unwrap_or(true);
+    if let Some(c) = colors.filter(|_| own_palette) {
         let ct = &t["color_tech"];
         rep.checks.push(rng(Some(c.luma), &ct["luma_media"], "Luma media", "/255"));
         rep.checks.push(rng(Some(c.saturation), &ct["saturacion_pct"], "Saturación media", "%"));
@@ -168,7 +172,7 @@ fn fix_for(c: &crate::skill_check::Check) -> Option<String> {
     let v = c.value?;
     let low = c.min.map(|m| v < m).unwrap_or(false);
     Some(match c.metric.as_str() {
-        "Palabras por minuto (total)" | "Palabras escaladas a 60 s" if low => "Sube el ritmo: guiones de 175–200 palabras para 60 s y voz más rápida, sin pausas largas".into(),
+        "Palabras por minuto (total)" | "Palabras escaladas a 60 s" if low => "Sube el ritmo: guiones de 175–200 palabras para 60 s, sin pausas largas (nunca aceleres la voz: se deja de entender)".into(),
         "Palabras por minuto (total)" | "Palabras escaladas a 60 s" => "Baja el ritmo: recorta el guion a 175–200 palabras para 60 s".into(),
         "Duración del gancho" | "Palabras del gancho" => "El gancho debe durar 3,5–4,8 s: una sola frase de 12–15 palabras que diga cuántos ítems vienen o qué se gana".into(),
         "Inicio del CTA" => "Coloca el CTA entre el 85 % y el 94 % del video, justo antes del remate".into(),
@@ -302,7 +306,7 @@ pub async fn vision_json(system: &str, prompt: &str, frames: &[Vec<u8>]) -> Resu
         "think": false,
         "format": "json",
         "keep_alive": "10m",
-        "options": { "num_gpu": 99, "num_ctx": 8192, "temperature": 0.3 },
+        "options": { "num_gpu": 99, "num_ctx": 8192, "temperature": 0.3, "presence_penalty": 0.0 },
         "messages": [
             { "role": "system", "content": system },
             { "role": "user", "content": prompt, "images": frames.iter().map(|f| b64(f)).collect::<Vec<_>>() }
@@ -531,7 +535,8 @@ fn system_for(id: &str) -> &'static str {
     }
 }
 
-const AUDIT_FORMAT: &str = "Responde SOLO JSON: {\"score\": 0-100, \"findings\": [\"hasta 4 observaciones concretas\"], \
+const AUDIT_FORMAT: &str = "Cada episodio cambia a propósito de técnica de dibujo, paleta, letra y protagonista: no lo penalices ni pidas volver a un color, \
+personaje o estilo fijo. Compara con las referencias la calidad, el ritmo, la claridad y el impacto. Responde SOLO JSON: {\"score\": 0-100, \"findings\": [\"hasta 4 observaciones concretas\"], \
 \"fixes\": [\"1 o 2 instrucciones imperativas y concretas para el equipo (ej. 'Resalta UNA palabra por subtítulo con píldora de color')\"]}. \
 Sé exigente: 90+ solo si iguala o supera a las referencias.";
 
@@ -580,6 +585,9 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
             tune_voice_speed(db, &r);
             results.push(r);
         }
+    }
+    if let Some(r) = crate::art_direction::variety_audit(db, project) {
+        results.push(r);
     }
     let skill_ctx = |task: crate::brain::TaskKind| crate::skills::context_for(db, task);
     for (id, name) in AUDITORS {
@@ -685,7 +693,7 @@ fn tune_voice_speed(db: &DbPool, r: &AuditResult) {
     if (v - target).abs() < 6.0 {
         return;
     }
-    let new = (cfg.speech_length_scale * (1.0 + step)).clamp(0.72, 1.05);
+    let new = (cfg.speech_length_scale * (1.0 + step)).clamp(0.92, 1.06);
     if (new - cfg.speech_length_scale).abs() >= 0.01 {
         cfg.speech_length_scale = (new * 100.0).round() / 100.0;
         let _ = crate::media::set_config(db, &cfg, "auditor:skill");
@@ -727,7 +735,7 @@ pub fn audits_for(db: &DbPool, project_id: &str) -> Vec<AuditResult> {
         let x: String = r.get(3)?;
         let m: String = r.get(4)?;
         Ok(AuditResult {
-            name: AUDITORS.iter().chain(std::iter::once(&SKILL_AUDITOR)).find(|(a, _)| *a == id).map(|(_, n)| n.to_string()).unwrap_or_default(),
+            name: AUDITORS.iter().chain([&SKILL_AUDITOR, &VARIETY_AUDITOR]).find(|(a, _)| *a == id).map(|(_, n)| n.to_string()).unwrap_or_default(),
             auditor: id,
             score: r.get(1)?,
             findings: serde_json::from_str(&f).unwrap_or_default(),

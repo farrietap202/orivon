@@ -20,9 +20,44 @@ use tiny_skia::{
 static FONT_XB: &[u8] = include_bytes!("../assets/fonts/Poppins-ExtraBold.ttf");
 static FONT_B: &[u8] = include_bytes!("../assets/fonts/Poppins-Bold.ttf");
 static FONT_M: &[u8] = include_bytes!("../assets/fonts/Poppins-Medium.ttf");
+static FONT_ANTON: &[u8] = include_bytes!("../assets/fonts/Anton-Regular.ttf");
+static FONT_BANGERS: &[u8] = include_bytes!("../assets/fonts/Bangers-Regular.ttf");
+static FONT_PATRICK: &[u8] = include_bytes!("../assets/fonts/PatrickHand-Regular.ttf");
+static FONT_ARCHIVO: &[u8] = include_bytes!("../assets/fonts/ArchivoBlack-Regular.ttf");
+static FONT_TITAN: &[u8] = include_bytes!("../assets/fonts/TitanOne-Regular.ttf");
+static FONT_ALFA: &[u8] = include_bytes!("../assets/fonts/AlfaSlabOne-Regular.ttf");
 
 /// Bundled font files (OFL), also used by the burned-in captions.
-pub const FONT_FILES: [(&str, &[u8]); 3] = [("Poppins-ExtraBold.ttf", FONT_XB), ("Poppins-Bold.ttf", FONT_B), ("Poppins-Medium.ttf", FONT_M)];
+pub const FONT_FILES: [(&str, &[u8]); 9] = [
+    ("Poppins-ExtraBold.ttf", FONT_XB),
+    ("Poppins-Bold.ttf", FONT_B),
+    ("Poppins-Medium.ttf", FONT_M),
+    ("Anton-Regular.ttf", FONT_ANTON),
+    ("Bangers-Regular.ttf", FONT_BANGERS),
+    ("PatrickHand-Regular.ttf", FONT_PATRICK),
+    ("ArchivoBlack-Regular.ttf", FONT_ARCHIVO),
+    ("TitanOne-Regular.ttf", FONT_TITAN),
+    ("AlfaSlabOne-Regular.ttf", FONT_ALFA),
+];
+
+/// Display typeface of a look: (font data, family name for the captions layer, size factor).
+fn typeface(id: &str) -> Option<(&'static [u8], &'static str, f32)> {
+    Some(match id {
+        "" | "poppins" => (FONT_XB, "Poppins ExtraBold", 1.0),
+        "anton" => (FONT_ANTON, "Anton", 1.18),
+        "bangers" => (FONT_BANGERS, "Bangers", 1.2),
+        "patrick" => (FONT_PATRICK, "Patrick Hand", 1.28),
+        "archivo" => (FONT_ARCHIVO, "Archivo Black", 0.94),
+        "titan" => (FONT_TITAN, "Titan One", 1.0),
+        "alfa" => (FONT_ALFA, "Alfa Slab One", 0.92),
+        _ => return None,
+    })
+}
+
+/// (family name, size factor) for the burned-in captions.
+pub fn font_family(id: &str) -> Option<(&'static str, f32)> {
+    typeface(id).map(|(_, n, k)| (n, k))
+}
 
 pub const W: u32 = 1080;
 pub const H: u32 = 1920;
@@ -146,10 +181,31 @@ fn short_words(s: &str, n: usize) -> String {
 struct Rgb(u8, u8, u8);
 const GREEN: Rgb = Rgb(34, 197, 94);
 const RED: Rgb = Rgb(239, 68, 68);
+/// Fixed light and dark inks, whatever the palette.
+const PAPER: Rgb = Rgb(250, 248, 243);
+const DARK: Rgb = Rgb(17, 24, 39);
+
+/// The animated character of the scenes without an illustration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Presenter {
+    /// vorti | robot | cat | blob | person | octopus
+    pub kind: String,
+    pub accessory: String,
+    pub body: [u8; 3],
+    pub skin: [u8; 3],
+}
+
+impl Default for Presenter {
+    fn default() -> Self {
+        Self { kind: "vorti".into(), accessory: "none".into(), body: [255, 79, 139], skin: [245, 243, 255] }
+    }
+}
 
 /// Colours and motion rules of the renderer. The default is Orivon's neon look; the primary
 /// skill can replace it (palette from its `color_tech`, no slow zoom, a signature).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Theme {
     pub bg: [[u8; 3]; 3],
     pub text: [u8; 3],
@@ -166,7 +222,22 @@ pub struct Theme {
     /// Caption colours (RGB): words and the highlighted (active) word.
     pub caption_text: [u8; 3],
     pub caption_accent: [u8; 3],
+    pub caption_outline: [u8; 3],
     pub from_skill: bool,
+    /// Text colour on the cards (a paper card needs dark ink on any background).
+    pub ink: [u8; 3],
+    /// Card material: neon | flat | paper | sticker | comic | bar | none
+    pub surface: String,
+    pub font: String,
+    /// outline | pill | box | marker
+    pub caption_style: String,
+    /// full | poster | frame | split
+    pub composition: String,
+    /// bokeh | rays | grid | dots | waves | stripes | confetti | stars
+    pub pattern: String,
+    /// boil (hand-made jitter) | still
+    pub motion: String,
+    pub presenter: Presenter,
 }
 
 impl Default for Theme {
@@ -184,7 +255,16 @@ impl Default for Theme {
             signature: String::new(),
             caption_text: [255, 255, 255],
             caption_accent: [255, 229, 0],
+            caption_outline: [16, 16, 16],
             from_skill: false,
+            ink: [248, 250, 252],
+            surface: "neon".into(),
+            font: "poppins".into(),
+            caption_style: "outline".into(),
+            composition: "full".into(),
+            pattern: "bokeh".into(),
+            motion: "still".into(),
+            presenter: Presenter::default(),
         }
     }
 }
@@ -211,7 +291,12 @@ fn hex_rgb(v: &serde_json::Value) -> Option<[u8; 3]> {
     Some([b(0)?, b(2)?, b(4)?])
 }
 
-fn mix(a: [u8; 3], b: [u8; 3], k: f32) -> [u8; 3] {
+/// BT.709 luma, 0–255.
+pub fn luma(c: [u8; 3]) -> f32 {
+    0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32
+}
+
+pub fn mix(a: [u8; 3], b: [u8; 3], k: f32) -> [u8; 3] {
     let m = |x: u8, y: u8| (x as f32 * (1.0 - k) + y as f32 * k).round() as u8;
     [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])]
 }
@@ -246,24 +331,33 @@ pub fn theme_from_targets(t: &serde_json::Value, signature: &str) -> Option<Them
         caption_text: text,
         caption_accent: warm,
         from_skill: true,
+        ink: text,
+        ..Default::default()
     })
 }
 
 #[derive(Clone, Copy)]
 struct Pal {
     white: Rgb,
-    muted: Rgb,
     amber: Rgb,
     magenta: Rgb,
     violet: Rgb,
     cyan: Rgb,
     card: Rgb,
+    ink: Rgb,
+    /// rows and empty bars inside a card
+    row: Rgb,
 }
 
 fn pal() -> Pal {
     let t = theme();
     let r = |c: [u8; 3]| Rgb(c[0], c[1], c[2]);
-    Pal { white: r(t.text), muted: r(t.muted), amber: r(t.warm), magenta: r(t.warm2), violet: r(t.cool2), cyan: r(t.cool), card: r(t.card) }
+    Pal { white: r(t.text), amber: r(t.warm), magenta: r(t.warm2), violet: r(t.cool2), cyan: r(t.cool), card: r(t.card), ink: r(t.ink), row: r(mix(t.card, t.ink, 0.13)) }
+}
+
+/// Readable text colour over `c`.
+fn contrast(c: Rgb) -> Rgb {
+    if luma([c.0, c.1, c.2]) > 140.0 { DARK } else { PAPER }
 }
 
 fn color(c: Rgb, a: f32) -> Color {
@@ -285,7 +379,7 @@ struct Fonts {
 
 fn fonts() -> Result<Fonts> {
     Ok(Fonts {
-        xb: FontRef::try_from_slice(FONT_XB).context("font")?,
+        xb: FontRef::try_from_slice(typeface(&theme().font).map(|t| t.0).unwrap_or(FONT_XB)).context("font")?,
         b: FontRef::try_from_slice(FONT_B).context("font")?,
         m: FontRef::try_from_slice(FONT_M).context("font")?,
     })
@@ -487,9 +581,9 @@ fn draw_text_block(ctx: &mut Ctx, font: &FontRef, size: f32, cx: f32, top: f32, 
                 let sw = text_width(font, size, " ");
                 let off = if wi == 0 { 0.0 } else { sw };
                 let p = rrect(x + off - size * 0.18, base - size * 0.92, pw - off + size * 0.36, size * 1.18, size * 0.28);
-                ctx.fill(&p, gradient_paint((x, base), (x + pw, base), pal().magenta, pal().violet, 1.0));
+                ctx.fill(&p, paint_solid(pal().magenta, 1.0));
             }
-            draw_line(ctx, font, size, x, base, &piece, c);
+            draw_line(ctx, font, size, x, base, &piece, if is_hl { contrast(pal().magenta) } else { c });
             x += pw;
         }
     }
@@ -534,7 +628,6 @@ fn background(pix: &mut Pixmap, t: f32, seed: u64) {
     )
     .expect("bg");
     pix.fill_rect(Rect::from_xywh(0.0, 0.0, W as f32, H as f32).unwrap(), &p, Transform::identity(), None);
-    // soft bokeh that drifts slowly
     let mut s = seed | 1;
     let mut rnd = || {
         s ^= s << 13;
@@ -542,41 +635,144 @@ fn background(pix: &mut Pixmap, t: f32, seed: u64) {
         s ^= s << 17;
         (s % 10_000) as f32 / 10_000.0
     };
-    for i in 0..18 {
-        let x = rnd() * W as f32 + (t * 12.0 * (1.0 + i as f32 % 3.0)).sin() * 20.0;
-        let y = rnd() * H as f32 - t * 8.0 * (1.0 + (i % 4) as f32);
-        let r = 18.0 + rnd() * 70.0;
-        let cc = [pal().cyan, pal().violet, pal().magenta, pal().amber][i % 4];
-        let mut gp = Paint::default();
-        gp.anti_alias = true;
-        gp.shader = RadialGradient::new(
-            Point::from_xy(x, y),
-            Point::from_xy(x, y),
-            r,
-            vec![GradientStop::new(0.0, color(cc, if th.from_skill { 0.07 } else { 0.16 })), GradientStop::new(1.0, color(cc, 0.0))],
-            SpreadMode::Pad,
-            Transform::identity(),
-        )
-        .unwrap_or(Shader::SolidColor(color(cc, 0.05)));
-        pix.fill_path(&circle(x, y, r), &gp, FillRule::Winding, Transform::identity(), None);
-    }
-    // faint dotted grid
-    let dot = paint_solid(pal().white, 0.05);
-    for gy in (0..H).step_by(64) {
-        for gx in (0..W).step_by(64) {
-            pix.fill_path(&circle(gx as f32 + 32.0, gy as f32 + 32.0, 2.0), &dot, FillRule::Winding, Transform::identity(), None);
+    let (wf, hf) = (W as f32, H as f32);
+    let p = pal();
+    let id = Transform::identity();
+    match th.pattern.as_str() {
+        "rays" => {
+            // slow sunburst from the presenter area
+            let (cx, cy) = (wf / 2.0, hf * 0.55);
+            for i in 0..14 {
+                let a0 = i as f32 / 14.0 * std::f32::consts::TAU + t * 0.10;
+                let a1 = a0 + std::f32::consts::TAU / 28.0;
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx, cy);
+                pb.line_to(cx + a0.cos() * 2200.0, cy + a0.sin() * 2200.0);
+                pb.line_to(cx + a1.cos() * 2200.0, cy + a1.sin() * 2200.0);
+                pb.close();
+                pix.fill_path(&pb.finish().unwrap(), &paint_solid(p.white, 0.07), FillRule::Winding, id, None);
+            }
+        }
+        "grid" => {
+            let off = (t * 14.0) % 90.0;
+            for i in 0..14 {
+                pix.fill_rect(Rect::from_xywh(i as f32 * 90.0, 0.0, 2.0, hf).unwrap(), &paint_solid(p.white, 0.07), id, None);
+            }
+            for i in 0..23 {
+                pix.fill_rect(Rect::from_xywh(0.0, i as f32 * 90.0 + off, wf, 2.0).unwrap(), &paint_solid(p.white, 0.07), id, None);
+            }
+        }
+        "dots" => {
+            // halftone: dots grow towards the bottom corner
+            for gy in 0..27 {
+                for gx in 0..16 {
+                    let (x, y) = (gx as f32 * 72.0 + if gy % 2 == 0 { 0.0 } else { 36.0 }, gy as f32 * 72.0);
+                    let r = 3.0 + 20.0 * ((x / wf + y / hf) / 2.0).powi(2) + (t * 1.6 + gx as f32 * 0.4).sin() * 1.5;
+                    pix.fill_path(&circle(x, y, r), &paint_solid(p.violet, 0.30), FillRule::Winding, id, None);
+                }
+            }
+        }
+        "waves" => {
+            for i in 0..5 {
+                let y0 = hf * (0.52 + i as f32 * 0.11);
+                let mut pb = PathBuilder::new();
+                pb.move_to(0.0, hf);
+                for k in 0..=24 {
+                    let x = k as f32 / 24.0 * wf;
+                    pb.line_to(x, y0 + (x / 170.0 + t * 0.9 + i as f32 * 1.3).sin() * 34.0);
+                }
+                pb.line_to(wf, hf);
+                pb.close();
+                pix.fill_path(&pb.finish().unwrap(), &paint_solid([p.violet, p.cyan][i % 2], 0.16), FillRule::Winding, id, None);
+            }
+        }
+        "stripes" => {
+            let off = (t * 30.0) % 160.0;
+            for i in -14..14 {
+                let x = i as f32 * 160.0 + off;
+                let mut pb = PathBuilder::new();
+                pb.move_to(x, 0.0);
+                pb.line_to(x + 80.0, 0.0);
+                pb.line_to(x + 80.0 + 1100.0, hf);
+                pb.line_to(x + 1100.0, hf);
+                pb.close();
+                pix.fill_path(&pb.finish().unwrap(), &paint_solid(p.white, 0.055), FillRule::Winding, id, None);
+            }
+        }
+        "confetti" => {
+            for i in 0..46 {
+                let x = rnd() * wf + (t * 1.4 + i as f32).sin() * 24.0;
+                let y = (rnd() * hf + t * (50.0 + (i % 5) as f32 * 22.0)) % hf;
+                let c = [p.cyan, p.magenta, p.amber, p.white][i % 4];
+                let tf = Transform::from_rotate_at(t * 70.0 + i as f32 * 40.0, x, y);
+                pix.fill_path(&rrect(x - 13.0, y - 7.0, 26.0, 14.0, 3.0), &paint_solid(c, 0.45), FillRule::Winding, tf, None);
+            }
+        }
+        "stars" => {
+            for i in 0..80 {
+                let (x, y) = (rnd() * wf, rnd() * hf);
+                let tw = 0.35 + 0.35 * (t * (1.0 + (i % 5) as f32 * 0.5) + i as f32).sin();
+                pix.fill_path(&circle(x, y, 1.5 + rnd() * 4.0), &paint_solid(p.white, tw), FillRule::Winding, id, None);
+            }
+        }
+        _ => {
+            for i in 0..18 {
+                let x = rnd() * wf + (t * 12.0 * (1.0 + i as f32 % 3.0)).sin() * 20.0;
+                let y = rnd() * hf - t * 8.0 * (1.0 + (i % 4) as f32);
+                let r = 18.0 + rnd() * 70.0;
+                let cc = [p.cyan, p.violet, p.magenta, p.amber][i % 4];
+                let mut gp = Paint::default();
+                gp.anti_alias = true;
+                gp.shader = RadialGradient::new(
+                    Point::from_xy(x, y),
+                    Point::from_xy(x, y),
+                    r,
+                    vec![GradientStop::new(0.0, color(cc, 0.16)), GradientStop::new(1.0, color(cc, 0.0))],
+                    SpreadMode::Pad,
+                    id,
+                )
+                .unwrap_or(Shader::SolidColor(color(cc, 0.05)));
+                pix.fill_path(&circle(x, y, r), &gp, FillRule::Winding, id, None);
+            }
         }
     }
 }
 
-/// A rounded info card with glow border; returns nothing (drawn into ctx).
+/// A card in the material of the look (paper, sticker, comic panel, neon glass…).
 fn card(ctx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, accent: Rgb) {
-    for (i, a) in [(14.0, 0.05), (8.0, 0.09), (3.0, 0.18)] {
-        let p = rrect(x - i, y - i, w + 2.0 * i, h + 2.0 * i, 34.0 + i);
-        ctx.fill(&p, paint_solid(accent, a));
+    let c = pal().card;
+    match theme().surface.as_str() {
+        "paper" => {
+            ctx.fill(&rrect(x + 10.0, y + 16.0, w, h, 10.0), paint_solid(Rgb(0, 0, 0), 0.28));
+            ctx.fill(&rrect(x, y, w, h, 8.0), paint_solid(c, 1.0));
+            // strip of tape
+            ctx.fill(&rrect(x + w / 2.0 - 90.0, y - 22.0, 180.0, 44.0, 4.0), paint_solid(accent, 0.75));
+        }
+        "sticker" => {
+            ctx.fill(&rrect(x + 4.0, y + 18.0, w, h, 54.0), paint_solid(Rgb(0, 0, 0), 0.25));
+            ctx.fill(&rrect(x - 12.0, y - 12.0, w + 24.0, h + 24.0, 60.0), paint_solid(PAPER, 1.0));
+            ctx.fill(&rrect(x, y, w, h, 50.0), paint_solid(c, 1.0));
+            ctx.stroke(&rrect(x + 10.0, y + 10.0, w - 20.0, h - 20.0, 42.0), accent, 0.9, 6.0);
+        }
+        "comic" => {
+            ctx.fill(&rrect(x + 18.0, y + 18.0, w, h, 6.0), paint_solid(Rgb(16, 16, 16), 1.0));
+            ctx.fill(&rrect(x, y, w, h, 6.0), paint_solid(c, 1.0));
+            ctx.stroke(&rrect(x, y, w, h, 6.0), Rgb(16, 16, 16), 1.0, 9.0);
+        }
+        "flat" => ctx.fill(&rrect(x, y, w, h, 44.0), paint_solid(c, 1.0)),
+        "bar" => {
+            ctx.fill(&rrect(x, y, w, h, 2.0), paint_solid(c, 0.93));
+            ctx.fill(&rrect(x, y, 18.0, h, 2.0), paint_solid(accent, 1.0));
+        }
+        "none" => ctx.fill(&rrect(x, y, w, h, 28.0), paint_solid(c, 0.80)),
+        _ => {
+            for (i, a) in [(14.0, 0.05), (8.0, 0.09), (3.0, 0.18)] {
+                ctx.fill(&rrect(x - i, y - i, w + 2.0 * i, h + 2.0 * i, 34.0 + i), paint_solid(accent, a));
+            }
+            ctx.fill(&rrect(x, y, w, h, 34.0), paint_solid(c, 0.94));
+            ctx.stroke(&rrect(x, y, w, h, 34.0), accent, 0.9, 3.0);
+        }
     }
-    ctx.fill(&rrect(x, y, w, h, 34.0), paint_solid(pal().card, 0.94));
-    ctx.stroke(&rrect(x, y, w, h, 34.0), accent, 0.9, 3.0);
 }
 
 fn chip(ctx: &mut Ctx, f: &FontRef, cx: f32, cy: f32, text: &str, bg0: Rgb, bg1: Rgb, fg: Rgb, size: f32) {
@@ -591,7 +787,7 @@ fn badge_circle(ctx: &mut Ctx, f: &FontRef, cx: f32, cy: f32, r: f32, text: &str
     ctx.fill(&circle(cx, cy, r), gradient_paint((cx - r, cy - r), (cx + r, cy + r), pal().violet, pal().magenta, 1.0));
     let size = r * if text.chars().count() > 2 { 0.7 } else { 0.9 };
     let tw = text_width(f, size, text);
-    draw_line(ctx, f, size, cx - tw / 2.0, cy + size * 0.36, text, pal().white);
+    draw_line(ctx, f, size, cx - tw / 2.0, cy + size * 0.36, text, contrast(pal().magenta));
 }
 
 fn check_mark(ctx: &mut Ctx, cx: f32, cy: f32, r: f32, good: bool) {
@@ -602,81 +798,204 @@ fn check_mark(ctx: &mut Ctx, cx: f32, cy: f32, r: f32, good: bool) {
         pb.move_to(cx - r * 0.45, cy);
         pb.line_to(cx - r * 0.1, cy + r * 0.35);
         pb.line_to(cx + r * 0.5, cy - r * 0.35);
-        ctx.stroke(&pb.finish().unwrap(), pal().white, 1.0, r * 0.22);
+        ctx.stroke(&pb.finish().unwrap(), PAPER, 1.0, r * 0.22);
     } else {
-        ctx.stroke(&line(cx - r * 0.4, cy - r * 0.4, cx + r * 0.4, cy + r * 0.4), pal().white, 1.0, r * 0.22);
-        ctx.stroke(&line(cx + r * 0.4, cy - r * 0.4, cx - r * 0.4, cy + r * 0.4), pal().white, 1.0, r * 0.22);
+        ctx.stroke(&line(cx - r * 0.4, cy - r * 0.4, cx + r * 0.4, cy + r * 0.4), PAPER, 1.0, r * 0.22);
+        ctx.stroke(&line(cx + r * 0.4, cy - r * 0.4, cx - r * 0.4, cy + r * 0.4), PAPER, 1.0, r * 0.22);
     }
 }
 
-/// "Vorti", the channel's own presenter: a round character with a golden spiral antenna (the
-/// Vórtica mark) and a magenta→violet hoodie. `talk` opens the mouth, `blink` closes the eyes.
-fn mascot(ctx: &mut Ctx, cx: f32, cy: f32, s: f32, mood: &str, talk: bool, blink: bool, point_right: bool) {
-    // body / hoodie
-    ctx.fill(&rrect(cx - 120.0 * s, cy + 60.0 * s, 240.0 * s, 230.0 * s, 90.0 * s), gradient_paint((cx, cy + 60.0 * s), (cx, cy + 290.0 * s), pal().magenta, pal().violet, 1.0));
-    ctx.stroke(&line(cx - 30.0 * s, cy + 90.0 * s, cx - 20.0 * s, cy + 150.0 * s), pal().white, 0.7, 6.0 * s);
-    ctx.stroke(&line(cx + 30.0 * s, cy + 90.0 * s, cx + 20.0 * s, cy + 150.0 * s), pal().white, 0.7, 6.0 * s);
-    // arms
-    if point_right {
-        ctx.stroke(&line(cx + 100.0 * s, cy + 120.0 * s, cx + 210.0 * s, cy + 40.0 * s), pal().violet, 1.0, 36.0 * s);
-        ctx.fill(&circle(cx + 218.0 * s, cy + 34.0 * s, 24.0 * s), paint_solid(Rgb(245, 243, 255), 1.0));
-    } else {
-        ctx.stroke(&line(cx + 100.0 * s, cy + 120.0 * s, cx + 130.0 * s, cy + 230.0 * s), pal().violet, 1.0, 36.0 * s);
+/// The character of the scenes without an illustration. Its kind, colours and accessory come from
+/// the look of the episode. `talk` opens the mouth, `blink` closes the eyes.
+#[allow(clippy::too_many_arguments)]
+fn presenter(ctx: &mut Ctx, cx: f32, cy: f32, s: f32, mood: &str, talk: bool, blink: bool, point: bool, t: f32) {
+    let spec = theme().presenter;
+    let rg = |c: [u8; 3]| Rgb(c[0], c[1], c[2]);
+    let (body, skin) = (rg(spec.body), rg(spec.skin));
+    let dark = rg(mix(spec.body, [0, 0, 0], 0.35));
+    let line_c = Rgb(30, 27, 60);
+    let kind = spec.kind.as_str();
+    let limb = |ctx: &mut Ctx, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: Rgb| ctx.stroke(&line(cx + x0 * s, cy + y0 * s, cx + x1 * s, cy + y1 * s), c, 1.0, w * s);
+    // body
+    match kind {
+        "octopus" => {
+            for i in 0..6 {
+                let x = -100.0 + i as f32 * 40.0;
+                let sway = (t * 2.2 + i as f32).sin() * 26.0;
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx + x * 0.7 * s, cy + 60.0 * s);
+                pb.quad_to(cx + (x + sway) * s, cy + 170.0 * s, cx + (x * 1.5 + sway) * s, cy + 270.0 * s);
+                ctx.stroke(&pb.finish().unwrap(), if i % 2 == 0 { body } else { dark }, 1.0, 34.0 * s);
+            }
+        }
+        "robot" => {
+            ctx.fill(&rrect(cx - 105.0 * s, cy + 110.0 * s, 210.0 * s, 170.0 * s, 26.0 * s), paint_solid(body, 1.0));
+            ctx.fill(&rrect(cx - 60.0 * s, cy + 150.0 * s, 120.0 * s, 60.0 * s, 12.0 * s), paint_solid(dark, 1.0));
+            for i in 0..3 {
+                let on = ((t * 3.0) as i32 + i) % 3 == 0;
+                ctx.fill(&circle(cx + (-32.0 + i as f32 * 32.0) * s, cy + 180.0 * s, 9.0 * s), paint_solid(if on { pal().amber } else { PAPER }, if on { 1.0 } else { 0.4 }));
+            }
+            limb(ctx, 0.0, 80.0, 0.0, 115.0, 30.0, dark);
+        }
+        "blob" => ctx.fill(&oval(cx, cy + 90.0 * s, 190.0 * s, 200.0 * s), paint_solid(body, 1.0)),
+        _ => {
+            ctx.fill(&rrect(cx - 120.0 * s, cy + 70.0 * s, 240.0 * s, 220.0 * s, 90.0 * s), gradient_paint((cx, cy + 60.0 * s), (cx, cy + 290.0 * s), body, dark, 1.0));
+        }
     }
-    if mood == "thinking" {
-        ctx.stroke(&line(cx - 100.0 * s, cy + 120.0 * s, cx - 40.0 * s, cy + 40.0 * s), pal().magenta, 1.0, 36.0 * s);
-        ctx.fill(&circle(cx - 36.0 * s, cy + 34.0 * s, 24.0 * s), paint_solid(Rgb(245, 243, 255), 1.0));
-    } else {
-        ctx.stroke(&line(cx - 100.0 * s, cy + 120.0 * s, cx - 130.0 * s, cy + 230.0 * s), pal().magenta, 1.0, 36.0 * s);
+    // arms: one gestures, the other thinks or rests
+    if kind != "octopus" {
+        let hand = if kind == "robot" { dark } else { skin };
+        let wave = (t * 3.0).sin() * 14.0;
+        if point {
+            limb(ctx, 100.0, 130.0, 205.0, 50.0 + wave, 34.0, body);
+            ctx.fill(&circle(cx + 214.0 * s, cy + (42.0 + wave) * s, 25.0 * s), paint_solid(hand, 1.0));
+        } else {
+            limb(ctx, 100.0, 130.0, 132.0, 235.0, 34.0, body);
+        }
+        if mood == "thinking" {
+            limb(ctx, -100.0, 130.0, -44.0, 76.0, 34.0, dark);
+            ctx.fill(&circle(cx - 38.0 * s, cy + 70.0 * s, 25.0 * s), paint_solid(hand, 1.0));
+        } else {
+            limb(ctx, -100.0, 130.0, -132.0, 235.0, 34.0, dark);
+        }
     }
     // head
-    ctx.fill(&circle(cx, cy - 10.0 * s, 120.0 * s), paint_solid(Rgb(245, 243, 255), 1.0));
-    ctx.stroke(&circle(cx, cy - 10.0 * s, 120.0 * s), Rgb(30, 27, 75), 1.0, 7.0 * s);
-    // spiral antenna (Vórtica mark)
-    let mut pb = PathBuilder::new();
-    let (ax, ay) = (cx + 10.0 * s, cy - 150.0 * s);
-    pb.move_to(ax, ay + 20.0 * s);
-    for i in 0..40 {
-        let t = i as f32 / 39.0 * 4.2;
-        let r = 4.0 * s * (0.22 * t).exp() * 4.0;
-        pb.line_to(ax + r * (t * 1.6).cos(), ay - 18.0 * s + r * (t * 1.6).sin());
-    }
-    if let Some(p) = pb.finish() {
-        ctx.stroke(&p, pal().amber, 1.0, 8.0 * s);
-    }
-    // eyes
-    let ey = cy - 30.0 * s + if mood == "thinking" { -10.0 * s } else { 0.0 };
-    for dx in [-42.0, 42.0] {
-        if blink {
-            ctx.stroke(&line(cx + dx * s - 18.0 * s, ey, cx + dx * s + 18.0 * s, ey), Rgb(30, 27, 75), 1.0, 7.0 * s);
-        } else {
-            let ry = if mood == "surprised" { 30.0 } else { 26.0 };
-            ctx.fill(&oval(cx + dx * s, ey, 19.0 * s, ry * s), paint_solid(Rgb(30, 27, 75), 1.0));
-            ctx.fill(&circle(cx + dx * s + 6.0 * s, ey - 9.0 * s, 6.0 * s), paint_solid(pal().white, 1.0));
+    let head = match kind {
+        "octopus" | "blob" => body,
+        _ => skin,
+    };
+    match kind {
+        "robot" => {
+            ctx.fill(&rrect(cx - 130.0 * s, cy - 115.0 * s, 260.0 * s, 200.0 * s, 44.0 * s), paint_solid(body, 1.0));
+            ctx.fill(&rrect(cx - 104.0 * s, cy - 88.0 * s, 208.0 * s, 146.0 * s, 30.0 * s), paint_solid(skin, 1.0));
+            limb(ctx, 0.0, -115.0, 0.0, -165.0, 8.0, dark);
+            ctx.fill(&circle(cx, cy - 172.0 * s, 16.0 * s), paint_solid(pal().amber, 1.0));
         }
-    }
-    // blush
-    for dx in [-74.0, 74.0] {
-        ctx.fill(&oval(cx + dx * s, cy + 20.0 * s, 18.0 * s, 9.0 * s), paint_solid(pal().magenta, 0.35));
-    }
-    // mouth
-    let my = cy + 40.0 * s;
-    match (mood, talk) {
-        ("surprised", _) => ctx.fill(&oval(cx, my, 16.0 * s, 22.0 * s), paint_solid(Rgb(30, 27, 75), 1.0)),
-        (_, true) => ctx.fill(&oval(cx, my, 28.0 * s, 18.0 * s), paint_solid(Rgb(30, 27, 75), 1.0)),
-        ("worried", false) => {
-            let mut pb = PathBuilder::new();
-            pb.move_to(cx - 30.0 * s, my + 8.0 * s);
-            pb.quad_to(cx, my - 14.0 * s, cx + 30.0 * s, my + 8.0 * s);
-            ctx.stroke(&pb.finish().unwrap(), Rgb(30, 27, 75), 1.0, 7.0 * s);
-        }
-        ("thinking", false) => ctx.stroke(&line(cx - 22.0 * s, my, cx + 22.0 * s, my - 4.0 * s), Rgb(30, 27, 75), 1.0, 7.0 * s),
+        "octopus" => ctx.fill(&oval(cx, cy - 20.0 * s, 150.0 * s, 140.0 * s), paint_solid(head, 1.0)),
+        "blob" => {}
         _ => {
-            let mut pb = PathBuilder::new();
-            pb.move_to(cx - 34.0 * s, my - 6.0 * s);
-            pb.quad_to(cx, my + 26.0 * s, cx + 34.0 * s, my - 6.0 * s);
-            ctx.stroke(&pb.finish().unwrap(), Rgb(30, 27, 75), 1.0, 7.0 * s);
+            if kind == "cat" {
+                for d in [-1.0, 1.0] {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(cx + d * 108.0 * s, cy - 50.0 * s);
+                    pb.line_to(cx + d * 104.0 * s, cy - 168.0 * s);
+                    pb.line_to(cx + d * 26.0 * s, cy - 112.0 * s);
+                    pb.close();
+                    ctx.fill(&pb.finish().unwrap(), paint_solid(head, 1.0));
+                }
+            }
+            ctx.fill(&circle(cx, cy - 10.0 * s, 120.0 * s), paint_solid(head, 1.0));
+            if kind == "person" {
+                // hair: a cap of the darker body colour
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx - 122.0 * s, cy - 10.0 * s);
+                pb.cubic_to(cx - 140.0 * s, cy - 170.0 * s, cx + 140.0 * s, cy - 170.0 * s, cx + 122.0 * s, cy - 10.0 * s);
+                pb.quad_to(cx + 80.0 * s, cy - 90.0 * s, cx - 30.0 * s, cy - 84.0 * s);
+                pb.quad_to(cx - 90.0 * s, cy - 80.0 * s, cx - 122.0 * s, cy - 10.0 * s);
+                pb.close();
+                ctx.fill(&pb.finish().unwrap(), paint_solid(line_c, 1.0));
+            }
+            if kind == "vorti" {
+                let mut pb = PathBuilder::new();
+                let (ax, ay) = (cx + 10.0 * s, cy - 150.0 * s);
+                pb.move_to(ax, ay + 20.0 * s);
+                for i in 0..40 {
+                    let k = i as f32 / 39.0 * 4.2;
+                    let r = 16.0 * s * (0.22 * k).exp();
+                    pb.line_to(ax + r * (k * 1.6).cos(), ay - 18.0 * s + r * (k * 1.6).sin());
+                }
+                ctx.stroke(&pb.finish().unwrap(), pal().amber, 1.0, 8.0 * s);
+            }
         }
+    }
+    // face
+    let ink = if luma([head.0, head.1, head.2]) < 70.0 { PAPER } else { line_c };
+    let ey = cy - 30.0 * s + if mood == "thinking" { -10.0 * s } else { 0.0 };
+    for d in [-1.0f32, 1.0] {
+        let ex = cx + d * 42.0 * s;
+        if blink {
+            ctx.stroke(&line(ex - 18.0 * s, ey, ex + 18.0 * s, ey), ink, 1.0, 7.0 * s);
+            continue;
+        }
+        if matches!(kind, "octopus" | "blob" | "person") {
+            ctx.fill(&oval(ex, ey, 30.0 * s, 36.0 * s), paint_solid(PAPER, 1.0));
+        }
+        let ry = if mood == "surprised" { 28.0 } else { 23.0 };
+        ctx.fill(&oval(ex, ey, 17.0 * s, ry * s), paint_solid(line_c, 1.0));
+        ctx.fill(&circle(ex + 6.0 * s, ey - 9.0 * s, 6.0 * s), paint_solid(PAPER, 1.0));
+        if mood == "worried" || mood == "surprised" {
+            let lift = if mood == "worried" { 12.0 } else { -6.0 };
+            ctx.stroke(&line(ex - d * 24.0 * s, ey - (54.0 + lift) * s, ex + d * 22.0 * s, ey - 50.0 * s), ink, 1.0, 7.0 * s);
+        }
+    }
+    if kind == "cat" {
+        for d in [-1.0f32, 1.0] {
+            for k in [-1.0f32, 0.0, 1.0] {
+                ctx.stroke(&line(cx + d * 56.0 * s, cy + (20.0 + k * 8.0) * s, cx + d * 130.0 * s, cy + (14.0 + k * 20.0) * s), ink, 0.6, 4.0 * s);
+            }
+        }
+    }
+    let my = cy + 38.0 * s;
+    let mut curve = |y0: f32, mid: f32| {
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx - 32.0 * s, my + y0 * s);
+        pb.quad_to(cx, my + mid * s, cx + 32.0 * s, my + y0 * s);
+        ctx.stroke(&pb.finish().unwrap(), ink, 1.0, 7.0 * s);
+    };
+    match (mood, talk) {
+        ("surprised", _) => ctx.fill(&oval(cx, my, 16.0 * s, 22.0 * s), paint_solid(ink, 1.0)),
+        (_, true) => ctx.fill(&oval(cx, my, 27.0 * s, 17.0 * s), paint_solid(ink, 1.0)),
+        ("worried", false) => curve(8.0, -14.0),
+        ("thinking", false) => curve(0.0, -2.0),
+        _ => curve(-6.0, 26.0),
+    }
+    // accessory
+    let acc = pal().amber;
+    match spec.accessory.as_str() {
+        "glasses" => {
+            for d in [-1.0f32, 1.0] {
+                ctx.stroke(&circle(cx + d * 44.0 * s, ey, 38.0 * s), ink, 1.0, 7.0 * s);
+            }
+            ctx.stroke(&line(cx - 8.0 * s, ey, cx + 8.0 * s, ey), ink, 1.0, 7.0 * s);
+        }
+        "cap" => {
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 112.0 * s, cy - 78.0 * s);
+            pb.cubic_to(cx - 100.0 * s, cy - 180.0 * s, cx + 100.0 * s, cy - 180.0 * s, cx + 112.0 * s, cy - 78.0 * s);
+            pb.close();
+            ctx.fill(&pb.finish().unwrap(), paint_solid(acc, 1.0));
+            ctx.stroke(&line(cx + 40.0 * s, cy - 78.0 * s, cx + 170.0 * s, cy - 72.0 * s), acc, 1.0, 20.0 * s);
+        }
+        "crown" => {
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 80.0 * s, cy - 104.0 * s);
+            for (x, y) in [(-88.0, -186.0), (-42.0, -146.0), (0.0, -200.0), (42.0, -146.0), (88.0, -186.0), (80.0, -104.0)] {
+                pb.line_to(cx + x * s, cy + y * s);
+            }
+            pb.close();
+            ctx.fill(&pb.finish().unwrap(), paint_solid(acc, 1.0));
+        }
+        "headphones" => {
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 128.0 * s, cy - 20.0 * s);
+            pb.cubic_to(cx - 130.0 * s, cy - 190.0 * s, cx + 130.0 * s, cy - 190.0 * s, cx + 128.0 * s, cy - 20.0 * s);
+            ctx.stroke(&pb.finish().unwrap(), dark, 1.0, 18.0 * s);
+            for d in [-1.0f32, 1.0] {
+                ctx.fill(&rrect(cx + (d * 128.0 - 24.0) * s, cy - 60.0 * s, 48.0 * s, 90.0 * s, 22.0 * s), paint_solid(acc, 1.0));
+            }
+        }
+        "bow" | "tie" => {
+            let y = cy + 112.0 * s;
+            let pts: &[(f32, f32)] = if spec.accessory == "bow" { &[(0.0, 0.0), (-54.0, -28.0), (-54.0, 28.0), (0.0, 0.0), (54.0, -28.0), (54.0, 28.0)] } else { &[(-16.0, -10.0), (16.0, -10.0), (26.0, 90.0), (0.0, 116.0), (-26.0, 90.0)] };
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx + pts[0].0 * s, y + pts[0].1 * s);
+            for (px, py) in &pts[1..] {
+                pb.line_to(cx + px * s, y + py * s);
+            }
+            pb.close();
+            ctx.fill(&pb.finish().unwrap(), paint_solid(acc, 1.0));
+        }
+        _ => {}
     }
 }
 
@@ -684,14 +1003,14 @@ fn speech_bubble(ctx: &mut Ctx, f: &FontRef, x: f32, y: f32, w: f32, text: &str,
     let size = 46.0;
     let lines = wrap(f, size, text, w - 80.0);
     let h = lines.len() as f32 * size * 1.25 + 60.0;
-    ctx.fill(&rrect(x, y, w, h, 40.0), paint_solid(pal().white, 0.97));
+    ctx.fill(&rrect(x, y, w, h, 40.0), paint_solid(PAPER, 0.97));
     let mut pb = PathBuilder::new();
     let tx = if tail_left { x + 90.0 } else { x + w - 90.0 };
     pb.move_to(tx - 26.0, y + h - 2.0);
     pb.line_to(tx + 26.0, y + h - 2.0);
     pb.line_to(tx + if tail_left { -30.0 } else { 30.0 }, y + h + 50.0);
     pb.close();
-    ctx.fill(&pb.finish().unwrap(), paint_solid(pal().white, 0.97));
+    ctx.fill(&pb.finish().unwrap(), paint_solid(PAPER, 0.97));
     for (i, l) in lines.iter().enumerate() {
         let lw = text_width(f, size, l);
         draw_line(ctx, f, size, x + w / 2.0 - lw / 2.0, y + 30.0 + size + i as f32 * size * 1.25, l, Rgb(17, 24, 39));
@@ -732,29 +1051,120 @@ fn with_abs_layer(pix: &mut Pixmap, pivot: (f32, f32), f: impl FnOnce(&mut Ctx))
     f(&mut ctx);
 }
 
-/// Full-frame illustration (cover crop) with a slow push-in, darkened at the top for captions
-/// and at the bottom for the cards.
-fn draw_illustration(pix: &mut Pixmap, img: &Pixmap, t: f32, dur: f32) {
-    let (iw, ih) = (img.width() as f32, img.height() as f32);
-    let cover = (W as f32 / iw).max(H as f32 / ih);
-    let drift = if theme().slow_zoom { 0.06 * (t / dur.max(0.1)).clamp(0.0, 1.0) } else { 0.0 };
-    let z = cover * (1.0 + drift);
-    let tx = (W as f32 - iw * z) / 2.0;
-    let ty = (H as f32 - ih * z) / 2.0;
-    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
-    pix.draw_pixmap(0, 0, img.as_ref(), &paint, Transform::from_row(z, 0.0, 0.0, z, tx, ty), None);
-    for (y0, y1, a0, a1) in [(0.0, 520.0, 0.78, 0.0), (980.0, H as f32, 0.0, 0.88)] {
-        let mut p = Paint::default();
-        p.shader = LinearGradient::new(
-            Point::from_xy(0.0, y0),
-            Point::from_xy(0.0, y1),
-            vec![GradientStop::new(0.0, Color::from_rgba8(8, 10, 28, (a0 * 255.0) as u8)), GradientStop::new(1.0, Color::from_rgba8(8, 10, 28, (a1 * 255.0) as u8))],
-            SpreadMode::Pad,
-            Transform::identity(),
-        )
-        .expect("shade");
-        pix.fill_rect(Rect::from_xywh(0.0, y0, W as f32, y1 - y0).unwrap(), &p, Transform::identity(), None);
+/// Where everything goes in a scene that has an illustration, for each composition.
+struct Stage {
+    /// picture rectangle (x, y, w, h) and its tilt in degrees
+    pic: (f32, f32, f32, f32),
+    tilt: f32,
+    /// the info widget ends here and may use at most this height
+    widget_bottom: f32,
+    widget_max_h: f32,
+    /// plain headline (no card): top and font size; None = the title goes in a card
+    headline: Option<(f32, f32)>,
+}
+
+fn stage(comp: &str, surface: &str, seed: u64) -> Stage {
+    let (w, h) = (W as f32, H as f32);
+    match comp {
+        "poster" => Stage { pic: (0.0, 410.0, w, h - 410.0), tilt: 0.0, widget_bottom: 1370.0, widget_max_h: 620.0, headline: Some((170.0, 84.0)) },
+        "split" => Stage { pic: (0.0, 0.0, w, 1230.0), tilt: 0.0, widget_bottom: 1680.0, widget_max_h: 410.0, headline: Some((1310.0, 88.0)) },
+        "frame" => Stage { pic: (90.0, 490.0, 900.0, 980.0), tilt: [-2.0, 1.4, -1.2, 2.0][seed as usize % 4], widget_bottom: 1690.0, widget_max_h: 560.0, headline: Some((1520.0, 80.0)) },
+        _ => Stage { pic: (0.0, 0.0, w, h), tilt: 0.0, widget_bottom: 1670.0, widget_max_h: 540.0, headline: (surface == "none").then_some((1370.0, 96.0)) },
     }
+}
+
+/// Height in logical pixels of the info widget of a scene (before scaling).
+/// Height of a headline block inside a card of `max_w`.
+fn text_height(font: &FontRef, s: &str, max_w: f32) -> f32 {
+    let z = fit(font, 78.0, s, max_w, 3);
+    wrap(font, z, s, max_w).len().clamp(1, 3) as f32 * z * 1.25
+}
+
+fn stamp_height(f: &FontRef, s: &CardScene) -> f32 {
+    150.0 + text_height(f, &s.headline, 780.0) + if s.subtitle.is_empty() { 0.0 } else { 70.0 }
+}
+
+fn title_height(f: &FontRef, s: &CardScene) -> f32 {
+    if s.badge.is_empty() { 130.0 + text_height(f, &s.headline, 800.0) } else { 220.0 + text_height(f, &s.headline, 800.0) }
+}
+
+fn widget_height(f: &FontRef, s: &CardScene) -> f32 {
+    match s.layout.as_str() {
+        "list" => 140.0 + s.items.len() as f32 * 120.0,
+        "compare" => if s.headline.is_empty() { 560.0 } else { 830.0 },
+        "counter" | "stat" => if s.headline.is_empty() { 560.0 } else { 790.0 },
+        "flow" => 640.0,
+        "stamp" => stamp_height(f, s) + 10.0,
+        "cta" => 600.0,
+        _ => title_height(f, s) + if s.subtitle.is_empty() { 10.0 } else { 120.0 },
+    }
+}
+
+/// Draws the picture inside its rectangle (cover crop) with its entrance (a 6-frame whip from a
+/// side) and, for hand-made styles, the stop-motion jitter. Never a slow zoom.
+fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t_in: f32, t: f32, seed: u64) {
+    let th = theme();
+    let (x, y, w, h) = st.pic;
+    let (iw, ih) = (img.width() as f32, img.height() as f32);
+    let k = (t_in / 0.2).clamp(0.0, 1.0);
+    let rest = (1.0 - k).powi(3);
+    let (ox, oy) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, 0.0)][seed as usize % 4];
+    let boil = th.motion == "boil";
+    let step = (t * 7.0) as u64;
+    let j = |n: u64| if boil { ((step * 7919 + n * 104_729 + seed) % 1000) as f32 / 500.0 - 1.0 } else { 0.0 };
+    let framed = th.composition == "frame";
+    let cover = (w / iw).max(h / ih) * if boil { 1.02 } else { 1.0 } * (1.0 + 0.10 * rest);
+    let quality = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+    // a cropped picture keeps the upper part, where the subject is
+    let (tx, ty) = ((w - iw * cover) / 2.0 + j(1) * 3.0, (h - ih * cover) * 0.38 + j(2) * 3.0);
+    let Some(mut sub) = Pixmap::new(w as u32, h as u32) else { return };
+    sub.draw_pixmap(0, 0, img.as_ref(), &quality, Transform::from_row(cover, 0.0, 0.0, cover, tx, ty), None);
+    let (px, py) = (x + ox * rest * W as f32, y + oy * rest * 700.0);
+    let rot = Transform::from_rotate_at(st.tilt + if framed { j(3) * 0.25 } else { 0.0 } + rest * 5.0 * ox, px + w / 2.0, py + h / 2.0);
+    if framed {
+        let comic = th.surface == "comic";
+        let b = if comic { 12.0 } else { 26.0 };
+        pix.fill_path(&rrect(px - b + 16.0, py - b + 22.0, w + 2.0 * b, h + 2.0 * b, 8.0), &paint_solid(Rgb(0, 0, 0), 0.30), FillRule::Winding, rot, None);
+        pix.fill_path(&rrect(px - b, py - b, w + 2.0 * b, h + 2.0 * b, 8.0), &paint_solid(if comic { Rgb(16, 16, 16) } else { PAPER }, 1.0), FillRule::Winding, rot, None);
+    }
+    pix.draw_pixmap(0, 0, sub.as_ref(), &quality, rot.pre_translate(px, py), None);
+}
+
+/// Vertical shade in the background colour, so captions and headlines stay readable on the picture.
+fn shade(pix: &mut Pixmap, y0: f32, y1: f32, a0: f32, a1: f32) {
+    let b = theme().bg[0];
+    let c = |a: f32| Color::from_rgba8(b[0], b[1], b[2], (a * 255.0) as u8);
+    let mut p = Paint::default();
+    p.shader = LinearGradient::new(Point::from_xy(0.0, y0), Point::from_xy(0.0, y1), vec![GradientStop::new(0.0, c(a0)), GradientStop::new(1.0, c(a1))], SpreadMode::Pad, Transform::identity())
+        .expect("shade");
+    pix.fill_rect(Rect::from_xywh(0.0, y0, W as f32, y1 - y0).unwrap(), &p, Transform::identity(), None);
+}
+
+/// Biggest size (up to `size`) at which the text fits in `max_lines` lines of `max_w`.
+fn fit(font: &FontRef, size: f32, s: &str, max_w: f32, max_lines: usize) -> f32 {
+    let mut z = size;
+    while z > size * 0.45 {
+        let l = wrap(font, z, s, max_w);
+        if l.len() <= max_lines && l.iter().all(|x| text_width(font, z, x) <= max_w) {
+            break;
+        }
+        z -= 2.0;
+    }
+    z
+}
+
+/// Headline without a card: heavy type with an outline that reads on any picture.
+#[allow(clippy::too_many_arguments)]
+fn poster_text(ctx: &mut Ctx, font: &FontRef, size: f32, cx: f32, top: f32, max_w: f32, s: &str, highlight: &str, outline: bool) {
+    let z = fit(font, size, s, max_w, 2);
+    if outline {
+        let o = theme().caption_outline;
+        let d = z * 0.055;
+        for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d), (-d, -d), (d, d), (-d, d), (d, -d), (0.0, d * 2.0)] {
+            draw_text_block(ctx, font, z, cx + dx, top + dy, max_w, s, Rgb(o[0], o[1], o[2]), "");
+        }
+    }
+    draw_text_block(ctx, font, z, cx, top, max_w, s, pal().white, highlight);
 }
 
 fn format_number(n: f64) -> String {
@@ -774,27 +1184,63 @@ fn format_number(n: f64) -> String {
 
 /// Renders one frame of a scene at time `t` (seconds) of a scene lasting `dur`.
 pub fn render_frame(scene: &CardScene, t: f32, dur: f32, seed: u64) -> Result<Pixmap> {
-    render_frame_with(scene, t, dur, seed, None)
+    render_frame_with(scene, t, dur, seed, &[])
 }
 
-/// Same as 'render_frame' with an optional illustration behind the cards.
-pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: Option<&Pixmap>) -> Result<Pixmap> {
+/// Same as 'render_frame' over illustrations: two pictures split the scene in two shots.
+pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: &[Pixmap]) -> Result<Pixmap> {
     let fonts = fonts()?;
-    let mut pix = Pixmap::new(W, H).context("pixmap")?;
-    background(&mut pix, t, seed);
-    if let Some(img) = illus {
-        draw_illustration(&mut pix, img, t, dur);
-    }
-    // Scene exit: content eases out in the last 0.25 s; a slow push-in keeps the frame alive.
-    let fade = ((dur - t) / 0.25).clamp(0.0, 1.0);
     let th = theme();
+    let mut pix = Pixmap::new(W, H).context("pixmap")?;
+    // one background per episode (same pattern in every scene), so scenes feel like one place
+    background(&mut pix, t, 7);
+    let st = stage(&th.composition, &th.surface, seed);
+    let has_pic = !shots.is_empty();
+    // the poster composition writes the headline in its own band on top: the card must not repeat it
+    let mut poster_scene = scene.clone();
+    let banner = has_pic && th.composition == "poster" && !scene.headline.is_empty();
+    let is_title = scene.layout == "title" || (scene.layout == "character" && has_pic) || (banner && scene.layout == "stamp");
+    let full_scene = scene;
+    let scene = if banner && !is_title && scene.layout != "flow" {
+        poster_scene.headline.clear();
+        &poster_scene
+    } else {
+        full_scene
+    };
+    if has_pic {
+        let half = if shots.len() > 1 { dur * 0.5 } else { f32::MAX };
+        let second = t >= half;
+        if second {
+            draw_picture(&mut pix, &shots[0], &st, 9.0, t, seed);
+        }
+        draw_picture(&mut pix, if second { &shots[1] } else { &shots[0] }, &st, if second { t - half } else { t }, t, seed + second as u64);
+        if th.composition == "full" {
+            shade(&mut pix, 0.0, 500.0, 0.62, 0.0);
+            shade(&mut pix, 1180.0, H as f32, 0.0, 0.72);
+        } else if th.composition == "poster" {
+            shade(&mut pix, 1330.0, H as f32, 0.0, 0.80);
+        } else if th.composition == "split" {
+            shade(&mut pix, 980.0, 1230.0, 0.0, 0.55);
+        }
+        if matches!(scene.layout.as_str(), "list" | "compare" | "counter" | "stat" | "flow") && th.composition != "split" {
+            shade(&mut pix, 0.0, H as f32, 0.35, 0.35);
+        }
+    }
+    // Scene exit: content eases out in the last 0.25 s.
+    let fade = ((dur - t) / 0.25).clamp(0.0, 1.0);
     let mut drift = if th.slow_zoom { 1.0 + 0.025 * (t / dur.max(0.1)).clamp(0.0, 1.0) } else { 1.0 };
     // crash zoom: punch in over 6 frames (0.2 s) and hold — never a slow zoom
     if scene.crash_zoom {
         let k = (t / 0.2).clamp(0.0, 1.0);
         drift *= 1.0 + 0.12 * (1.0 - (1.0 - k).powi(3));
     }
-    let (scale, mut dy) = if illus.is_some() && scene.layout != "character" { (0.74 * drift, 560.0) } else { (drift, 0.0) };
+    let (scale, mut dy) = if has_pic {
+        let h = widget_height(&fonts.xb, scene);
+        let k = (st.widget_max_h / h).min(0.96);
+        (k * drift, st.widget_bottom - h * k * drift - BASE_PIVOT.1)
+    } else {
+        (drift, 0.0)
+    };
     if scene.shake && t < 1.0 {
         dy += (t * 55.0).sin() * 2.2;
     }
@@ -809,27 +1255,60 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
         "flow" => 3.0,
         _ => 2.0,
     };
-    let step = (dur * 0.75 / steps).clamp(0.35, 1.4);
+    let step = (dur * 0.6 / steps).clamp(0.3, 1.2);
     let talk = ((t * 7.0) as i32) % 2 == 0;
     let blink = (t % 3.1) > 2.95;
     let mood = if scene.mood.is_empty() { "happy" } else { scene.mood.as_str() };
 
-    match scene.layout.as_str() {
+    // plain headline of the composition (its own zone of the frame, no card)
+    let plain_title = is_title && has_pic && st.headline.is_some();
+    if let (true, Some((y, size))) = (has_pic && (is_title || th.composition == "poster"), st.headline) {
+        let text = if scene.layout == "character" && !scene.say.is_empty() { &scene.say } else { &full_scene.headline };
+        let own_band = matches!(th.composition.as_str(), "poster" | "split" | "frame");
+        FX.with(|c| c.set(FrameFx { fade: fade.powf(0.7), scale: 1.0, dy: 0.0 }));
+        with_layer(&mut pix, t, 0.0, (cx, y + size), |c| poster_text(c, &fonts.xb, size, cx, y, 960.0, text, &scene.highlight, !own_band));
+        if scene.layout == "stamp" {
+            let (bx, by) = (W as f32 - 170.0, st.pic.1 + 40.0);
+            with_layer(&mut pix, t, step, (bx, by), |c| {
+                c.fill(&circle(bx, by + 8.0, 112.0), paint_solid(Rgb(0, 0, 0), 0.25));
+                check_mark(c, bx, by, 104.0, scene.verdict == "good");
+            });
+        }
+        if !scene.badge.is_empty() && is_title {
+            let (bx, by) = (st.pic.0 + 130.0, if th.composition == "full" { 590.0 } else { st.pic.1.max(140.0) + 120.0 });
+            with_layer(&mut pix, t, 0.12, (bx, by), |c| {
+                c.fill(&circle(bx, by, 86.0), paint_solid(PAPER, 1.0));
+                badge_circle(c, &fonts.xb, bx, by, 74.0, &scene.badge);
+            });
+        }
+        FX.with(|c| c.set(FrameFx { fade: fade.powf(0.7), scale, dy }));
+    }
+
+    match if plain_title { "none" } else { scene.layout.as_str() } {
+        "none" => {}
         "list" => {
             let n = scene.items.len();
-            let ch = 110.0 + n as f32 * 120.0;
+            let ch = 140.0 + n as f32 * 120.0;
             with_layer(&mut pix, t, 0.0, (cx, top + 60.0), |c| {
                 card(c, cx - content_w / 2.0, top, content_w, ch, pal().amber);
-                let title = if scene.headline.is_empty() { "Top".to_string() } else { scene.headline.clone() };
-                draw_line(c, &fonts.xb, 58.0, cx - content_w / 2.0 + 50.0, top + 86.0, &short_chars(&title, 22), pal().white);
-                chip(c, &fonts.b, cx + content_w / 2.0 - 90.0, top + 66.0, &format!("{}/{}", ((t / step).floor() as usize).clamp(1, n), n), pal().amber, pal().amber, Rgb(17, 24, 39), 32.0);
+                if scene.headline.is_empty() {
+                    // no title of its own: how far the list has got
+                    let full = content_w - 240.0;
+                    let done = ((t / step).floor() / n.max(1) as f32).clamp(0.06, 1.0);
+                    c.fill(&rrect(cx - content_w / 2.0 + 50.0, top + 50.0, full, 28.0, 14.0), paint_solid(pal().row, 1.0));
+                    c.fill(&rrect(cx - content_w / 2.0 + 50.0, top + 50.0, full * done, 28.0, 14.0), paint_solid(pal().amber, 1.0));
+                } else {
+                    let z = fit(&fonts.xb, 58.0, &scene.headline, content_w - 240.0, 1);
+                    draw_line(c, &fonts.xb, z, cx - content_w / 2.0 + 50.0, top + 86.0, &scene.headline, pal().ink);
+                }
+                chip(c, &fonts.b, cx + content_w / 2.0 - 90.0, top + 66.0, &format!("{}/{}", ((t / step).floor() as usize).clamp(1, n), n), pal().amber, pal().amber, contrast(pal().amber), 32.0);
             });
             for (i, it) in scene.items.iter().enumerate() {
                 let y = top + 130.0 + i as f32 * 120.0;
                 with_layer(&mut pix, t, step * (i as f32 + 1.0), (cx, y + 50.0), |c| {
-                    c.fill(&rrect(cx - content_w / 2.0 + 30.0, y, content_w - 60.0, 100.0, 26.0), paint_solid(Rgb(30, 41, 59), 1.0));
+                    c.fill(&rrect(cx - content_w / 2.0 + 30.0, y, content_w - 60.0, 100.0, 26.0), paint_solid(pal().row, 1.0));
                     badge_circle(c, &fonts.b, cx - content_w / 2.0 + 90.0, y + 50.0, 32.0, &(i + 1).to_string());
-                    draw_line(c, &fonts.b, 44.0, cx - content_w / 2.0 + 150.0, y + 66.0, it, pal().white);
+                    draw_line(c, &fonts.b, fit(&fonts.b, 44.0, it, content_w - 290.0, 1), cx - content_w / 2.0 + 150.0, y + 66.0, it, pal().ink);
                     if t > step * (i as f32 + 1.0) + 0.35 {
                         check_mark(c, cx + content_w / 2.0 - 80.0, y + 50.0, 26.0, true);
                     }
@@ -845,7 +1324,7 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
                     c.fill(&circle(cx - content_w / 2.0 + 90.0, y + 110.0, 34.0), paint_solid(*col, 1.0));
                     let lines = wrap(&fonts.b, 50.0, label, content_w - 260.0);
                     for (k, l) in lines.iter().take(2).enumerate() {
-                        draw_line(c, &fonts.b, 50.0, cx - content_w / 2.0 + 160.0, y + 100.0 + k as f32 * 60.0 - (lines.len().min(2) as f32 - 1.0) * 30.0 + 18.0, l, pal().white);
+                        draw_line(c, &fonts.b, 50.0, cx - content_w / 2.0 + 160.0, y + 100.0 + k as f32 * 60.0 - (lines.len().min(2) as f32 - 1.0) * 30.0 + 18.0, l, pal().ink);
                     }
                     let _ = good;
                 });
@@ -855,7 +1334,7 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
             });
             if !scene.headline.is_empty() {
                 with_layer(&mut pix, t, step * 2.0, (cx, top + 700.0), |c| {
-                    draw_text_block(c, &fonts.xb, 66.0, cx, top + 660.0, content_w, &scene.headline, pal().white, &scene.highlight);
+                    poster_text(c, &fonts.xb, 70.0, cx, top + 660.0, content_w, &scene.headline, &scene.highlight, has_pic);
                 });
             }
         }
@@ -869,18 +1348,18 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
                 let num = format_number(shown);
                 let size = if num.chars().count() > 7 { 150.0 } else { 200.0 };
                 let tw = text_width(&fonts.xb, size, &num);
-                draw_line(c, &fonts.xb, size, cx - tw / 2.0, top + 300.0, &num, pal().amber);
+                draw_line(c, &fonts.xb, size, cx - tw / 2.0, top + 300.0, &num, if luma(theme().card) > 140.0 { pal().magenta } else { pal().amber });
                 if !scene.unit.is_empty() {
                     let uw = text_width(&fonts.b, 56.0, &scene.unit);
-                    draw_line(c, &fonts.b, 56.0, cx - uw / 2.0, top + 390.0, &short_chars(&scene.unit, 26), pal().white);
+                    draw_line(c, &fonts.b, 56.0, cx - uw / 2.0, top + 390.0, &short_chars(&scene.unit, 26), pal().ink);
                 }
                 // progress bar
-                c.fill(&rrect(cx - 360.0, top + 450.0, 720.0, 34.0, 17.0), paint_solid(Rgb(30, 41, 59), 1.0));
+                c.fill(&rrect(cx - 360.0, top + 450.0, 720.0, 34.0, 17.0), paint_solid(pal().row, 1.0));
                 c.fill(&rrect(cx - 360.0, top + 450.0, (720.0 * eased).max(34.0), 34.0, 17.0), gradient_paint((cx - 360.0, 0.0), (cx + 360.0, 0.0), pal().cyan, pal().violet, 1.0));
             });
             if !scene.headline.is_empty() {
                 with_layer(&mut pix, t, step, (cx, top + 700.0), |c| {
-                    draw_text_block(c, &fonts.xb, 66.0, cx, top + 620.0, content_w, &scene.headline, pal().white, &scene.highlight);
+                    poster_text(c, &fonts.xb, 70.0, cx, top + 610.0, content_w, &scene.headline, &scene.highlight, has_pic);
                 });
             }
         }
@@ -895,7 +1374,7 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
                 let tx = if scene.badge.is_empty() { cx - 300.0 } else { cx - 210.0 };
                 let lines = wrap(&fonts.b, 50.0, &a, 560.0);
                 for (k, l) in lines.iter().take(2).enumerate() {
-                    draw_line(c, &fonts.b, 50.0, tx, top + 90.0 + k as f32 * 60.0 + if lines.len() == 1 { 28.0 } else { 0.0 }, l, pal().white);
+                    draw_line(c, &fonts.b, 50.0, tx, top + 90.0 + k as f32 * 60.0 + if lines.len() == 1 { 28.0 } else { 0.0 }, l, pal().ink);
                 }
             });
             with_layer(&mut pix, t, step, (cx, top + 290.0), |c| {
@@ -909,18 +1388,19 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
             });
             with_layer(&mut pix, t, step * 2.0, (cx, top + 500.0), |c| {
                 card(c, cx - content_w / 2.0, top + 390.0, content_w, 240.0, pal().cyan);
-                draw_text_block(c, &fonts.xb, 64.0, cx, top + 430.0, content_w - 100.0, &b, pal().white, &scene.highlight);
+                draw_text_block(c, &fonts.xb, 64.0, cx, top + 430.0, content_w - 100.0, &b, pal().ink, &scene.highlight);
             });
         }
         "stamp" => {
             let good = scene.verdict == "good";
             with_layer(&mut pix, t, 0.0, (cx, top + 220.0), |c| {
-                card(c, cx - content_w / 2.0, top, content_w, 440.0, if good { GREEN } else { RED });
-                draw_text_block(c, &fonts.xb, 74.0, cx, top + 80.0, content_w - 100.0, &scene.headline, pal().white, &scene.highlight);
+                let ch = stamp_height(&fonts.xb, scene);
+                card(c, cx - content_w / 2.0, top, content_w, ch, if good { GREEN } else { RED });
+                draw_text_block(c, &fonts.xb, fit(&fonts.xb, 78.0, &scene.headline, content_w - 120.0, 3), cx, top + 80.0, content_w - 120.0, &scene.headline, pal().ink, &scene.highlight);
                 if !scene.subtitle.is_empty() {
                     let sub = short_chars(&scene.subtitle, 40);
                     let sw = text_width(&fonts.m, 40.0, &sub);
-                    draw_line(c, &fonts.m, 40.0, cx - sw / 2.0, top + 380.0, &sub, pal().muted);
+                    draw_line(c, &fonts.m, 40.0, cx - sw / 2.0, top + ch - 50.0, &sub, pal().ink);
                 }
             });
             // the verdict pops as a badge on the card corner, so it never covers the headline
@@ -934,19 +1414,19 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
             // comment box where the keyword is typed letter by letter, then a heart pops
             if !scene.headline.is_empty() {
                 with_layer(&mut pix, t, 0.0, (cx, top + 80.0), |c| {
-                    draw_text_block(c, &fonts.xb, 64.0, cx, top + 20.0, content_w, &scene.headline, pal().white, &scene.highlight);
+                    poster_text(c, &fonts.xb, 74.0, cx, top + 20.0, content_w, &scene.headline, &scene.highlight, has_pic);
                 });
             }
             let by = top + 260.0;
             with_layer(&mut pix, t, step * 0.5, (cx, by + 90.0), |c| {
                 card(c, cx - content_w / 2.0, by, content_w, 200.0, pal().cyan);
                 c.fill(&circle(cx - content_w / 2.0 + 80.0, by + 100.0, 42.0), gradient_paint((cx - 480.0, by), (cx - 360.0, by + 200.0), pal().violet, pal().cyan, 1.0));
-                c.fill(&rrect(cx - content_w / 2.0 + 150.0, by + 55.0, content_w - 200.0, 90.0, 45.0), paint_solid(pal().white, 0.10));
+                c.fill(&rrect(cx - content_w / 2.0 + 150.0, by + 55.0, content_w - 200.0, 90.0, 45.0), paint_solid(pal().row, 1.0));
                 let typed_n = (((t - step * 0.5 - 0.3).max(0.0)) * 9.0) as usize;
                 let typed: String = scene.keyword.chars().take(typed_n).collect();
                 let caret = if (t * 2.5) as i32 % 2 == 0 { "|" } else { "" };
                 let shown = if typed.is_empty() { format!("Añade un comentario…{caret}") } else { format!("{typed}{caret}") };
-                draw_line(c, if typed.is_empty() { &fonts.m } else { &fonts.xb }, 46.0, cx - content_w / 2.0 + 185.0, by + 116.0, &shown, if typed.is_empty() { pal().muted } else { pal().white });
+                draw_line(c, if typed.is_empty() { &fonts.m } else { &fonts.xb }, 46.0, cx - content_w / 2.0 + 185.0, by + 116.0, &shown, pal().ink);
             });
             let done_at = step * 0.5 + 0.3 + scene.keyword.chars().count() as f32 / 9.0 + 0.15;
             with_layer(&mut pix, t, done_at, (cx + content_w / 2.0 - 90.0, by + 300.0), |c| {
@@ -966,44 +1446,45 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
         _ => {
             // title
             with_layer(&mut pix, t, 0.0, (cx, top + 200.0), |c| {
-                card(c, cx - content_w / 2.0, top, content_w, 400.0, pal().violet);
+                card(c, cx - content_w / 2.0, top, content_w, title_height(&fonts.xb, scene), pal().violet);
                 if !scene.badge.is_empty() {
                     badge_circle(c, &fonts.b, cx, top + 90.0, 54.0, &scene.badge);
                 }
                 let ty = if scene.badge.is_empty() { top + 70.0 } else { top + 160.0 };
-                draw_text_block(c, &fonts.xb, 70.0, cx, ty, content_w - 100.0, &scene.headline, pal().white, &scene.highlight);
+                draw_text_block(c, &fonts.xb, fit(&fonts.xb, 78.0, &scene.headline, content_w - 100.0, 3), cx, ty, content_w - 100.0, &scene.headline, pal().ink, &scene.highlight);
             });
             if !scene.subtitle.is_empty() {
-                with_layer(&mut pix, t, step, (cx, top + 470.0), |c| {
-                    chip(c, &fonts.b, cx, top + 470.0, &short_chars(&scene.subtitle, 36), pal().amber, pal().amber, Rgb(17, 24, 39), 40.0);
+                let y = top + title_height(&fonts.xb, scene) + 70.0;
+                with_layer(&mut pix, t, step, (cx, y), |c| {
+                    chip(c, &fonts.b, cx, y, &short_chars(&scene.subtitle, 36), pal().amber, pal().amber, contrast(pal().amber), 40.0);
                 });
             }
         }
     }
 
-    // presenter: big in "character" scenes, small bottom-left otherwise
-    if scene.layout == "character" {
-        let bob = (t * 2.4).sin() * 8.0;
-        with_layer(&mut pix, t, 0.0, (cx, 1250.0), |c| mascot(c, cx, 1250.0 + bob, 1.6, mood, !scene.say.is_empty() && talk, blink, false));
-        if !scene.say.is_empty() {
-            with_layer(&mut pix, t, step * 0.7, (cx, 700.0), |c| {
-                speech_bubble(c, &fonts.b, cx - 420.0, 520.0, 840.0, &scene.say, true);
-            });
-        } else if !scene.headline.is_empty() {
-            with_layer(&mut pix, t, step * 0.7, (cx, 700.0), |c| {
-                draw_text_block(c, &fonts.xb, 70.0, cx, 560.0, content_w, &scene.headline, pal().white, &scene.highlight);
-            });
+    // presenter: only when there is no illustration; big in "character" scenes, smaller and on
+    // changing sides otherwise
+    if !has_pic {
+        if scene.layout == "character" {
+            let bob = (t * 2.4).sin() * 8.0;
+            with_layer(&mut pix, t, 0.0, (cx, 1250.0), |c| presenter(c, cx, 1250.0 + bob, 1.6, mood, !scene.say.is_empty() && talk, blink, false, t));
+            if !scene.say.is_empty() {
+                with_layer(&mut pix, t, step * 0.7, (cx, 700.0), |c| {
+                    speech_bubble(c, &fonts.b, cx - 420.0, 520.0, 840.0, &scene.say, true);
+                });
+            } else if !scene.headline.is_empty() {
+                with_layer(&mut pix, t, step * 0.7, (cx, 700.0), |c| poster_text(c, &fonts.xb, 78.0, cx, 560.0, content_w, &scene.headline, &scene.highlight, false));
+            }
+        } else {
+            let bob = (t * 2.4).sin() * 6.0;
+            let (px, size) = [(230.0, 0.8), (540.0, 0.95), (840.0, 0.8)][(seed / 2) as usize % 3];
+            with_abs_layer(&mut pix, (px, 1470.0), |c| presenter(c, px, 1470.0 + bob, size, mood, talk, blink, px < 600.0 && (t * 0.8).sin() > -0.3, t));
         }
-    } else if illus.is_none() {
-        // the presenter stays put between scenes and gently bobs while it talks
-        let bob = (t * 2.4).sin() * 6.0;
-        let point = (t * 0.8).sin() > -0.3;
-        with_abs_layer(&mut pix, (230.0, 1480.0), |c| mascot(c, 230.0, 1480.0 + bob, 0.78, mood, talk, blink, point));
     }
     if !scene.progress.is_empty() && scene.layout != "list" {
         // list progress (0/4, 1/4…) in the top-right corner, under the captions
         with_abs_layer(&mut pix, (W as f32 - 130.0, 470.0), |c| {
-            chip(c, &fonts.xb, W as f32 - 130.0, 470.0, &scene.progress, pal().amber, pal().amber, Rgb(17, 24, 39), 40.0);
+            chip(c, &fonts.xb, W as f32 - 130.0, 470.0, &scene.progress, pal().amber, pal().amber, contrast(pal().amber), 40.0);
         });
     }
     FX.with(|c| c.set(FrameFx { fade: 1.0, scale: 1.0, dy: 0.0 }));
@@ -1012,12 +1493,12 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, illus: 
 
 /// Renders a scene as an animated 9:16 MP4 at 30 fps.
 pub fn render_scene_clip(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path) -> Result<PathBuf> {
-    render_scene_clip_with(ffmpeg, scene, dur, seed, work_dir, out, None)
+    render_scene_clip_with(ffmpeg, scene, dur, seed, work_dir, out, &[])
 }
 
-/// Renders a scene clip, optionally over a PNG illustration.
-pub fn render_scene_clip_with(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path, illustration: Option<&Path>) -> Result<PathBuf> {
-    let illus = illustration.and_then(|p| Pixmap::load_png(p).ok());
+/// Renders a scene clip, optionally over one or two PNG illustrations (shots).
+pub fn render_scene_clip_with(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path, illustrations: &[PathBuf]) -> Result<PathBuf> {
+    let shots: Vec<Pixmap> = illustrations.iter().filter_map(|p| Pixmap::load_png(p).ok()).collect();
     let frames_dir = work_dir.join(format!("frames_{seed}"));
     let _ = std::fs::remove_dir_all(&frames_dir);
     std::fs::create_dir_all(&frames_dir)?;
@@ -1028,7 +1509,7 @@ pub fn render_scene_clip_with(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: 
             anyhow::bail!("Detenido por el dueño");
         }
         let t = i as f32 / FPS as f32;
-        let pix = render_frame_with(scene, t, dur, seed, illus.as_ref())?;
+        let pix = render_frame_with(scene, t, dur, seed, &shots)?;
         pix.save_png(frames_dir.join(format!("f_{i:04}.png"))).context("png")?;
     }
     if let Some(parent) = out.parent() {

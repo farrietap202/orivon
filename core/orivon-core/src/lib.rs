@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod analytics;
+pub mod art_direction;
 pub mod audio;
 pub mod brand;
 pub mod autonomous_loop;
@@ -35,7 +36,9 @@ pub mod runtime_tools;
 pub mod scheduler;
 pub mod security;
 pub mod social;
+pub mod speech;
 pub mod storage;
+pub mod topics;
 pub mod updater;
 pub mod vault;
 pub mod vector_store;

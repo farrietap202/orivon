@@ -557,7 +557,7 @@ fn assemble_motion_mp4(
             &[
                 "-y".into(), "-ss".into(), format!("{at:.2}"), "-i".into(), joined.to_string_lossy().to_string(),
                 "-frames:v".into(), "1".into(),
-                "-vf".into(), format!("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.08:saturation=1.15,subtitles='{}'", crate::media::ffmpeg_filter_path(ass)),
+                "-vf".into(), format!("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.08:saturation=1.15,subtitles='{}':fontsdir='{}'", crate::media::ffmpeg_filter_path(ass), crate::media::ffmpeg_filter_path(&ass.with_file_name("fonts"))),
                 png.to_string_lossy().to_string(),
             ],
         );
@@ -594,12 +594,12 @@ fn assemble_motion_mp4(
         let audio_chain = match music {
             // Music sits under the voice and ducks further while someone speaks.
             Some((_, vol)) => format!(
-                "[1:a]aresample=48000,asplit[v1][v2];[2:a]aresample=48000,volume={vol:.2}[m];\
+                "[1:a]{VOICE_CHAIN},aresample=48000,asplit[v1][v2];[2:a]aresample=48000,volume={vol:.2}[m];\
                  [m][v2]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=350[md];\
                  [v1][md]amix=inputs=2:duration=first:normalize=0,afade=t=out:st={fade:.2}:d=1.2,{LOUDNORM}[a]",
                 fade = (scenes.iter().map(|s| s.duration_sec).sum::<f64>() - 1.2).max(0.0)
             ),
-            None => format!("[1:a]{LOUDNORM}[a]"),
+            None => format!("[1:a]{VOICE_CHAIN},{LOUDNORM}[a]"),
         };
         args.extend(["-filter_complex".into(), format!("{video_chain};{audio_chain}"), "-map".into(), "[v]".into(), "-map".into(), "[a]".into()]);
         args.extend(encoder_args(hw_encoders, gpu));
@@ -1013,9 +1013,7 @@ fn render_project_media(
     let karaoke = media_cfg.karaoke_captions
         && crate::media::write_karaoke_ass_at(&ass16, &caption_windows, 1920, 1080, media_cfg.caption_top).is_ok()
         && crate::media::write_karaoke_ass_at(&ass9, &caption_windows, 1080, 1920, media_cfg.caption_top).is_ok();
-    if karaoke {
-        let _ = crate::media::install_fonts(&out_dir.join("fonts"));
-    }
+    let _ = crate::media::install_fonts(&out_dir.join("fonts"));
     if karaoke && media_cfg.brand_watermark {
         let sig = crate::motion2d::theme().signature;
         if sig.is_empty() {
@@ -1404,11 +1402,12 @@ async fn draft_with_skill(
         system.push_str(&formulas);
     }
     let mut base = format!(
-        "Escribe el guion del reel «{title}» (pilar del canal: {pillar}). Duración: 60 s. Elige el formato de la skill que mejor sirva al tema. \
+        "Escribe el guion del reel «{title}» (pilar del canal: {pillar}). Duración: 60 s. FORMATO OBLIGATORIO de este episodio: {format}. \
          Termina con la línea CHEQUEO.\n\
          PRESUPUESTO DE PALABRAS (lo más importante: se lee a 3 palabras por segundo): cada VOZ lleva como máximo 3 palabras por cada segundo de su bloque \
          (gancho de 4 s = 12 palabras, ítem de 11 s = 33 palabras, CTA de 4 s = 12 palabras). Total de VOZ: {wmin}–{wmax} palabras. \
          Frases cortas de 6 a 12 palabras; nada de frases largas encadenadas con comas.\n",
+        format = pick_format(db, title, &sk.prompt),
         wmin = word_range(&sk.targets).0,
         wmax = word_range(&sk.targets).1,
     );
@@ -1471,6 +1470,15 @@ async fn draft_with_skill(
             }
         }
     }
+    // Last language pass: complete, natural sentences (small models leave broken ones).
+    if let Some(p2) = polish_spanish(db, workspace_dir, title, &parsed).await {
+        let r2 = check(&p2, &sk.targets);
+        if r2.out_of_range() <= rep.out_of_range() + 1 {
+            text = crate::skill_check::to_text(&p2);
+            parsed = p2;
+            rep = r2;
+        }
+    }
     let mut critic = critique_skill(db, workspace_dir, title, &text, &rep).await;
     let mut rewrites = 0;
     if critic_wants_rewrite(&critic) && !crate::operation::cancel_requested() {
@@ -1486,9 +1494,10 @@ async fn draft_with_skill(
         if let Some((t2, w2)) = call(p).await {
             let t2 = tighten(&t2);
             let p2 = parse(&t2);
+            let p2 = polish_spanish(db, workspace_dir, title, &p2).await.unwrap_or(p2);
             let r2 = check(&p2, &sk.targets);
             if p2.blocks.len() >= 3 && r2.out_of_range() <= rep.out_of_range() + 1 {
-                text = t2;
+                text = crate::skill_check::to_text(&p2);
                 parsed = p2;
                 rep = r2;
                 writer = w2;
@@ -1512,6 +1521,100 @@ async fn draft_with_skill(
             "format": parsed.format, "report": rep, "text": text, "parsed": parsed
         })),
     })
+}
+
+/// Style editor: rewrites each VOZ as complete, natural spoken Spanish. None when the brain does
+/// not answer; a block keeps its text if the correction is empty, much longer/shorter or worse.
+async fn polish_spanish(db: &DbPool, workspace_dir: &Path, title: &str, script: &crate::skill_check::ParsedScript) -> Option<crate::skill_check::ParsedScript> {
+    use crate::skill_check::{prose_problems, strip_directions, words};
+    if crate::operation::cancel_requested() {
+        return None;
+    }
+    crate::operation::stage("Guion", "Corrector de estilo: frases completas y naturales");
+    let blocks: Vec<serde_json::Value> = script.blocks.iter().enumerate().map(|(i, b)| serde_json::json!({ "n": i + 1, "bloque": b.name, "voz": b.voz })).collect();
+    let all: String = script.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>().join(" ");
+    let problems = prose_problems(&all);
+    let res = crate::brain::think(
+        db,
+        workspace_dir,
+        crate::brain::BrainRequest {
+            agent_id: "scriptwriter".into(),
+            task: crate::brain::TaskKind::Light,
+            system: "Eres corrector de estilo de guiones que se leen en voz alta, en español latino neutro. Reescribes la voz de cada bloque para que suene como una persona \
+                     contándoselo a un amigo: frases COMPLETAS de 6 a 14 palabras, con sujeto y verbo claros, que se entiendan a la primera. Quita relleno, frases cortadas, \
+                     palabras rebuscadas, afirmaciones que no se entienden e instrucciones de edición. Si algo no tiene sentido, cámbialo por la idea correcta y concreta. \
+                     Conserva la idea, el orden, los números («Error uno») y la palabra del CTA. Cantidad de palabras parecida. \
+                     Responde SOLO JSON: {\"bloques\":[{\"n\":1,\"voz\":\"...\"}]}"
+                .into(),
+            prompt: format!(
+                "Título: {title}\nProblemas detectados: {}\nBloques:\n{}",
+                if problems.is_empty() { "ninguno grave".into() } else { problems.join(". ") },
+                serde_json::Value::from(blocks)
+            ),
+            want_json: true,
+        },
+    )
+    .await;
+    if !res.ok {
+        return None;
+    }
+    let j = crate::brain::extract_json(&res.content)?;
+    let mut out = script.clone();
+    let mut changed = 0;
+    for it in j["bloques"].as_array()? {
+        let (Some(n), Some(v)) = (it["n"].as_u64(), it["voz"].as_str()) else { continue };
+        let Some(b) = out.blocks.get_mut((n as usize).wrapping_sub(1)) else { continue };
+        let v = strip_directions(v);
+        let (a, z) = (words(&b.voz).len() as f64, words(&v).len() as f64);
+        if z >= 3.0 && z >= a * 0.55 && z <= (a * 1.4).max(a + 6.0) && prose_problems(&v).len() <= prose_problems(&b.voz).len() {
+            changed += (b.voz != v) as usize;
+            b.voz = v;
+        }
+    }
+    (changed > 0).then_some(out)
+}
+
+/// The four templates of the style bible, with how to use each one.
+const FORMATS: [(&str, &str); 4] = [
+    ("Lista de herramientas", "«N cosas/errores/manías»: gancho con número, 3-4 ítems de ~10 s, giro, CTA y remate"),
+    ("Tutorial-truco", "pregunta «¿Sabías que…?», UN truco explicado en 3 pasos numerados que se ven en pantalla, re-gancho y CTA"),
+    ("Herramienta nueva", "historia: «¿Qué pasaría si…?», quién o qué lo cambió, el problema, cómo funciona en 3 momentos, re-gancho «lo más brutal» y CTA"),
+    ("Humor observacional", "«N cosas que hacen los X»: 3 situaciones cotidianas exageradas con escena cómica cada una, dato sorpresa, conclusión en 3 palabras y CTA"),
+];
+
+/// Which template this episode uses: one the title clearly asks for, otherwise the least used in
+/// the latest episodes, so the channel does not become an endless list of tools.
+fn pick_format(db: &DbPool, title: &str, skill_prompt: &str) -> String {
+    let low_prompt = skill_prompt.to_lowercase();
+    let available: Vec<&(&str, &str)> = FORMATS.iter().filter(|(n, _)| low_prompt.contains(&n.split([' ', '-']).next().unwrap_or(n).to_lowercase())).collect();
+    if available.is_empty() {
+        return "el de la skill que mejor sirva al tema".into();
+    }
+    let recent: Vec<String> = {
+        let conn = db.lock().unwrap();
+        conn.prepare("SELECT COALESCE(json_extract(script_json, '$.skill.format'), '') FROM projects ORDER BY created_at DESC LIMIT 8")
+            .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect()))
+            .unwrap_or_default()
+    };
+    let low = title.to_lowercase();
+    let asked = if low.starts_with(|c: char| c.is_ascii_digit()) || low.starts_with("los ") || low.starts_with("las ") {
+        "Lista de herramientas"
+    } else if low.contains("cómo ") || low.contains("truco") || low.contains("sabías") {
+        "Tutorial-truco"
+    } else if low.contains("qué pasaría") || low.contains("historia") {
+        "Herramienta nueva"
+    } else {
+        ""
+    };
+    let uses = |n: &str| recent.iter().enumerate().filter(|(_, f)| f.to_lowercase().contains(&n.to_lowercase())).map(|(i, _)| 9 - i).sum::<usize>();
+    let last = recent.first().cloned().unwrap_or_default().to_lowercase();
+    let (n, how) = available
+        .iter()
+        .filter(|(n, _)| available.len() == 1 || !last.contains(&n.to_lowercase()))
+        .min_by_key(|(n, _)| uses(n).saturating_sub(if *n == asked { 8 } else { 0 }))
+        .copied()
+        .unwrap_or(available[0]);
+    format!("{n} ({how})")
 }
 
 /// Total-word range the skill accepts for the voice of a 60 s reel.
@@ -1573,6 +1676,8 @@ pub fn scenes_from_script(p: &crate::skill_check::ParsedScript, title: &str, eng
     let mut out: Vec<SceneSpec> = Vec::new();
     for (bi, b) in p.blocks.iter().enumerate() {
         let mut sents = sentences(&b.voz);
+        // a placeholder that survived every rewrite is not read aloud
+        sents.retain(|s| !s.contains('[') && !s.to_uppercase().contains("DATO:"));
         // a lone 1-word fragment rides with the next sentence (too short to be a beat of its own)
         let mut merged: Vec<String> = Vec::new();
         for s in sents.drain(..) {
@@ -1703,8 +1808,15 @@ pub async fn run_full_production(
 ) -> Result<ProductionProject> {
     let hw = crate::hardware::detect_hardware(Some(db))?;
     let engine = select_production_engine(&hw);
-    // The primary skill sets the look (palette, no slow zoom, signature) for this production.
-    crate::motion2d::set_theme(crate::skills::primary(db).and_then(|s| crate::motion2d::theme_from_targets(&s.targets, &format!("@{}", crate::brand::HANDLE))));
+    crate::operation::checkpoint()?;
+    // Pictures come from the local engine; if it lives in another Orivon folder, use it from there.
+    crate::operation::stage("Dirección de arte", "Buscando el generador de imágenes");
+    crate::visuals::ensure_image_engine(workspace_dir).await;
+    // Every episode gets its own look: drawing style, protagonist, world, palette, type, captions.
+    crate::operation::stage("Dirección de arte", "El director creativo inventa un mundo nuevo para este video");
+    let has_images = crate::visuals::can_illustrate(db, workspace_dir);
+    let mut look = crate::art_direction::design(db, workspace_dir, title, &format!("@{}", crate::brand::HANDLE), has_images).await;
+    crate::motion2d::set_theme(Some(look.theme.clone()));
     crate::operation::checkpoint()?;
     crate::operation::stage("Guion", "Guionista y crítico escribiendo");
     let draft = draft_scenes_with_ai(db, workspace_dir, title, pillar, engine, language, strategy_notes).await;
@@ -1715,15 +1827,19 @@ pub async fn run_full_production(
         .unwrap_or_else(|| build_unique_fallback_scenes(title, engine, language));
     crate::operation::stage("Escenas", "Director de arte y animación de escenas");
     let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes).await;
-    clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes).await);
+    clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes, &look).await);
     crate::operation::checkpoint()?;
     crate::operation::stage("Voz y montaje", "Narración, subtítulos, música y render final");
 
     let (db2, ws2, title2, pillar2, lang2) =
         (db.clone(), workspace_dir.to_path_buf(), title.to_string(), pillar.to_string(), language.to_string());
     let draft2 = draft.clone();
+    // as it was really rendered (the layout changes when no picture could be made)
+    look.theme = crate::motion2d::theme();
+    look.composition = look.theme.composition.clone();
+    let look_json = serde_json::to_value(&look)?;
     let proj = tokio::task::spawn_blocking(move || {
-        produce_episode_with_scenes(&db2, &hw, &ws2, &title2, &pillar2, &lang2, Some(scenes), draft2.as_ref(), &clip_notes)
+        produce_episode_with_scenes(&db2, &hw, &ws2, &title2, &pillar2, &lang2, Some(scenes), draft2.as_ref(), &clip_notes, Some(&look_json))
     })
     .await??;
 
@@ -1749,7 +1865,7 @@ pub fn produce_episode(
     pillar: &str,
     language: &str,
 ) -> Result<ProductionProject> {
-    produce_episode_with_scenes(db, hw, workspace_dir, title, pillar, language, None, None, &[])
+    produce_episode_with_scenes(db, hw, workspace_dir, title, pillar, language, None, None, &[], None)
 }
 
 pub fn produce_episode_with_scenes(
@@ -1762,6 +1878,7 @@ pub fn produce_episode_with_scenes(
     custom_scenes: Option<Vec<SceneSpec>>,
     draft: Option<&ScriptDraft>,
     clip_notes: &[String],
+    look: Option<&serde_json::Value>,
 ) -> Result<ProductionProject> {
     seed_vektorlab_brand_memory(db)?;
     let project_id = format!("proj_{}", &Uuid::new_v4().simple().to_string()[..10]);
@@ -1800,7 +1917,8 @@ pub fn produce_episode_with_scenes(
         "critic_provider": draft.and_then(|d| d.critic_provider.clone()),
         "rewrites": draft.map(|d| d.rewrites).unwrap_or(0),
         "skill": draft.and_then(|d| d.skill.clone()),
-        "kling": clip_notes
+        "kling": clip_notes,
+        "look": look
     });
 
     let timeline = serde_json::json!({
@@ -1872,6 +1990,9 @@ pub fn rerender_project(
         .find(|p| p.id == project_id)
         .ok_or_else(|| anyhow::anyhow!("Project not found"))?;
     anyhow::ensure!(!updated_scenes.is_empty(), "Scenes cannot be empty");
+    // captions and colours of the episode, not the ones of the last production
+    let look: Option<crate::art_direction::Look> = existing.script.get("look").and_then(|l| serde_json::from_value(l.clone()).ok());
+    crate::motion2d::set_theme(look.map(|l| l.theme));
 
     let hw_encoders = crate::hardware::detect_hardware(Some(db))
         .map(|h| h.video_hw_encode)
@@ -1915,6 +2036,8 @@ pub fn rerender_project(
 }
 
 /// Test-mode ("Modo prueba") episodes: produced only to train the company, never published.
+/// Studio treatment of the voice: no rumble, less boxiness, more presence and an even level.
+const VOICE_CHAIN: &str = "highpass=f=75,equalizer=f=300:t=q:w=1:g=-2,equalizer=f=3600:t=q:w=1.1:g=2.5,acompressor=threshold=-21dB:ratio=2.6:attack=6:release=110:makeup=1.6";
 /// Final loudness: -14 LUFS integrated (what YouTube/TikTok/Instagram normalise to and what the
 /// reference reels measure), true peak under -1.5 dBTP.
 const LOUDNORM: &str = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000";

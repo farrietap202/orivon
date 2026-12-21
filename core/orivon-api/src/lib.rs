@@ -2045,6 +2045,7 @@ async fn operation_status_ep(State(st): State<Arc<AppState>>, headers: HeaderMap
         "operation": orivon_core::operation::snapshot(),
         "emergency_stop": security::is_emergency_stop(&st.db).unwrap_or(false),
         "autonomy_enabled": autonomous_loop::is_autonomy_enabled(&st.db),
+        "waiting_reason": autonomous_loop::waiting_reason(&st.db).unwrap_or_default(),
     })))
 }
 

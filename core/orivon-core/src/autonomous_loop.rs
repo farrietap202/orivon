@@ -74,6 +74,23 @@ pub fn upcoming_posts(db: &DbPool) -> u32 {
     .unwrap_or(0) as u32
 }
 
+/// Why automatic production would not start a new episode right now (None = it will).
+/// Shown to the owner, so a waiting company never looks like a broken one.
+pub fn waiting_reason(db: &DbPool) -> Option<String> {
+    let quota = episodes_per_day(db);
+    let today = produced_today(db);
+    let backlog = upcoming_posts(db);
+    if quota == 0 {
+        Some("Producción automática desactivada (0 episodios por día)".to_string())
+    } else if today >= quota {
+        Some(format!("Cuota diaria alcanzada ({today}/{quota} episodios hoy)"))
+    } else if backlog >= quota.max(1) * 3 * 3 {
+        Some(format!("Cola llena: {backlog} publicaciones esperan. Aprueba o cancela en Aprobaciones para que siga produciendo"))
+    } else {
+        None
+    }
+}
+
 pub fn set_autonomy_enabled(db: &DbPool, enabled: bool, actor: &str) -> Result<()> {
     {
         let conn = db.lock().unwrap();
@@ -131,18 +148,7 @@ pub async fn run_autonomous_tick(
 
     // Daily quota instead of the old weekday window (which produced every 15 min on Mon/Tue and
     // nothing the rest of the week). Also stop when the publishing queue is already full.
-    let quota = episodes_per_day(db);
-    let today = produced_today(db);
-    let backlog = upcoming_posts(db);
-    let skip = if quota == 0 {
-        Some("Producción automática desactivada (0 episodios por día)".to_string())
-    } else if today >= quota {
-        Some(format!("Cuota diaria alcanzada ({today}/{quota} episodios hoy)"))
-    } else if backlog >= quota.max(1) * 3 * 3 {
-        Some(format!("Cola de publicación llena ({backlog} publicaciones pendientes)"))
-    } else {
-        None
-    };
+    let skip = waiting_reason(db);
     if !force_production {
         if let Some(reason) = skip {
             orchestrator::publish_event(
@@ -192,7 +198,25 @@ pub async fn run_autonomous_tick(
     if let Some(rep) = crate::trends::maybe_refresh(db, workspace_dir).await {
         tracing::info!("trend refresh: {}", rep.message);
     }
-    let trend_pick = crate::trends::take_next_topic(db).ok().flatten();
+    let told = crate::topics::recent_titles(db, 60);
+    // a trend proposal whose idea was already told is skipped, not renamed to "Parte #N"
+    let mut trend_pick = None;
+    for _ in 0..5 {
+        match crate::trends::take_next_topic(db).ok().flatten() {
+            Some(p) if crate::topics::is_repeated(&p.title, &told) => continue,
+            p => {
+                trend_pick = p;
+                break;
+            }
+        }
+    }
+    let charter = crate::trends::get_config(db).charter;
+    let fresh = if trend_pick.is_none() {
+        crate::operation::stage("Estrategia", "Buscando un tema que el canal no haya contado");
+        crate::topics::fresh_title(db, workspace_dir, &charter.channel_promise, &charter.pillars, &[], "").await
+    } else {
+        None
+    };
 
     let existing = production::list_projects(db)?;
     let existing_lower: std::collections::HashSet<String> = existing
@@ -210,7 +234,10 @@ pub async fn run_autonomous_tick(
             p.pillar.clone(),
             Some(format!("Tendencia que lo hace oportuno: {}\nÁngulo propuesto: {}\nGancho propuesto: {}", p.why_now, p.angle, p.hook)),
         ),
-        None => (topic_title.to_string(), pillar.to_string(), None),
+        None => match fresh {
+            Some(t) => (t, charter.pillars.first().cloned().unwrap_or_else(|| pillar.to_string()), None),
+            None => (topic_title.to_string(), pillar.to_string(), None),
+        },
     };
     let (topic_title, pillar) = (topic_title.as_str(), pillar.as_str());
 
@@ -226,9 +253,10 @@ pub async fn run_autonomous_tick(
             agent_id: "strategy_director".into(),
             task: crate::brain::TaskKind::Strategy,
             system: format!(
-                "Eres el director de estrategia de un canal de divulgación científica en video corto. \
+                "Eres el director de estrategia de un canal de video corto en español ({}). \
                  Propón en español: 1) el ángulo más sorprendente y verdadero del tema, 2) un gancho de máximo 14 palabras, \
                  3) la imagen visual más potente para los primeros 2 segundos. Sé breve y concreto.{}",
+                charter.channel_promise,
                 crate::knowledge::context_for(db, crate::brain::TaskKind::Strategy, topic_title)
             ),
             prompt: format!("Tema: {topic_title}\nPilar: {pillar}\n{}", trend_brief.as_deref().unwrap_or("")),

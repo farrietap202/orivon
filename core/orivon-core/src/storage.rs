@@ -275,6 +275,41 @@ pub fn copy_verified(src: &Path, dest: &Path) -> Result<usize> {
     Ok(files.len())
 }
 
+/// The database stores full paths (videos, narrations, scenes, drafts…). After a move they must
+/// point to the new folder, or every earlier episode would look deleted. All or nothing.
+pub fn rewrite_paths(conn: &mut rusqlite::Connection, old: &Path, new: &Path) -> Result<usize> {
+    let (old, new) = (old.to_string_lossy().to_string(), new.to_string_lossy().to_string());
+    let (old, new) = (old.trim_end_matches(['/', '\\']), new.trim_end_matches(['/', '\\']));
+    // as written by the system, inside JSON (escaped backslashes) and with forward slashes
+    let mut pairs = vec![(format!("{old}\\"), format!("{new}\\")), (format!("{old}/"), format!("{new}/"))];
+    let esc = |s: &str| s.replace('\\', "\\\\");
+    pairs.push((format!("{}\\\\", esc(old)), format!("{}\\\\", esc(new))));
+    pairs.push((format!("{}/", old.replace('\\', "/")), format!("{}/", new.replace('\\', "/"))));
+    pairs.dedup();
+    let tx = conn.transaction()?;
+    let mut changed = 0;
+    let tables: Vec<String> = tx
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'audit%'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for t in tables {
+        let cols: Vec<String> = tx
+            .prepare(&format!("PRAGMA table_info(\"{t}\")"))?
+            .query_map([], |r| r.get(1))?
+            .collect::<rusqlite::Result<_>>()?;
+        for c in cols {
+            for (a, b) in &pairs {
+                changed += tx.execute(
+                    &format!("UPDATE \"{t}\" SET \"{c}\" = replace(\"{c}\", ?1, ?2) WHERE typeof(\"{c}\") = 'text' AND instr(\"{c}\", ?1) > 0"),
+                    [a, b],
+                )?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(changed)
+}
+
 /// Runs at startup, before the database is opened. Returns the data folder to use.
 /// On any failure the old folder stays in use and the reason is recorded for the app.
 pub fn apply_pending_move() -> PathBuf {
@@ -292,9 +327,10 @@ pub fn apply_pending_move() -> PathBuf {
         let n = if current.exists() { copy_verified(&current, &dest)? } else { 0 };
         // The copied database must open and pass SQLite's own check.
         if dest.join("orivon.db").exists() {
-            let conn = rusqlite::Connection::open(dest.join("orivon.db"))?;
+            let mut conn = rusqlite::Connection::open(dest.join("orivon.db"))?;
             let ok: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
             anyhow::ensure!(ok == "ok", "la base de datos copiada no pasó la verificación: {ok}");
+            rewrite_paths(&mut conn, &current, &dest)?;
         }
         Ok(n)
     })();

@@ -465,7 +465,7 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
         BrainRequest {
             agent_id: "learning_supervisor".into(),
             task: TaskKind::Strategy,
-            system: "Eres el supervisor de aprendizaje de un estudio de videos científicos cortos. \
+            system: "Eres el supervisor de aprendizaje de un estudio de videos cortos virales. \
                      Conviertes resultados en reglas editoriales precisas. No inventes evidencia."
                 .into(),
             prompt,

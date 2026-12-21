@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '../lib/api';
 
 type Op = { running: boolean; stage: string; detail: string; started_at: string; title: string; last_result: string; last_finished_at: string; cancelled: boolean };
-type Status = { operation: Op; emergency_stop: boolean; autonomy_enabled: boolean };
+type Status = { operation: Op; emergency_stop: boolean; autonomy_enabled: boolean; waiting_reason?: string };
 
 /** Always-visible bar: "Operando · etapa" while working, "Detener todo" / "Reanudar", last result. */
 export function OperationBar({ lang, notify, onFinished }: { lang: 'es' | 'en'; notify: (msg: string, kind?: 'ok' | 'err' | 'info') => void; onFinished?: () => void }) {
@@ -98,6 +98,7 @@ export function OperationBar({ lang, notify, onFinished }: { lang: 'es' | 'en'; 
       ) : (
         <>
           <b>{tr('En espera', 'Idle')}</b>
+          {st.waiting_reason && <span style={{ color: '#fbbf24' }}>· {st.waiting_reason}</span>}
           {op.last_result && (
             <span style={{ color: 'var(--muted)' }}>
               · {tr('Último:', 'Last:')} {op.last_result}

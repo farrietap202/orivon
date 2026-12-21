@@ -149,6 +149,70 @@ pub fn kind_of(name: &str) -> &'static str {
     "otro"
 }
 
+const DIRECTION_WORDS: &[&str] = &[
+    "píldora", "pildora", "flecha", "crash", "zoom", "sello", "contador", "fondo", "tarjeta", "titular", "subtítulo", "subtitulo", "animación", "animacion", "mascota", "personaje", "icono", "ícono",
+    "transición", "transicion", "corte", "cámara", "camara", "efecto", "sonido", "sfx", "música", "musica", "visual", "texto", "pantalla", "badge", "verdict", "highlight", "layout", "globo",
+];
+
+/// "Píldora magenta: …", "Crash zoom al billete" — written for the editor, not for the narrator.
+fn is_direction(s: &str) -> bool {
+    let l = s.trim().trim_start_matches(['(', '[', '*', '-', '•', ' ']).to_lowercase();
+    let first = words(&l).into_iter().next().unwrap_or_default();
+    if !DIRECTION_WORDS.contains(&first.as_str()) {
+        return false;
+    }
+    let label = l.split_once(':').map(|(a, _)| words(a).len() <= 4).unwrap_or(false);
+    label || matches!(first.as_str(), "píldora" | "pildora" | "crash" | "zoom" | "sfx" | "badge" | "verdict" | "highlight" | "layout" | "visual")
+}
+
+/// The voice text without bracketed notes nor sentences that are stage directions.
+pub fn strip_directions(voz: &str) -> String {
+    let mut flat = String::new();
+    let mut depth = 0i32;
+    // an unclosed bracket must not swallow the rest of the line
+    // and a [DATO: …] placeholder is kept so the check can reject it
+    let balanced = !voz.to_uppercase().contains("DATO") && voz.matches(['[', '(', '{']).count() == voz.matches([']', ')', '}']).count();
+    for ch in voz.chars() {
+        match ch {
+            '[' | '(' | '{' if balanced => depth += 1,
+            ']' | ')' | '}' if balanced => depth = (depth - 1).max(0),
+            _ if depth == 0 => flat.push(ch),
+            _ => {}
+        }
+    }
+    let kept: Vec<String> = sentences(&flat).into_iter().filter(|s| !is_direction(s)).collect();
+    kept.join(" ")
+}
+
+/// Padding that small models add to reach a word count. Two or more in a script = bad Spanish.
+const FILLER: &[&str] = &[
+    "hoy mismo", "ahora mismo", "ahora ya", "en este momento", "de forma inmediata", "inmediatamente", "sin preocupaciones", "de ningún tipo", "alguna disponible", "alguno disponible", "nunca más",
+    "sin esfuerzo alguno", "para siempre jamás", "correctamente ya", "sin duda alguna", "en todo momento", "de manera efectiva", "hoy en día",
+];
+/// Words that cannot open a complete Spanish sentence: the piece was cut from the previous one.
+const BROKEN_START: &[&str] = &["de", "del", "que", "o", "ni", "e", "u", "con", "hacia", "según", "cuyo", "cuya"];
+
+/// Problems of the narration as Spanish prose (broken sentences and filler), ready for the writer.
+pub fn prose_problems(voz: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let low = voz.to_lowercase();
+    let fill: Vec<&str> = FILLER.iter().filter(|f| low.contains(*f)).copied().collect();
+    let n: usize = FILLER.iter().map(|f| low.matches(f).count()).sum();
+    if n >= 2 {
+        out.push(format!("Quita el relleno que no dice nada ({}): cada palabra debe aportar", fill.join(", ")));
+    }
+    for s in sentences(voz) {
+        let ws = words(&s);
+        let first = ws.first().map(|w| w.to_lowercase()).unwrap_or_default();
+        let last = ws.last().map(|w| w.to_lowercase()).unwrap_or_default();
+        let subordinate = matches!(first.as_str(), "si" | "cuando" | "aunque" | "mientras" | "porque") && !s.contains(',') && ws.len() < 14 && s.ends_with('.');
+        if (ws.len() > 2 && BROKEN_START.contains(&first.as_str())) || (ws.len() > 2 && TAIL_STOP.contains(&last.as_str()) && s.ends_with('.')) || subordinate {
+            out.push(format!("Frase incompleta: «{s}». Únela con la anterior o reescríbela entera"));
+        }
+    }
+    out
+}
+
 fn seconds(t: &str) -> Option<f64> {
     let t = t.trim().replace(',', ".");
     if let Some((m, s)) = t.split_once(':') {
@@ -251,7 +315,13 @@ pub fn parse(text: &str) -> ParsedScript {
         if field(t, &["MOVIMIENTO", "DURACIÓN", "DURACION", "NOTA"]).is_some() {
             continue;
         }
-        let voz = field(t, &["VOZ"]).unwrap_or(t);
+        let labelled = field(t, &["VOZ"]);
+        let voz = labelled.unwrap_or(t);
+        // Loose lines inside a block ("Píldora magenta: \"TASAS\"", "Crash zoom…") are stage directions
+        if labelled.is_none() && cur.is_some() && is_direction(t) {
+            continue;
+        }
+        let voz = &strip_directions(voz);
         let i = match cur {
             Some(i) => i,
             None => {
@@ -378,6 +448,8 @@ pub fn check(script: &ParsedScript, targets: &Value) -> Report {
     checks.push(flag("Sin saludo al inicio", !matches!(first.as_str(), "hola" | "buenas" | "hey" | "saludos")));
     // Orivon speaks every word of VOZ: placeholders like [DATO: …] must never reach the voice.
     checks.push(flag("Sin marcadores [DATO] en la voz", !voz.contains('[') && !voz.to_uppercase().contains("DATO:")));
+    let prose = prose_problems(&voz);
+    checks.push(Check { verdict: if prose.is_empty() { "ok" } else { "fuera" }.into(), ..range(Some(prose.len() as f64), &serde_json::json!({ "max": 0 }), "Español natural (frases rotas o relleno)", "") });
     let mut rep = Report { score: score(&checks), words: total, duration: dur, checks, fixes: vec![] };
     rep.fixes = corrections(script, &rep);
     rep
@@ -405,8 +477,8 @@ pub fn corrections(script: &ParsedScript, rep: &Report) -> Vec<String> {
         let Some(d) = b.dur() else { continue };
         let meta = if b.kind == "gancho" { 13.0 } else { (d * PPS).round() };
         let diff = b.words() as f64 - meta;
-        if diff.abs() >= 4.0 {
-            let action = if diff < 0.0 { format!("añade unas {} palabras", -diff) } else { format!("quita unas {diff} palabras") };
+        if diff.abs() >= 7.0 {
+            let action = if diff < 0.0 { format!("faltan unas {} palabras: añade UNA frase completa con un ejemplo, una cifra real o un paso concreto (nunca relleno)", -diff) } else { format!("quita unas {diff} palabras") };
             out.push(format!(
                 "Bloque {} ({}–{} s): tiene {} palabras y debe tener ~{meta}: {action}.",
                 b.name,
@@ -430,6 +502,10 @@ pub fn corrections(script: &ParsedScript, rep: &Report) -> Vec<String> {
                 c.value.unwrap_or(0.0)
             ),
             "Sin marcadores [DATO] en la voz" => "Quita los marcadores [DATO: …] y los corchetes de la VOZ: todo lo que está en VOZ se locuta. Si no tienes un dato verificable, no lo uses.".into(),
+            "Español natural (frases rotas o relleno)" => {
+                let voz: String = script.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>().join(" ");
+                prose_problems(&voz).into_iter().take(5).collect::<Vec<_>>().join(". ")
+            }
             "Sin saludo al inicio" => "Empieza en frío: la primera palabra ya es el gancho, sin saludar.".into(),
             "Estructura completa (gancho y CTA)" => "Al guion le faltan bloques: debe empezar con [0:00–0:04] GANCHO y terminar con GIRO, CTA y REMATE como en la plantilla, cada uno con su VOZ. Escribe VISUAL en una sola frase corta para que quepa todo.".into(),
             m => format!("{m}: {}{rg}. Corrígelo.", c.value.map(|v| v.to_string()).unwrap_or_else(|| "falta".into())),
@@ -447,7 +523,8 @@ const TAIL_STOP: &[&str] = &[
     "entre", "hacia", "contra", "según", "tras", "ante", "bajo", "muy", "más", "menos", "este", "esta", "estos", "estas", "ese", "esa", "cada", "solo",
     "qué", "cual", "cuál", "donde", "dónde", "si", "tan", "es", "son", "está", "están", "hay",
 ];
-const SPLIT_AT: [&str; 9] = [" porque ", " pero ", " así que ", " aunque ", " mientras ", " y luego ", " entonces ", " sino ", " y "];
+/// Connectors that start a sentence of its own; anything else would leave a broken piece.
+const SPLIT_AT: [&str; 5] = [" pero ", " así que ", " y luego ", " entonces ", " por eso "];
 
 /// Drops connector words left hanging at the end of a short text ("Sesgos ocultos en sus datos de").
 pub fn trim_dangling(s: &str) -> String {
@@ -471,102 +548,53 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-/// Cuts a run of words to at most `max` words, never ending on a connector ("de", "para"…).
-fn cut_words(s: &str, max: usize) -> String {
-    let mut ws: Vec<&str> = s.split_whitespace().collect();
-    ws.truncate(max);
-    while ws.len() > 3 {
-        let last = ws.last().unwrap().trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-        if TAIL_STOP.contains(&last.as_str()) {
-            ws.pop();
-        } else {
-            break;
-        }
-    }
-    let mut out = ws.join(" ").trim_end_matches([',', ';', ':']).to_string();
-    if !out.ends_with(['.', '!', '?', '…']) {
-        out.push('.');
-    }
-    out
-}
-
-/// Splits a run-on sentence with no natural cut into chunks of ~max words, moving each cut so
-/// no chunk ends on a connector ("de", "para"…).
-fn chunk_words(body: &str, max: usize, end: char) -> Vec<String> {
-    let ws: Vec<&str> = body.split_whitespace().collect();
-    let n = ws.len();
-    let parts = n.div_ceil(max).max(1);
-    let target = n.div_ceil(parts);
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < n {
-        let mut j = (i + target).min(n);
-        while j < n && j > i + 3 && TAIL_STOP.contains(&ws[j - 1].trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()) {
-            j -= 1;
-        }
-        if n - j < 3 {
-            j = n;
-        }
-        let piece = ws[i..j].join(" ");
-        let piece = piece.trim_end_matches([',', ';', ':']);
-        out.push(capitalize(piece) + if j == n { end.to_string() } else { ".".to_string() }.as_str());
-        i = j;
-    }
-    out
-}
-
-/// Breaks a long sentence at commas or connectors into short ones (max `max` words each).
+/// Breaks a long sentence only where both halves stand on their own (";", ":" or a connector such
+/// as "pero"). A sentence that cannot be split stays whole: chopping it every 13 words put full
+/// stops in the middle of ideas and the voice read nonsense.
 fn split_long(sentence: &str, max: usize) -> Vec<String> {
+    let whole = vec![sentence.trim().to_string()];
     if words(sentence).len() <= max {
-        return vec![sentence.trim().to_string()];
+        return whole;
     }
     let body = sentence.trim().trim_end_matches(['.', '!', '?', '…']);
     let end = sentence.trim().chars().last().filter(|c| matches!(c, '!' | '?')).unwrap_or('.');
-    // candidate cut points, in order of preference
+    let first = words(body).first().map(|w| w.to_lowercase()).unwrap_or_default();
+    // questions and subordinate openings ("Si usas…") need their second half
+    if end != '.' || matches!(first.as_str(), "si" | "cuando" | "aunque" | "mientras" | "porque" | "como" | "para") {
+        return whole;
+    }
     let lower = body.to_lowercase();
     let mid = body.len() as i64 / 2;
-    let valid = |&(pos, skip): &(usize, usize)| words(&body[..pos]).len() >= 3 && words(&body[pos + skip..]).len() >= 3;
-    let pick = |c: Vec<(usize, usize)>| c.into_iter().filter(valid).min_by_key(|(p, _)| (*p as i64 - mid).abs());
-    let punct: Vec<(usize, usize)> = body.char_indices().filter(|(_, ch)| matches!(ch, ',' | ';' | ':')).map(|(i, ch)| (i, ch.len_utf8())).collect();
-    let mut cut = pick(punct);
-    if cut.is_none() {
-        for k in SPLIT_AT {
-            let mut cands = Vec::new();
-            let mut from = 0;
-            while let Some(p) = lower[from..].find(k) {
-                let at = from + p;
-                // keep the connector at the start of the second sentence, except a bare "y"
-                let skip = if k == " y " { k.len() } else { 1 };
-                if body.is_char_boundary(at) && body.is_char_boundary(at + skip) {
-                    cands.push((at, skip));
-                }
-                from = at + k.len();
+    let mut cands: Vec<(usize, usize)> = body.char_indices().filter(|(_, ch)| *ch == ';').map(|(i, ch)| (i, ch.len_utf8())).collect();
+    for k in SPLIT_AT {
+        let mut from = 0;
+        while let Some(p) = lower[from..].find(k) {
+            let at = from + p;
+            if body.is_char_boundary(at) && body.is_char_boundary(at + 1) {
+                cands.push((at, 1));
             }
-            cut = pick(cands);
-            if cut.is_some() {
-                break;
-            }
+            from = at + k.len();
         }
     }
-    match cut {
+    let valid = |&(pos, skip): &(usize, usize)| words(&body[..pos]).len() >= 4 && words(&body[pos + skip..]).len() >= 4;
+    match cands.into_iter().filter(valid).min_by_key(|(p, _)| (*p as i64 - mid).abs()) {
         Some((p, skip)) => {
-            let a = format!("{}.", body[..p].trim());
+            let a = format!("{}.", body[..p].trim().trim_end_matches([',', ';', ':']));
             let b = capitalize(body[p + skip..].trim()) + &end.to_string();
             let mut out = split_long(&a, max);
             out.extend(split_long(&b, max));
             out
         }
-        // no natural cut: only a real run-on (well past the limit) is chopped into chunks
-        None if words(body).len() > max + 5 => chunk_words(body, max, end),
-        None => vec![sentence.trim().to_string()],
+        None => whole,
     }
 }
 
-/// Deterministic safety net for local models that cannot count words: splits long sentences into
-/// short ones and fits each VOZ to its block (3 words per second; hook ≤ 15), dropping the
-/// trailing words that overflow. Blocks, VISUAL and TEXTO EN PANTALLA are left untouched.
+/// Deterministic safety net for local models that cannot count words: splits long sentences where
+/// it is safe and drops whole trailing sentences of a VOZ far beyond its block (3 words per
+/// second). It never cuts inside a sentence: the video follows the real voice, so a block a bit
+/// longer than planned is harmless and half a sentence is not. Blocks, VISUAL and TEXTO EN PANTALLA are left untouched.
 pub fn tighten(text: &str) -> String {
-    const MAX_SENT: usize = 13;
+    const MAX_SENT: usize = 15;
     let mut dur: Option<f64> = None;
     let mut kind = String::new();
     let mut out: Vec<String> = Vec::new();
@@ -587,19 +615,29 @@ pub fn tighten(text: &str) -> String {
             out.push(raw.to_string());
             continue;
         };
-        let budget = if kind == "gancho" { 15 } else { ((d * PPS) * 1.08).round().max(6.0) as usize };
-        let mut sents: Vec<String> = sentences(v).iter().flat_map(|s| split_long(s, MAX_SENT)).collect();
+        let budget = if kind == "gancho" { 18 } else { ((d * PPS) * 1.25).round().max(12.0) as usize };
+        let mut sents: Vec<String> = sentences(&strip_directions(v)).iter().flat_map(|s| split_long(s, MAX_SENT)).collect();
         let mut total: usize = sents.iter().map(|s| words(s).len()).sum();
         while total > budget && sents.len() > 1 {
             let last = sents.pop().unwrap();
             total -= words(&last).len();
         }
-        if total > budget {
-            sents = vec![cut_words(&sents[0], budget)];
-        }
         out.push(format!("VOZ: {}", sents.join(" ")));
     }
     out.join("\n")
+}
+
+/// The script back in the skill's text format.
+pub fn to_text(s: &ParsedScript) -> String {
+    let ts = |t: f64| format!("{}:{:02}", (t / 60.0) as u32, (t % 60.0).round() as u32);
+    let mut out = format!("TÍTULO: {}   FORMATO: {}   DURACIÓN: {:.0} s\n", s.title, s.format, s.duration);
+    for b in &s.blocks {
+        if let (Some(a), Some(z)) = (b.ini, b.fin) {
+            out.push_str(&format!("[{}–{}] {}\n", ts(a), ts(z), b.name));
+        }
+        out.push_str(&format!("VOZ: {}\nVISUAL: {}\nTEXTO EN PANTALLA: {}\n", b.voz, b.visual, b.texto));
+    }
+    out
 }
 
 /// Re-times the blocks with the real voice track (scene windows grouped by block), so the same
@@ -684,6 +722,25 @@ CHEQUEO: palabras=…";
     }
 
     #[test]
+    fn stage_directions_never_reach_the_voice() {
+        let raw = "[0:04–0:15] ÍTEM 1\nVOZ: Manía uno. Las comisiones devoran tu ahorro. Píldora magenta: \"COMISIONES\"\nCrash zoom al billete\nPíldora cian: \"TASAS\"\nVISUAL: un billete\n";
+        let p = parse(&tighten(raw));
+        assert_eq!(p.blocks[0].voz, "Manía uno. Las comisiones devoran tu ahorro.");
+        assert_eq!(strip_directions("El fondo de emergencia te salva (sonríe). Corte a negro: fin."), "El fondo de emergencia te salva .".replace(" .", " ."));
+    }
+
+    #[test]
+    fn filler_and_broken_sentences_are_reported() {
+        assert!(prose_problems("Usa esta app hoy mismo. Ahorra ahora mismo.").len() == 1);
+        assert!(!prose_problems("Automatiza tu ahorro cada mes antes. De que el banco te cobre más.").is_empty());
+        assert!(!prose_problems("Si usas la línea de crédito para compras pequeñas.").is_empty());
+        assert!(prose_problems("Si usas la tarjeta para todo, pagas el doble. Detén la fuga. ¿Y si no?").is_empty());
+        let s = "El banco te cobra por mover tu dinero entre cuentas propias pero puedes pedir que te quiten esa comisión.";
+        assert_eq!(split_long(s, 13).len(), 2);
+        assert!(prose_problems(&split_long(s, 13).join(" ")).is_empty());
+    }
+
+    #[test]
     fn words_and_sentences_match_python() {
         assert_eq!(words("Cuesta 1.000 dólares, o 3,5 mil."), vec!["Cuesta", "1.000", "dólares", "o", "3,5", "mil"]);
         assert_eq!(sentences("Manía uno. Esto cuesta 1.000 pesos. ¿Y ahora? Listo"), vec!["Manía uno.", "Esto cuesta 1.000 pesos.", "¿Y ahora?", "Listo"]);
@@ -699,13 +756,9 @@ CHEQUEO: palabras=…";
         let t = tighten(long);
         let p = parse(&t);
         assert_eq!(p.blocks.len(), 2);
-        assert!(p.blocks[0].words() <= 15, "{}", p.blocks[0].voz);
-        assert!(p.blocks[1].words() <= 36, "{}", p.blocks[1].voz);
-        for s in sentences(&p.blocks[1].voz) {
-            assert!(words(&s).len() <= 13, "{s}");
-            let last = s.trim_end_matches('.').split_whitespace().last().unwrap().to_lowercase();
-            assert!(!TAIL_STOP.contains(&last.as_str()), "{s}");
-        }
+        // nothing is cut in the middle of a sentence any more
+        assert!(p.blocks[0].voz.ends_with("examen final."), "{}", p.blocks[0].voz);
+        assert_eq!(sentences(&p.blocks[1].voz).len(), 1);
         assert_eq!(p.blocks[1].visual, "Robot con lupa.");
         assert_eq!(p.blocks[1].texto, "Error uno");
         // a script already inside the budget is left as it was (word for word)

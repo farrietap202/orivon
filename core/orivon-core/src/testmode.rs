@@ -229,43 +229,24 @@ fn choose_niche(db: &DbPool, round: u32) -> Option<NicheStat> {
     Some(ranked[0].clone())
 }
 
-fn recent_titles(db: &DbPool, n: usize) -> Vec<String> {
-    let conn = db.lock().unwrap();
-    conn.prepare("SELECT title FROM projects ORDER BY created_at DESC LIMIT ?1")
-        .and_then(|mut st| st.query_map([n as i64], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect()))
-        .unwrap_or_default()
-}
+use crate::topics::recent_titles;
 
 async fn propose_title(db: &DbPool, ws: &Path, niche: &NicheStat, round: u32) -> String {
-    let recent = recent_titles(db, 12);
     let (refs, _) = crate::auditors::reference_brief(db);
-    let r = crate::brain::think(
-        db,
-        ws,
-        crate::brain::BrainRequest {
-            agent_id: "strategy_director".into(),
-            task: crate::brain::TaskKind::Strategy,
-            system: "Eres el director de estrategia de un canal de reels virales en español. Propones UN título de episodio corto (25-60 s) \
-                     con gancho fuerte, concreto y verdadero, en el nicho indicado. Responde SOLO JSON: {\"title\":\"...\",\"angle\":\"...\"}"
-                .into(),
-            prompt: format!(
-                "Nicho: {} — {}\nEjemplos del nicho: {}\nNo repitas estos títulos recientes: {}\n{}",
-                niche.name,
-                niche.promise,
-                niche.sample_titles.join(" | "),
-                recent.join(" | "),
-                refs
-            ),
-            want_json: true,
-        },
-    )
-    .await;
-    let parsed = r.ok.then(|| crate::brain::extract_objects(&r.content).into_iter().next()).flatten();
-    parsed
-        .and_then(|v| v.get("title").and_then(|t| t.as_str()).map(|t| t.trim().to_string()))
-        .filter(|t| t.len() > 8 && !recent.iter().any(|r| r.eq_ignore_ascii_case(t)))
-        .or_else(|| niche.sample_titles.get(round as usize % niche.sample_titles.len().max(1)).cloned())
-        .unwrap_or_else(|| format!("Lo que nadie te contó sobre {}", niche.name))
+    let name = format!("{} — {}", niche.name, niche.promise);
+    if let Some(t) = crate::topics::fresh_title(db, ws, &name, &niche.option.pillars, &niche.sample_titles, &refs).await {
+        return t;
+    }
+    let recent = recent_titles(db, 60);
+    niche
+        .sample_titles
+        .iter()
+        .cycle()
+        .skip(round as usize)
+        .take(niche.sample_titles.len())
+        .find(|t| !crate::topics::is_repeated(t, &recent))
+        .cloned()
+        .unwrap_or_else(|| format!("Lo que nadie te contó sobre {} ({})", niche.name, round + 1))
 }
 
 async fn one_round(db: &DbPool, ws: &Path, round: u32) -> anyhow::Result<String> {
