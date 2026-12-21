@@ -594,7 +594,7 @@ pub fn corrections(script: &ParsedScript, rep: &Report) -> Vec<String> {
         let meta = if b.kind == "gancho" { 13.0 } else { (d * PPS).round() };
         let diff = b.words() as f64 - meta;
         if diff.abs() >= 7.0 {
-            let action = if diff < 0.0 { format!("faltan unas {} palabras: añade UNA frase completa con un ejemplo, una cifra real o un paso concreto (nunca relleno)", -diff) } else { format!("quita unas {diff} palabras") };
+            let action = if diff < 0.0 { format!("faltan unas {} palabras: añade UNA frase completa con un ejemplo cotidiano o un paso concreto (sin inventar cifras y sin relleno)", -diff) } else { format!("quita unas {diff} palabras") };
             out.push(format!(
                 "Bloque {} ({}–{} s): tiene {} palabras y debe tener ~{meta}: {action}.",
                 b.name,
@@ -628,7 +628,7 @@ pub fn corrections(script: &ParsedScript, rep: &Report) -> Vec<String> {
         });
     }
     if !out.is_empty() {
-        out.push("Para alargar un ítem, añade una frase con un ejemplo concreto o un dato. No repitas ideas. Devuelve el guion completo con el mismo formato y sin explicaciones.".into());
+        out.push("Para alargar un ítem, añade una frase con un ejemplo concreto (sin inventar cifras). No repitas ideas. Devuelve el guion completo con el mismo formato y sin explicaciones.".into());
     }
     out
 }
@@ -709,6 +709,61 @@ fn split_long(sentence: &str, max: usize) -> Vec<String> {
 /// it is safe and drops whole trailing sentences of a VOZ far beyond its block (3 words per
 /// second). It never cuts inside a sentence: the video follows the real voice, so a block a bit
 /// longer than planned is harmless and half a sentence is not. Blocks, VISUAL and TEXTO EN PANTALLA are left untouched.
+/// Small models put the block times by eye (a CTA at 78 %, an 8 s closing line). For a standard
+/// 60 s script (hook, 3–5 items, turn, CTA, closing) the times come from the template, so every
+/// VOZ gets the right word budget. Kept only if it fits this skill's ranges at least as well.
+pub fn plan_times(text: &str, targets: &Value) -> String {
+    let p = parse(text);
+    let kinds: Vec<&str> = p.blocks.iter().map(|b| kind_of(&b.name)).collect();
+    let n = kinds.iter().filter(|k| **k == "item").count();
+    let order = |k: &str| ["gancho", "promesa", "item", "giro", "cta", "remate"].iter().position(|x| *x == k);
+    let sorted = kinds.windows(2).all(|w| matches!((order(w[0]), order(w[1])), (Some(a), Some(b)) if a < b || (a == b && w[0] == "item")));
+    let end = p.blocks.last().and_then(|b| b.fin).unwrap_or(0.0);
+    let timed = p.blocks.iter().all(|b| b.ini.is_some() && b.fin.is_some());
+    if !timed || !sorted || !(3..=5).contains(&n) || kinds.first() != Some(&"gancho") || !kinds.contains(&"cta") || !(55.0..=65.0).contains(&end) {
+        return text.to_string();
+    }
+    let has = |k: &str| kinds.contains(&k);
+    let first = if has("promesa") { 7.0 } else { 4.0 };
+    let cta = if has("remate") { 52.0 } else { 56.0 };
+    let items_end = if has("giro") { (first + n as f64 * 12.0).min(if n == 4 { 44.0 } else { 48.0 }).max(40.0) } else { cta };
+    let mut item = 0.0;
+    let mut spans = Vec::new();
+    for k in &kinds {
+        spans.push(match *k {
+            "gancho" => (0.0, 4.0),
+            "promesa" => (4.0, 7.0),
+            "item" => {
+                let at = |i: f64| (first + (items_end - first) * i / n as f64).round();
+                item += 1.0;
+                (at(item - 1.0), at(item))
+            }
+            "giro" => (items_end, cta),
+            "cta" => (cta, if has("remate") { 56.0 } else { 60.0 }),
+            _ => (56.0, 60.0),
+        });
+    }
+    let ts = |t: f64| format!("{}:{:02}", (t / 60.0) as u32, (t % 60.0) as u32);
+    let mut i = 0;
+    let planned = text
+        .lines()
+        .map(|l| match (timestamp(l), spans.get(i)) {
+            (Some((_, _, name)), Some((a, z))) => {
+                i += 1;
+                format!("[{}–{}] {name}", ts(*a), ts(*z))
+            }
+            _ => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let after = parse(&planned);
+    if i == spans.len() && after.blocks.len() == p.blocks.len() && check(&after, targets).out_of_range() <= check(&p, targets).out_of_range() {
+        planned
+    } else {
+        text.to_string()
+    }
+}
+
 pub fn tighten(text: &str) -> String {
     const MAX_SENT: usize = 15;
     let mut dur: Option<f64> = None;
@@ -889,6 +944,23 @@ CHEQUEO: palabras=…";
         assert_eq!(kind_of("ÍTEM 3"), "item");
     }
 
+    #[test]
+    fn template_times_replace_guessed_ones() {
+        let targets = serde_json::json!({ "guion": {
+            "item_dur_s": { "min": 9, "max": 12.3 }, "cta_inicio_pct": { "min": 85, "max": 94 },
+            "cta_dur_s": { "min": 2.4, "max": 4.8 }, "regancho_pct": { "min": 64, "max": 80 } } });
+        let block = |t: &str, n: &str| format!("[{t}] {n}\nVOZ: Esta es una frase de prueba.\nVISUAL: x\nTEXTO EN PANTALLA: y\n");
+        let guessed = [("0:00–0:04", "GANCHO"), ("0:04–0:15", "ÍTEM 1"), ("0:15–0:26", "ÍTEM 2"), ("0:26–0:36", "ÍTEM 3"), ("0:36–0:47", "GIRO"), ("0:47–0:52", "CTA"), ("0:52–1:00", "REMATE")]
+            .iter()
+            .map(|(t, n)| block(t, n))
+            .collect::<String>();
+        let p = parse(&plan_times(&guessed, &targets));
+        assert_eq!(p.blocks.iter().map(|b| b.ini.unwrap()).collect::<Vec<_>>(), [0.0, 4.0, 16.0, 28.0, 40.0, 52.0, 56.0]);
+        assert_eq!(p.blocks[6].fin, Some(60.0));
+        // another skill whose structure is not this one keeps its own times
+        let other = block("0:00–0:10", "INTRO") + &block("0:10–0:58", "HISTORIA");
+        assert_eq!(plan_times(&other, &targets), other);
+    }
     #[test]
     fn tighten_splits_and_fits_blocks() {
         let long = "[0:00–0:04] GANCHO\nVOZ: Nunca confíes ciegamente a una IA antes de evitar estos cuatro errores fatales que te cuestan nota en el examen final.\n\

@@ -1443,7 +1443,7 @@ async fn draft_with_skill(
         }
         let Some((raw, writer)) = call(prompt.clone()).await else { break };
         // short sentences and each VOZ fitted to its block, whatever the model wrote
-        let text = tighten(&raw);
+        let text = tighten(&crate::skill_check::plan_times(&raw, &sk.targets));
         let parsed = parse(&text);
         let rep = check(&parsed, &sk.targets);
         crate::operation::stage("Guion", &format!("Guionista: versión {round} · {} métricas fuera de la skill", rep.out_of_range()));
@@ -1470,7 +1470,7 @@ async fn draft_with_skill(
     if total_words > wmax && !crate::operation::cancel_requested() {
         crate::operation::stage("Guion", &format!("Recortando el guion: {total_words} palabras, la skill pide {wmax} como máximo"));
         if let Some((t2, w2)) = call(trim_prompt(&text, &parsed)).await {
-            let t2 = tighten(&t2);
+            let t2 = tighten(&crate::skill_check::plan_times(&t2, &sk.targets));
             let p2 = parse(&t2);
             let r2 = check(&p2, &sk.targets);
             let w2n: usize = p2.blocks.iter().map(|b| b.words()).sum();
@@ -1504,7 +1504,7 @@ async fn draft_with_skill(
         fixes.extend(rep.fixes.iter().cloned());
         let p = format!("{base}\nTU VERSIÓN ANTERIOR:\n{text}\n\nCORRECCIONES DEL CRÍTICO Y DEL VALIDADOR (aplícalas todas y devuelve el guion completo):\n{}", fixes.join("\n"));
         if let Some((t2, w2)) = call(p).await {
-            let t2 = tighten(&t2);
+            let t2 = tighten(&crate::skill_check::plan_times(&t2, &sk.targets));
             let p2 = parse(&t2);
             let p2 = polish_spanish(db, workspace_dir, title, &p2).await.unwrap_or(p2);
             let r2 = check(&p2, &sk.targets);
@@ -1605,6 +1605,9 @@ const FORMATS: [(&str, &str); 4] = [
 fn pick_format(db: &DbPool, title: &str, skill_prompt: &str) -> String {
     let low_prompt = skill_prompt.to_lowercase();
     let available: Vec<&(&str, &str)> = FORMATS.iter().filter(|(n, _)| low_prompt.contains(&n.split([' ', '-']).next().unwrap_or(n).to_lowercase())).collect();
+    // "3 mentiras…" is told as a list or as comedy, never as one single trick
+    let counted: Vec<&(&str, &str)> = available.iter().filter(|(n, _)| n.starts_with("Lista") || n.starts_with("Humor")).copied().collect();
+    let available = if crate::skill_check::promised_items(title).is_some() && !counted.is_empty() { counted } else { available };
     if available.is_empty() {
         return "el de la skill que mejor sirva al tema".into();
     }
