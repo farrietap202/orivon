@@ -1,0 +1,471 @@
+{
+ "episodes": [
+  {
+   "audit": null,
+   "audits": [],
+   "created_at": "2026-12-20T22:59:44.829502600+00:00",
+   "critic": 78,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_88702356bd",
+   "likes": 0,
+   "niche": "IA y herramientas tecnológicas explicadas fácil",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 85.5,
+   "skill": {
+    "candidate": false,
+    "name": "biblia-reels",
+    "script_score": 91.4,
+    "version": "1.0"
+   },
+   "stars": null,
+   "status": "qa_revision_requested",
+   "title": "5 trucos de Claude que casi nadie usa",
+   "views": 0
+  },
+  {
+   "audit": null,
+   "audits": [],
+   "created_at": "2026-12-20T22:50:44.325697300+00:00",
+   "critic": 72,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_6a258e65d7",
+   "likes": 0,
+   "niche": "IA y herramientas tecnológicas explicadas fácil",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 85.5,
+   "skill": {
+    "candidate": false,
+    "name": "biblia-reels",
+    "script_score": 98,
+    "version": "1.0"
+   },
+   "stars": null,
+   "status": "qa_revision_requested",
+   "title": "4 errores al usar ChatGPT para estudiar",
+   "views": 0
+  },
+  {
+   "audit": null,
+   "audits": [],
+   "created_at": "2026-12-20T22:42:45.449187500+00:00",
+   "critic": 42,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_7f09d824f4",
+   "likes": 0,
+   "niche": "IA y herramientas tecnológicas explicadas fácil",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 75,
+   "skill": {
+    "candidate": false,
+    "name": "biblia-reels",
+    "script_score": 61.5,
+    "version": "1.0"
+   },
+   "stars": null,
+   "status": "qa_revision_requested",
+   "title": "4 errores al usar ChatGPT para estudiar",
+   "views": 0
+  },
+  {
+   "audit": null,
+   "audits": [],
+   "created_at": "2026-12-20T22:33:51.940747600+00:00",
+   "critic": 62,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_b8f0c407e3",
+   "likes": 0,
+   "niche": "IA y herramientas tecnológicas explicadas fácil",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 87,
+   "skill": {
+    "candidate": false,
+    "name": "biblia-reels",
+    "script_score": 75.4,
+    "version": "1.0"
+   },
+   "stars": null,
+   "status": "qa_approved",
+   "title": "4 errores al usar ChatGPT para estudiar",
+   "views": 0
+  },
+  {
+   "audit": null,
+   "audits": [],
+   "created_at": "2026-12-17T06:13:17.334867800+00:00",
+   "critic": 92,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_ecb4a89dba",
+   "likes": 0,
+   "niche": "Patrones Ocultos",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 91.5,
+   "skill": null,
+   "stars": null,
+   "status": "qa_approved",
+   "title": "¿Cómo calculan las abejas el camino más corto entre flores?",
+   "views": 0
+  },
+  {
+   "audit": 72.25,
+   "audits": [
+    {
+     "auditor": "visual",
+     "findings": [
+      "Falta la paleta de colores definida en la referencia (azul oscuro/cian neón/naranja suave), usando tonos pastel genéricos que reducen el impacto visual y profesional.",
+      "El ritmo de los cuadros es lento (cambio cada 5-6 segundos) frente a los 2-3 segundos de las referencias, lo que puede aburrir en un reel corto.",
+      "Los personajes tienen expresiones faciales simples pero carecen de la exageración emocional o metáfora visual clara de las referencias (ej. robot = IA, grillo gigante = problema absurdo).",
+      "La tipografía y los subtítulos son legibles pero no siguen el patrón de 'texto grande centrado con palabras clave resaltadas' que usan todas las referencias para guiar la lectura rápida."
+     ],
+     "fixes": [
+      "Cambia la paleta a azul oscuro (#0a1f2d) como base, cian neón (#00ffff) para acentos y naranjas suaves (#ff9e6b) para detalles; evita tonos pastel genéricos.",
+      "Reduce el tiempo de cada escena a 3-4 segundos máximo y añade transiciones dinámicas (zoom o corte directo) para mantener el ritmo acelerado."
+     ],
+     "metrics": {
+      "cuts_per_min": 8.7,
+      "lufs": -14.6,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.59
+     },
+     "name": "Auditor visual y artístico",
+     "score": 78
+    },
+    {
+     "auditor": "audio",
+     "findings": [
+      "Pausas nulas (0/min): La voz es monótona y saturada; falta la respiración dramática necesaria para que el mensaje financiero aterrice.",
+      "Falta de énfasis en palabras clave: Términos como '50-30-20', 'fortuna' o 'interés compuesto' pasan desapercibidos sin modulación dinámica.",
+      "Voz sintética detectada: El motor automático genera un tono robótico que rompe la confianza y contradice el estilo humano de las referencias (sketches, pixel art).",
+      "Lectura literal excesiva: No hay pausas para procesar conceptos complejos como 'regla del 50-30-20', lo que reduce la retención en formato vertical."
+     ],
+     "fixes": [
+      "Ajusta el motor de voz a una configuración humana (ej. 'Narrador profesional' o similar) y activa la modulación dinámica.",
+      "Instruye al locutor: 'Haz micro-pausas obligatorias después de cada concepto numérico (50-30-20) para permitir que el espectador procese la información antes del siguiente dato.'"
+     ],
+     "metrics": {
+      "cuts_per_min": 8.7,
+      "lufs": -14.6,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.59
+     },
+     "name": "Auditor de sonido y voz",
+     "score": 68
+    },
+    {
+     "auditor": "images",
+     "findings": [
+      "Falta total de coherencia visual entre escenas (estilo pixel art vs flat design vs ilustración vectorial)",
+      "Ausencia de paleta de colores definida: uso aleatorio de tonos pastel sin contraste estratégico",
+      "Texto en subtítulos no sigue reglas de referencia (tamaño inconsistente, falta de resaltado de palabras clave)",
+      "Elementos gráficos carecen de identidad visual propia (personajes genéricos sin personalidad funcional)"
+     ],
+     "fixes": [
+      "Unificar estilo visual en 'flat design' con bordes redondeados y sombras suaves para todas las escenas",
+      "Establecer paleta fija: fondo azul oscuro (#0a1f2d), acentos cian neón, texto blanco/naranja según referencia 1"
+     ],
+     "metrics": {
+      "cuts_per_min": 8.7,
+      "lufs": -14.6,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.59
+     },
+     "name": "Auditor de imágenes",
+     "score": 65
+    },
+    {
+     "auditor": "text",
+     "findings": [
+      "El estilo visual no coincide con la referencia: los fondos son degradados suaves y el arte es ilustrativo moderno, en lugar de pixel art retro, flat design minimalista o sketch de humor.",
+      "Los subtítulos carecen de las características clave de las referencias: no tienen cajas flotantes, bordes redondeados ni resaltado de palabras clave con colores neón (como cian sobre azul oscuro).",
+      "La paleta de colores es neutra y aburrida (grises, amarillos pastel), en lugar de usar la combinación vibrante de azul oscuro/cian neón o amarillo/naranja de los ejemplos.",
+      "El ritmo visual es lento y las transiciones son estáticas, sin los zooms dinámicos ni animaciones sutiles que mantienen el engagement en los reels de referencia."
+     ],
+     "fixes": [
+      "Cambia el estilo artístico a pixel art minimalista o flat design con bordes definidos y sin sombras complejas.",
+      "Aplica una paleta de colores vibrante (ej. azul oscuro #0a1f2d como base, cian neón #00ffff para acentos) y resalta UNA palabra clave por subtítulo con píldora de color."
+     ],
+     "metrics": {
+      "cuts_per_min": 8.7,
+      "lufs": -14.6,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.59
+     },
+     "name": "Auditor de subtítulos y texto",
+     "score": 78
+    }
+   ],
+   "created_at": "2026-12-17T05:59:16.803674200+00:00",
+   "critic": 85,
+   "demo": true,
+   "has_video": true,
+   "id": "proj_67c81032e6",
+   "likes": 0,
+   "niche": "Finanzas Personales para Jóvenes",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 84,
+   "skill": null,
+   "stars": null,
+   "status": "qa_revision_requested",
+   "title": "$0 a tu primera inversión: El flujo correcto",
+   "views": 0
+  },
+  {
+   "audit": 71.5,
+   "audits": [
+    {
+     "auditor": "visual",
+     "findings": [
+      "La paleta de colores (rojo intenso y azul claro) es demasiado cálida y saturada, rompiendo la estética 'tech' y 'azul oscuro' (#0a1f2d) que define a las referencias.",
+      "El uso de sombras suaves en los personajes y elementos (como el teléfono o la batería) introduce complejidad visual innecesaria, alejándose del estilo 'pixel art minimalista' y 'flat design' sin sombreados complejo.",
+      "La tipografía de los subtítulos carece de las características clave de legibilidad: no utiliza mayúsculas para títulos, ni resalta palabras clave con colores neón o píldoras de color.",
+      "El ritmo visual es lento; la transición entre el primer cuadro (leer) y el segundo (batería caliente) se siente estática en lugar de dinámico, perdiendo el 'gancho' inmediato que requieren los reels."
+     ],
+     "fixes": [
+      "Aplica una paleta estricta: fondo azul oscuro (#0a1f2d), texto blanco puro y acentos cian neón (#00ffff) para mantener la identidad visual del estudio.",
+      "Elimina todas las sombras suaves y gradientes complejos; utiliza un estilo 'flat design' plano con bordes definidos y colores sólidos para máxima claridad técnica."
+     ],
+     "metrics": {
+      "cuts_per_min": 5.3,
+      "lufs": -15.9,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.34
+     },
+     "name": "Auditor visual y artístico",
+     "score": 78
+    },
+    {
+     "auditor": "audio",
+     "findings": [
+      "La narración repite obsesivamente el título del video ('Tu móvil se calienta: ¿Es normal?') en lugar de desarrollar contenido único, rompiendo la naturalidad y generando fatiga auditiva.",
+      "Ausencia total de pausas (0.0/min): El texto es una marea continua sin respiración ni énfasis rítmico, lo que impide la retención visual necesaria para reels rápidos.",
+      "Volumen (-15.9 LUFS) está por debajo del promedio de referencia (-15.3), haciendo el audio más apagado y menos energético que los videos competidores.",
+      "Uso de voz sintética en automático: Carece de entonación, emoción o personalidad humana, lo cual es crítico para conectar con la audiencia en formatos virales."
+     ],
+     "fixes": [
+      "Reescribe el guion eliminando todas las repeticiones del título y sustitúyelas por frases gancho que revelen información nueva cada 3-5 segundos.",
+      "Activa un motor de voz humano o ajusta la sintaxis para incluir pausas deliberadas (ej. '...¿Es normal? [pausa] La respuesta es sí') y varía el tono en palabras clave."
+     ],
+     "metrics": {
+      "cuts_per_min": 5.3,
+      "lufs": -15.9,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.34
+     },
+     "name": "Auditor de sonido y voz",
+     "score": 45
+    },
+    {
+     "auditor": "images",
+     "findings": [
+      "El estilo visual es coherente (flat design), pero la calidad de generación por IA deja marcas evidentes (borrosos en los ojos y bordes del personaje en la escena 1; deformación del cuerpo del personaje en la escena 5).",
+      "La paleta de colores se desvía de las referencias: falta el azul oscuro profundo (#0a1f2d) como base dominante, usando un gris azulado más claro que reduce el contraste y la inmersión técnica.",
+      "El texto 'VORTICA' en la esquina superior derecha es un artefacto de marca no solicitado que rompe la estética limpia y enfocada en el contenido educativo.",
+      "La tipografía del subtítulo principal (ej. 'CIENTÍFICO DETRÁS DE:') carece de la negrita y el tamaño impactante de las referencias, y no utiliza el resaltado estratégico de palabras clave."
+     ],
+     "fixes": [
+      "Reemplaza los personajes generados por IA con ilustraciones vectoriales planas que respeten estrictamente la paleta de colores definida (azul oscuro #0a1f2d como fondo, acentos en cian neón y naranjas suaves).",
+      "Elimina el logo 'VORTICA' y asegura que todos los textos sean tipografía sans-serif bold centrada, con una palabra clave resaltada en cada subtítulo usando un píldora de color (cian o blanco brillante)."
+     ],
+     "metrics": {
+      "cuts_per_min": 5.3,
+      "lufs": -15.9,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.34
+     },
+     "name": "Auditor de imágenes",
+     "score": 78
+    },
+    {
+     "auditor": "text",
+     "findings": [
+      "El texto en pantalla repite el título completo del video ('Tu móvil se calienta: ¿Es normal?') en lugar de usar frases cortas y directas para la narrativa visual.",
+      "La frase 'VISTA PARECE COTIDIANO,' contiene un error gramatical ('Cotidiano' debería ser 'cotidiana' para concordar con 'vista').",
+      "El uso de mayúsculas constantes en los subtítulos reduce el impacto visual y hace que el texto se vea menos dinámico.",
+      "Falta resaltar palabras clave con colores o fondos (como se hace en las referencias), lo que dificulta la lectura rápida."
+     ],
+     "fixes": [
+      "Reemplaza el título completo del video por frases cortas y directas que expliquen el contenido visual de cada escena.",
+      "Corrige la concordancia gramatical en todos los textos para evitar errores como 'vista parece cotidiano'."
+     ],
+     "metrics": {
+      "cuts_per_min": 5.3,
+      "lufs": -15.9,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.34
+     },
+     "name": "Auditor de subtítulos y texto",
+     "score": 85
+    }
+   ],
+   "created_at": "2026-12-17T05:52:29.617435500+00:00",
+   "critic": null,
+   "demo": true,
+   "has_video": true,
+   "id": "proj_339b468cdf",
+   "likes": 0,
+   "niche": "Tecnología de Consumo & Gadgets",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 92,
+   "skill": null,
+   "stars": null,
+   "status": "qa_approved",
+   "title": "Tu móvil se calienta: ¿Es normal?",
+   "views": 0
+  },
+  {
+   "audit": null,
+   "audits": [],
+   "created_at": "2026-12-17T01:25:39.619557700+00:00",
+   "critic": null,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_c802ec8bc0",
+   "likes": 0,
+   "niche": "Física Invisible",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 92,
+   "skill": null,
+   "stars": null,
+   "status": "qa_approved",
+   "title": "¿Por qué el tiempo corre más lento al nivel del mar?",
+   "views": 0
+  },
+  {
+   "audit": 71.5,
+   "audits": [
+    {
+     "auditor": "visual",
+     "findings": [
+      "La paleta de colores es muy similar a la referencia #3 (azul oscuro y acentos cálidos), pero falta el contraste vibrante del cian neón (#00ffff) que define el estilo 'Vórtica' en las referencias. El fondo azul es correcto, pero los elementos interactivos (tarjetas, botones) carecen de ese brillo neón característico.",
+      "La tipografía de los subtítulos principales ('CIENTÍFICO DETRÁS DE:', 'TOP 5...') es correcta (sans-serif bold), pero el texto dentro de las tarjetas de la lista (ej. 'Edición automática') usa una fuente más fina y menos legible que la exigida en las referencias para lectura rápida.",
+      "El personaje del robot tiene un diseño plano que se alinea con la referencia #1, pero le falta la estética 'pixel art' o los trazos definidos de la referencia #5. Su apariencia es demasiado suave y carece de la personalidad visual distintiva (como el halo o las expresiones exageradas) que hacen a los videos de referencia memorables.",
+      "La animación del texto en la tarjeta de 'Energía computacional' hacia 'Horas ahorradas weekly' es funcional, pero la transición es demasiado lenta y opaca. En las referencias, estos cambios son más dinámicos (zoom o deslizamiento rápido) para mantener el ritmo acelerado de 3-5 segundos por escena."
+     ],
+     "fixes": [
+      "Aplica un efecto de brillo neón (#00ffff) a los bordes de las tarjetas de la lista y al texto de los subtítulos principales para replicar el contraste vibrante de la referencia #1.",
+      "Aumenta el grosor y el peso de la fuente en el texto interior de las tarjetas (ej. 'Edición automática') para igualar la legibilidad y claridad de las referencias."
+     ],
+     "metrics": {
+      "cuts_per_min": 3.5,
+      "lufs": -19.5,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.78
+     },
+     "name": "Auditor visual y artístico",
+     "score": 85
+    },
+    {
+     "auditor": "audio",
+     "findings": [
+      "Volumen excesivamente bajo (-19.5 LUFS) respecto al estándar de redes sociales y la referencia del dueño (-15.3 LUFS), lo que reduce el impacto percibido.",
+      "Ritmo narrativo artificialmente lento (0.0 pausas/min vs 5.2 referencias): falta respiración, énfasis o micro-pausas para digerir conceptos complejos en formato rápido.",
+      "Voz sintética detectada con tono monótono y repetitivo: la frase '5 herramientas de IA que te ahorran horas cada semana' se repite mecánicamente sin variación emocional ni dinámica.",
+      "Narrativa incoherente y redundante (repetición literal del título como contenido): rompe el gancho visual esperado por los estilos de referencia (sketch/humor/claridad técnica) y confunde al espectador."
+     ],
+     "fixes": [
+      "Aumenta la salida master a -14 LUFS para cumplir con el estándar de plataformas y superar el volumen medio de las referencias.",
+      "Reemplaza la voz sintética actual por una IA que soporte pausas naturales (0.5s-1.2s) entre ideas clave e inyecte énfasis en palabras como 'secreto' o 'sorprendente'."
+     ],
+     "metrics": {
+      "cuts_per_min": 3.5,
+      "lufs": -19.5,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.78
+     },
+     "name": "Auditor de sonido y voz",
+     "score": 45
+    },
+    {
+     "auditor": "images",
+     "findings": [
+      "Inconsistencia visual crítica: Escenas 2-3 usan un estilo 'flat design' con sombras y gradientes (estilo referencia #2), mientras que la escena 4 cambia abruptamente a una ilustración vectorial realista con sombreado complejo, rompiendo la coherencia del episodio.",
+      "Tipografía incoherente: Los títulos en las escenas 1, 3 y 5 usan fuentes sans-serif modernas con alto contraste (estilo referencia #2), pero la escena 4 introduce una tipografía más cursiva y menos técnica, desviándose del estilo 'clean' definido.",
+      "Falta de paleta de colores consistente: Aunque se usa azul oscuro como base, las escenas 2-3 introducen tonos cálidos (amarillo/naranja) que no están presentes en las referencias principales (#1, #4), creando una identidad visual fragmentada.",
+      "Elementos decorativos superfluos: La escena 2 incluye un reloj y personajes antropomórficos innecesarios para explicar 'energía computacional', desviándose del enfoque minimalista de las referencias (#1, #3) que priorizan la claridad técnica."
+     ],
+     "fixes": [
+      "Unifica el estilo visual en todas las escenas usando exclusivamente el 'flat design' con bordes redondeados y sombras suaves (estilo referencia #2), eliminando los gradientes complejos y sombreados realistas de la escena 4.",
+      "Aplica la paleta de colores definida: azul oscuro (#0a1f2d) como base, cian neón (#00ffff) para acentos, blanco puro para texto y naranjas suaves (#ff9e6b) solo en elementos secundarios (ej. checkmarks)."
+     ],
+     "metrics": {
+      "cuts_per_min": 3.5,
+      "lufs": -19.5,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.78
+     },
+     "name": "Auditor de imágenes",
+     "score": 78
+    },
+    {
+     "auditor": "text",
+     "findings": [
+      "El texto de los subtítulos es demasiado largo para el ritmo rápido del video (ej. 'VISTA PARECE COTIDIANO,' en lugar de una frase completa), lo que obliga a leer con prisa.",
+      "La ortografía y gramática presentan errores: 'COTIDIANO' debe ser femenino ('COTIDIANA') para concordar con 'VISTA', y 'weekly' es innecesario en español.",
+      "El diseño visual carece del contraste vibrante de las referencias (cian neón sobre azul oscuro); el fondo oscuro no tiene acentos luminosos suficientes.",
+      "Las transiciones entre cuadros son bruscas sin animaciones de entrada/salida, rompiendo la fluidez visual descrita en los ejemplos 1 y 2."
+     ],
+     "fixes": [
+      "Redacta cada subtítulo con máximo 3-4 palabras clave y usa mayúsculas para impacto inmediato.",
+      "Corrige concordancia de género y elimina anglicismos (ej. 'weekly' -> 'semanal')."
+     ],
+     "metrics": {
+      "cuts_per_min": 3.5,
+      "lufs": -19.5,
+      "pauses_per_min": 0,
+      "words_per_sec": 2.78
+     },
+     "name": "Auditor de subtítulos y texto",
+     "score": 78
+    }
+   ],
+   "created_at": "2026-12-17T01:22:00.008804200+00:00",
+   "critic": null,
+   "demo": false,
+   "has_video": true,
+   "id": "proj_b56c3f698f",
+   "likes": 0,
+   "niche": "IA y tecnología",
+   "note": "",
+   "perf": null,
+   "published": 0,
+   "qa": 92,
+   "skill": null,
+   "stars": null,
+   "status": "qa_approved",
+   "title": "5 herramientas de IA que te ahorran horas cada semana",
+   "views": 0
+  }
+ ],
+ "summary": {
+  "_n": 9,
+  "avg_audit": 71.8,
+  "avg_qa": 87.2,
+  "avg_stars": null,
+  "demos": 2,
+  "episodes": 9,
+  "likes": 0,
+  "published": 0,
+  "rated": 0,
+  "views": 0
+ }
+}

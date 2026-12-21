@@ -1,0 +1,123 @@
+{
+ "operation": {
+  "cancelled": false,
+  "detail": "",
+  "last_finished_at": "",
+  "last_result": "",
+  "running": false,
+  "stage": "",
+  "started_at": "",
+  "title": ""
+ },
+ "references": 6,
+ "skill": {
+  "candidate": null,
+  "name": "biblia-reels",
+  "version": "1.0"
+ },
+ "testmode": {
+  "active": false,
+  "last_message": "",
+  "niche": "",
+  "niches": [
+   {
+    "ai_score": 92,
+    "avg_score": 77,
+    "episodes": 1,
+    "name": "Finanzas Personales para Jóvenes",
+    "option": {
+     "audience": "Gen Z (18-25 años) hispanohablante, estudiantes o primeros ingresos.",
+     "name": "Finanzas Personales para Jóvenes",
+     "pillars": [
+      "Errores financieros comunes vs. soluciones",
+      "Rankings: Las mejores apps para ahorrar en Latam/ESPA",
+      "Causa-Efecto: Cómo el interés compuesto te cambia la vida a los 30",
+      "Mitos sobre 'el dinero fácil' (estafas, cripto basura)",
+      "Comparativa de sueldos y costo de vida por país"
+     ],
+     "promise": "Aprende a invertir y ahorrar en menos de 60 segundos.",
+     "sample_titles": [
+      "Top 5 apps para ahorrar dinero YA",
+      "De $0 a tu primera inversión: El flujo correcto",
+      "Mito vs Realidad: ¿Es Bitcoin el mejor activo?"
+     ],
+     "score": 92,
+     "tone": "Directo, motivador pero realista, sin jerga compleja.",
+     "why_viral": "La inflación y la incertidumbre económica son temas candentes; el formato 'lista' y 'comparativa' permite dar valor rápido con datos concretos que retienen a la audiencia joven ansiosa por su futuro financiero."
+    },
+    "promise": "Aprende a invertir y ahorrar en menos de 60 segundos.",
+    "sample_titles": [
+     "Top 5 apps para ahorrar dinero YA",
+     "De $0 a tu primera inversión: El flujo correcto",
+     "Mito vs Realidad: ¿Es Bitcoin el mejor activo?"
+    ]
+   },
+   {
+    "ai_score": 89,
+    "avg_score": 0,
+    "episodes": 0,
+    "name": "Tecnología y Productividad Diaria",
+    "option": {
+     "audience": "Profesionales, estudiantes universitarios y emprendedores hispanohablantes.",
+     "name": "Tecnología y Productividad Diaria",
+     "pillars": [
+      "Rankings: Las 5 IAs que no pueden faltar en tu PC",
+      "Comparativa: iPhone vs Android para trabajo real (2026)",
+      "Causa-Efecto: Por qué fallan tus presentaciones y cómo evitarlo",
+      "Stamp: Errores de seguridad digital que te roban datos hoy",
+      "Character: Vorti responde a tu duda tecnológica del día"
+     ],
+     "promise": "Herramientas de IA y trucos digitales para simplificar tu día.",
+     "sample_titles": [
+      "De 'perdido' a 'organizado': Truco de IA gratis",
+      "Lo malo vs Lo bueno: ¿Vale la pena el iPhone 17?",
+      "Top 3 webs para encontrar trabajo remoto rápido"
+     ],
+     "score": 89,
+     "tone": "Curioso, ágil, con toques de humor sobre la 'fatiga tecnológica'.",
+     "why_viral": "La IA evoluciona semanalmente; el formato permite explicar novedades complejas visualmente (animación 2D) en segundos. El nicho es eterno porque siempre hay una nueva herramienta que simplifica tareas."
+    },
+    "promise": "Herramientas de IA y trucos digitales para simplificar tu día.",
+    "sample_titles": [
+     "De 'perdido' a 'organizado': Truco de IA gratis",
+     "Lo malo vs Lo bueno: ¿Vale la pena el iPhone 17?",
+     "Top 3 webs para encontrar trabajo remoto rápido"
+    ]
+   },
+   {
+    "ai_score": 87,
+    "avg_score": 0,
+    "episodes": 0,
+    "name": "Psicología del Comportamiento y Relaciones",
+    "option": {
+     "audience": "Adultos jóvenes, gente en crisis de pareja o con problemas sociales.",
+     "name": "Psicología del Comportamiento y Relaciones",
+     "pillars": [
+      "Stamp: Mitos sobre el amor y la amistad",
+      "Comparativa: Comunicación tóxica vs. Saludable",
+      "Causa-Efecto: De 'enojarse' a 'resolver': El flujo emocional",
+      "List: Señales de alerta en una relación (No hagas esto)",
+      "Character: Vorti reacciona a situaciones sociales vergonzosas"
+     ],
+     "promise": "Entiende por qué actúan así las personas (y cómo reaccionar).",
+     "sample_titles": [
+      "De 'pelear' a 'entender': La clave del silencio",
+      "Top 5 señales de que alguien te manipula emocionalmente",
+      "Mito: El amor verdadero no duele (Verdict Bad)"
+     ],
+     "score": 87,
+     "tone": "Empático, reflexivo pero con humor para no ser pesado.",
+     "why_viral": "Las relaciones y la salud mental son temas universales. El formato de 'mito vs verdad' o 'causa efecto' encaja perfecto para dar consejos prácticos que generan guardados (alto engagement)."
+    },
+    "promise": "Entiende por qué actúan así las personas (y cómo reaccionar).",
+    "sample_titles": [
+     "De 'pelear' a 'entender': La clave del silencio",
+     "Top 5 señales de que alguien te manipula emocionalmente",
+     "Mito: El amor verdadero no duele (Verdict Bad)"
+    ]
+   }
+  ],
+  "round": 0,
+  "started_at": ""
+ }
+}

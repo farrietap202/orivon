@@ -1,0 +1,33 @@
+{
+ "id": "2478f3ae-6de7-4deb-83ae-c634ce305c22",
+ "os_name": "Windows 11 Pro",
+ "arch": "x86_64",
+ "cpu_brand": "Intel(R) Core(TM) i9-10900 CPU @ 2.80GHz",
+ "physical_cores": 10,
+ "logical_threads": 20,
+ "total_ram_mb": 81759,
+ "free_ram_mb": 65282,
+ "gpu_name": "NVIDIA GeForce RTX 4070 Ti",
+ "vram_mb": 12282,
+ "unified_memory": false,
+ "backends": [
+  "CUDA",
+  "Vulkan",
+  "CPU"
+ ],
+ "video_hw_encode": [
+  "NVENC_H264",
+  "NVENC_HEVC"
+ ],
+ "storage_free_gb": 10460.226783752441,
+ "temp_celsius": null,
+ "on_battery": false,
+ "power_source": "AC / Desktop Default",
+ "benchmark_score": 1000,
+ "profile": "Advanced",
+ "thermal_throttle_active": false,
+ "recommended_concurrency": 3,
+ "gpu_utilization_pct": 0,
+ "vram_used_mb": 1149,
+ "created_at": "2026-12-21T21:33:49.438752700+00:00"
+}

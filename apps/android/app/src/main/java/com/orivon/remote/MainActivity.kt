@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
                     surface = Color(0xFF131A26),
                 )
             ) {
-                OrivonRemoteApp(client)
+                OrivonRemoteApp(client, intent.getIntExtra("tab", 0))
             }
         }
     }
@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrivonRemoteApp(client: OrivonClient) {
-    var tab by remember { mutableIntStateOf(0) }
+fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
+    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 4)) }
     var statusMsg by remember { mutableStateOf("Orivon CEO v${client.appVersion}") }
     var connected by remember { mutableStateOf(false) }
     var dashboard by remember { mutableStateOf<JSONObject?>(null) }

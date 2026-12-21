@@ -1,0 +1,14 @@
+{
+ "autonomy_enabled": true,
+ "emergency_stop": false,
+ "operation": {
+  "cancelled": false,
+  "detail": "",
+  "last_finished_at": "",
+  "last_result": "",
+  "running": false,
+  "stage": "",
+  "started_at": "",
+  "title": ""
+ }
+}

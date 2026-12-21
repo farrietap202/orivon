@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs inside the emulator job: installs the debug app, pairs it with the fake PC, opens every tab,
+# saves screenshots in shots/ and fails if the office tab is a flat colour.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+mkdir -p shots
+node scripts/android-smoke/fake-pc.mjs > shots/fake-pc.log 2>&1 &
+adb reverse tcp:47821 tcp:47821
+adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
+adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tee shots/webview.txt
+adb logcat -c
+adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://127.0.0.1:47821 --es token smoke
+sleep 12
+for i in 0 1 2 3 4; do
+  adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://127.0.0.1:47821 --es token smoke --ei tab $i
+  sleep $([ "$i" = 3 ] && echo 25 || echo 8)
+  adb exec-out screencap -p > "shots/tab_$i.png"
+done
+adb logcat -d | grep -iE "orivon|chromium|AndroidRuntime" | tail -200 > shots/logcat.txt
+node scripts/android-smoke/check-office.mjs shots/tab_3.png

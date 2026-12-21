@@ -1,0 +1,194 @@
+{
+ "accounts": [
+  {
+   "app_configured": false,
+   "connected": false,
+   "detail": "",
+   "platform": "youtube",
+   "token_expires_at": 0
+  },
+  {
+   "app_configured": false,
+   "connected": false,
+   "detail": "",
+   "platform": "tiktok",
+   "token_expires_at": 0
+  },
+  {
+   "app_configured": false,
+   "connected": false,
+   "detail": "",
+   "platform": "instagram",
+   "token_expires_at": 0
+  },
+  {
+   "app_configured": false,
+   "connected": false,
+   "detail": "",
+   "platform": "facebook",
+   "token_expires_at": 0
+  }
+ ],
+ "config": {
+  "ai_label": true,
+  "ai_metadata": true,
+  "approval_mode": "owner",
+  "auto_schedule": true,
+  "default_hashtags": [
+   "ciencia",
+   "curiosidades"
+  ],
+  "max_attempts": 4,
+  "platforms": [
+   {
+    "enabled": true,
+    "hours": [
+     12,
+     19
+    ],
+    "max_per_day": 1,
+    "platform": "youtube",
+    "privacy": "public"
+   },
+   {
+    "enabled": true,
+    "hours": [
+     13,
+     20
+    ],
+    "max_per_day": 1,
+    "platform": "tiktok",
+    "privacy": "public"
+   },
+   {
+    "enabled": true,
+    "hours": [
+     12,
+     19
+    ],
+    "max_per_day": 1,
+    "platform": "instagram",
+    "privacy": "public"
+   },
+   {
+    "enabled": false,
+    "hours": [
+     12
+    ],
+    "max_per_day": 1,
+    "platform": "facebook",
+    "privacy": "public"
+   }
+  ],
+  "tiktok_mode": "inbox",
+  "timezone": "America/Costa_Rica",
+  "worker_enabled": true,
+  "youtube_category_id": "28",
+  "youtube_format": "short"
+ },
+ "queue": [
+  {
+   "attempts": 0,
+   "caption": "Las abejas no usan GPS, sino que miden ángulos solares con sus ojos compuestos para trazar triángulos invisibles en el cielo y ahorrar energía. Ajustan su rumbo milisegundo a milisegundo volando en zig-zag preciso entre flores. ¿Podrías resolver ese problema de geometría espacial tan complejo?\n\n#abejas #patronesocultos #geometrianatural #cienciacuriosa #naturalezainteligente #ciencia #curiosidades\n\nContenido creado con ayuda de inteligencia artificial.",
+   "external_post_id": null,
+   "external_url": "",
+   "id": "f7e314b5-8f88-47b5-b61e-7764e970c99b",
+   "last_error": "",
+   "platform": "youtube",
+   "privacy": "public",
+   "project_id": "proj_ecb4a89dba",
+   "project_title": "¿Cómo calculan las abejas el camino más corto entre flores?",
+   "published_at": "",
+   "scheduled_at_utc": "2026-12-18T18:00:00+00:00",
+   "scheduled_local": "2026-12-18 12:00",
+   "status": "awaiting_approval",
+   "title": "¿Cómo calculan las abejas rutas perfectas? #Shorts"
+  },
+  {
+   "attempts": 0,
+   "caption": "¿Sabían que las abejas son matemáticos naturales? 🐝📐 No usan brújulas, miden el ángulo exacto del sol con sus ojos compuestos para trazar triángulos invisibles y encontrar la ruta más corta. ¡La naturaleza resolvió este problema hace millones de años!\n\n#abejas #patronesocultos #geometrianatural #cienciacuriosa #naturalezainteligente #ciencia #curiosidades\n\nContenido creado con ayuda de inteligencia artificial.",
+   "external_post_id": null,
+   "external_url": "",
+   "id": "7d19fb03-45d0-4056-b624-273e060a556b",
+   "last_error": "",
+   "platform": "instagram",
+   "privacy": "public",
+   "project_id": "proj_ecb4a89dba",
+   "project_title": "¿Cómo calculan las abejas el camino más corto entre flores?",
+   "published_at": "",
+   "scheduled_at_utc": "2026-12-18T18:00:00+00:00",
+   "scheduled_local": "2026-12-18 12:00",
+   "status": "awaiting_approval",
+   "title": "¿Cómo calculan las abejas rutas perfectas?"
+  },
+  {
+   "attempts": 0,
+   "caption": "¿Sabían que las abejas son matemáticos naturales? 🐝📐 No usan brújulas, miden el ángulo exacto del sol con sus ojos compuestos para trazar triángulos invisibles y encontrar la ruta más corta. ¡La naturaleza resolvió este problema hace millones de años!\n\n#abejas #patronesocultos #geometrianatural #cienciacuriosa #naturalezainteligente #ciencia #curiosidades\n\nContenido creado con ayuda de inteligencia artificial.",
+   "external_post_id": null,
+   "external_url": "",
+   "id": "903429b4-685f-471b-ad1a-b1793f7b8d16",
+   "last_error": "",
+   "platform": "tiktok",
+   "privacy": "public",
+   "project_id": "proj_ecb4a89dba",
+   "project_title": "¿Cómo calculan las abejas el camino más corto entre flores?",
+   "published_at": "",
+   "scheduled_at_utc": "2026-12-17T19:00:00+00:00",
+   "scheduled_local": "2026-12-17 13:00",
+   "status": "awaiting_approval",
+   "title": "¿Cómo calculan las abejas rutas perfectas?"
+  },
+  {
+   "attempts": 0,
+   "caption": "La gravedad hace que el tiempo corra más lento cuanto más cerca estás del centro de la Tierra, un efecto real demostrado por Einstein. Los relojes atómicos pueden medir esta diferencia elevándose apenas treinta centímetros, y sin corregirla, tu GPS fallaría en kilómetros.\n\n#relatividad #tiempo #gravedad #einstein #ciencia #fisica #curiosidades\n\nContenido creado con ayuda de inteligencia artificial.",
+   "external_post_id": null,
+   "external_url": "",
+   "id": "f664e257-c2b1-4dd1-a64c-b6ebffa3c8ba",
+   "last_error": "",
+   "platform": "youtube",
+   "privacy": "public",
+   "project_id": "proj_c802ec8bc0",
+   "project_title": "¿Por qué el tiempo corre más lento al nivel del mar?",
+   "published_at": "",
+   "scheduled_at_utc": "2026-12-17T18:00:00+00:00",
+   "scheduled_local": "2026-12-17 12:00",
+   "status": "awaiting_approval",
+   "title": "Tu cabeza envejece antes que tus pies: la gravedad dobla el tiempo #Shorts"
+  },
+  {
+   "attempts": 0,
+   "caption": "Tu cabeza está más vieja que tus pies. La gravedad dobla el tiempo y sin corregirlo, tu GPS fallaría hoy mismo.\n\n#relatividad #tiempo #gravedad #einstein #ciencia #fisica #curiosidades\n\nContenido creado con ayuda de inteligencia artificial.",
+   "external_post_id": null,
+   "external_url": "",
+   "id": "f461d464-51b8-498e-aaed-36580f8dee28",
+   "last_error": "",
+   "platform": "instagram",
+   "privacy": "public",
+   "project_id": "proj_c802ec8bc0",
+   "project_title": "¿Por qué el tiempo corre más lento al nivel del mar?",
+   "published_at": "",
+   "scheduled_at_utc": "2026-12-17T18:00:00+00:00",
+   "scheduled_local": "2026-12-17 12:00",
+   "status": "awaiting_approval",
+   "title": "Tu cabeza envejece antes que tus pies: la gravedad dobla el tiempo"
+  },
+  {
+   "attempts": 0,
+   "caption": "Tu cabeza está más vieja que tus pies. La gravedad dobla el tiempo y sin corregirlo, tu GPS fallaría hoy mismo.\n\n#relatividad #tiempo #gravedad #einstein #ciencia #fisica #curiosidades\n\nContenido creado con ayuda de inteligencia artificial.",
+   "external_post_id": null,
+   "external_url": "",
+   "id": "4af0a2e0-0b00-4aad-bdf8-107d43f7f086",
+   "last_error": "",
+   "platform": "tiktok",
+   "privacy": "public",
+   "project_id": "proj_c802ec8bc0",
+   "project_title": "¿Por qué el tiempo corre más lento al nivel del mar?",
+   "published_at": "",
+   "scheduled_at_utc": "2026-12-17T02:00:00+00:00",
+   "scheduled_local": "2026-12-16 20:00",
+   "status": "awaiting_approval",
+   "title": "Tu cabeza envejece antes que tus pies: la gravedad dobla el tiempo"
+  }
+ ],
+ "redirect_base": "http://127.0.0.1:47821/api/v1/oauth"
+}

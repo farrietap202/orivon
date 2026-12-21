@@ -1,0 +1,35 @@
+{
+ "agents_active": 37,
+ "agents_total": 37,
+ "cadence": {
+  "current_time_cr": "2026-12-21T15:33:48.213856800-06:00",
+  "heavy_production_allowed": true,
+  "horizon_end_next_wed_cr": "2026-12-23",
+  "horizon_start_wed_cr": "2026-12-16",
+  "operational_phase": "Lunes — planificación y tendencias",
+  "timezone": "America/Costa_Rica (UTC-6)",
+  "weekday": "Mon"
+ },
+ "claude_governor": {
+  "emergency_reserve_usd": 2.5,
+  "is_estimated": true,
+  "mode": "LocalOnly",
+  "monday_cap_usd": 8.75,
+  "remaining_week_usd": 25,
+  "rollover_available_usd": 0,
+  "spent_monday_usd": 0,
+  "spent_tuesday_usd": 0,
+  "spent_wednesday_usd": 0,
+  "total_spent_week_usd": 0,
+  "tuesday_cap_usd": 8.75,
+  "wednesday_cap_usd": 5,
+  "weekly_budget_usd": 25
+ },
+ "emergency_stop": false,
+ "media_brand": "Vórtica",
+ "niche": "Ciencia visual: lo que mueve el mundo sin que lo veas",
+ "platform_brand": "Orivon",
+ "projects_count": 9,
+ "scheduled_posts_count": 6,
+ "tasks_count": 0
+}

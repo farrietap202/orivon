@@ -1,0 +1,901 @@
+[
+ {
+  "id": "ceo",
+  "code": 1,
+  "name": "CEO",
+  "department": "Executive",
+  "responsibility": "Sets OKRs, approves production cycles, delegates across departments",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "delegate_task",
+   "review_kpi",
+   "request_owner_approval"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "coo",
+  "code": 2,
+  "name": "COO",
+  "department": "Executive",
+  "responsibility": "Coordinates departments, schedules, dependencies, and Costa Rica cadence",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "schedule_cadence",
+   "coordinate_dag",
+   "rebalance_tasks"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "ceo"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "cfo",
+  "code": 3,
+  "name": "CFO",
+  "department": "Executive",
+  "responsibility": "Controls token budgets, 35/35/20/10 weekly split, costs, and ROI",
+  "assigned_model": "qwen2.5-3b-instruct-q4",
+  "allowed_tools": [
+   "audit_budget",
+   "forecast_cost",
+   "request_spend_approval"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "ceo"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "cto",
+  "code": 4,
+  "name": "CTO",
+  "department": "Executive",
+  "responsibility": "Supervises hardware profiles, model routing, node stability, and recovery",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "probe_hardware",
+   "route_model",
+   "recover_tasks"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "ceo"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "strategy_director",
+  "code": 5,
+  "name": "Director de Estrategia",
+  "department": "Strategy & Research",
+  "responsibility": "Defines Vórtica positioning, content pillars, and international focus",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "define_pillar",
+   "read_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "ceo"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "niche_researcher",
+  "code": 6,
+  "name": "Investigador de Nichos",
+  "department": "Strategy & Research",
+  "responsibility": "Evaluates sustainable, high-demand international niches",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "score_niche",
+   "read_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "strategy_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "trend_researcher",
+  "code": 7,
+  "name": "Investigador de Tendencias",
+  "department": "Strategy & Research",
+  "responsibility": "Detects emerging topics from authorized public feeds",
+  "assigned_model": "qwen2.5-3b-instruct-q4",
+  "allowed_tools": [
+   "scan_authorized_trends",
+   "read_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "niche_researcher"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "competitor_analyst",
+  "code": 8,
+  "name": "Analista de Competencia",
+  "department": "Strategy & Research",
+  "responsibility": "Studies public pacing and formats without copying content",
+  "assigned_model": "qwen2.5-3b-instruct-q4",
+  "allowed_tools": [
+   "analyze_public_formats"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "niche_researcher"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "audience_psychologist",
+  "code": 9,
+  "name": "Psicología de Audiencia",
+  "department": "Strategy & Research",
+  "responsibility": "Analyzes attention curves, curiosity gaps, and retention drivers",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "score_attention",
+   "read_analytics"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "strategy_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "fact_checker",
+  "code": 10,
+  "name": "Investigador Documental",
+  "department": "Strategy & Research",
+  "responsibility": "Verifies factual claims, sources, and scientific accuracy before scripting",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "verify_claims",
+   "cite_sources"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "trend_researcher"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "creative_director",
+  "code": 11,
+  "name": "Director Creativo",
+  "department": "Creative",
+  "responsibility": "Sets overall visual language, tone, and series continuity",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "set_creative_brief",
+   "read_brand_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "strategy_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "scriptwriter",
+  "code": 12,
+  "name": "Guionista",
+  "department": "Creative",
+  "responsibility": "Writes original narrations, visual science stories, and dialogue",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "write_script",
+   "read_brand_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "fact_checker",
+   "creative_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "hook_specialist",
+  "code": 13,
+  "name": "Especialista en Hooks",
+  "department": "Creative",
+  "responsibility": "Crafts high-curiosity non-deceptive 0-5s openings",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "optimize_hook",
+   "score_viral_signals"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "scriptwriter",
+   "audience_psychologist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "storyboard_artist",
+  "code": 14,
+  "name": "Storyboard Artist",
+  "department": "Creative",
+  "responsibility": "Breaks scripts into shots, camera motion, and scene timing",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "create_storyboard",
+   "read_brand_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "scriptwriter",
+   "hook_specialist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "art_director",
+  "code": 15,
+  "name": "Director de Arte",
+  "department": "Creative",
+  "responsibility": "Enforces palette, typography, lighting, and visual coherence",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "enforce_style_guide",
+   "read_brand_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "creative_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "character_designer",
+  "code": 16,
+  "name": "Diseñador de Personajes",
+  "department": "Creative",
+  "responsibility": "Maintains persistent character sheets (Vektor & Nova) and lore",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "update_character_sheet",
+   "read_brand_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "art_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "image_generator",
+  "code": 17,
+  "name": "Generador de Imágenes",
+  "department": "Audiovisual",
+  "responsibility": "Generates keyframes and visual diagrams locally",
+  "assigned_model": "flux1-schnell-fp8",
+  "allowed_tools": [
+   "generate_image_local",
+   "render_svg_asset"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "storyboard_artist",
+   "art_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "video_generator",
+  "code": 18,
+  "name": "Generador de Video",
+  "department": "Audiovisual",
+  "responsibility": "Produces neural clips via Wan/LTX when hardware profile permits",
+  "assigned_model": "wan2.2-1.3b-t2v",
+  "allowed_tools": [
+   "generate_video_local"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "storyboard_artist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "animation_specialist",
+  "code": 19,
+  "name": "Especialista en Animación",
+  "department": "Audiovisual",
+  "responsibility": "Creates 2D/2.5D/3D motion graphics, SVG/Canvas, Remotion & Blender scenes",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "render_programmatic_animation",
+   "run_blender_scene"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "storyboard_artist",
+   "character_designer"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "virtual_cinematographer",
+  "code": 20,
+  "name": "Director de Fotografía Virtual",
+  "department": "Audiovisual",
+  "responsibility": "Supervises camera framing, parallax, lighting, and depth",
+  "assigned_model": "qwen2.5-vl-7b",
+  "allowed_tools": [
+   "review_framing",
+   "set_camera_rig"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "storyboard_artist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "voice_director",
+  "code": 21,
+  "name": "Director de Voz",
+  "department": "Audiovisual",
+  "responsibility": "Selects Kokoro/Chatterbox voices, pacing, emotion, and pronunciation",
+  "assigned_model": "kokoro-82m-v1",
+  "allowed_tools": [
+   "synthesize_voice_local",
+   "read_brand_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "scriptwriter"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "sound_designer",
+  "code": 22,
+  "name": "Diseñador de Sonido",
+  "department": "Audiovisual",
+  "responsibility": "Produces ambient music beds, SFX, ducking, and -14 LUFS mastering",
+  "assigned_model": "kokoro-82m-v1",
+  "allowed_tools": [
+   "mix_audio_local",
+   "check_clipping"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "voice_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "video_editor",
+  "code": 23,
+  "name": "Editor Audiovisual",
+  "department": "Audiovisual",
+  "responsibility": "Assembles versioned timelines, transitions, color grading, and MP4 output",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "assemble_timeline",
+   "render_mp4"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "image_generator",
+   "animation_specialist",
+   "sound_designer"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "subtitle_specialist",
+  "code": 24,
+  "name": "Especialista en Subtítulos",
+  "department": "Audiovisual",
+  "responsibility": "Aligns word-level SRT/ASS captions inside platform safe zones",
+  "assigned_model": "faster-whisper-small",
+  "allowed_tools": [
+   "align_subtitles",
+   "generate_srt"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "video_editor"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "thumbnail_designer",
+  "code": 25,
+  "name": "Diseñador de Miniaturas",
+  "department": "Audiovisual",
+  "responsibility": "Creates and scores high-clarity non-clickbait thumbnails",
+  "assigned_model": "flux1-schnell-fp8",
+  "allowed_tools": [
+   "render_thumbnail_png",
+   "score_thumbnail"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "art_director",
+   "hook_specialist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "seo_specialist",
+  "code": 26,
+  "name": "Especialista SEO",
+  "department": "Distribution",
+  "responsibility": "Optimizes titles, descriptions, chapters, and multilingual tags",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "optimize_metadata"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "scriptwriter"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "publishing_director",
+  "code": 27,
+  "name": "Director de Publicaciones",
+  "department": "Distribution",
+  "responsibility": "Manages cross-platform schedule and duplicate-free official publishing",
+  "assigned_model": "qwen2.5-3b-instruct-q4",
+  "allowed_tools": [
+   "schedule_post",
+   "export_draft_bundle",
+   "publish_authorized"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "coo",
+   "seo_specialist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "community_manager",
+  "code": 28,
+  "name": "Community Manager",
+  "department": "Distribution",
+  "responsibility": "Triages authorized comments, protects against prompt injection, escalates risks",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "read_comments",
+   "draft_safe_reply",
+   "escalate_to_owner"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "publishing_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "i18n_specialist",
+  "code": 29,
+  "name": "Especialista en Internacionalización",
+  "department": "Distribution",
+  "responsibility": "Adapts EN/ES phrasing, cultural context, and target timezones",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "localize_metadata",
+   "localize_subtitles"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "seo_specialist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "analytics_analyst",
+  "code": 30,
+  "name": "Analista de Estadísticas",
+  "department": "Intelligence & Quality",
+  "responsibility": "Collects 1h/24h/48h/72h/7d/30d platform metric windows",
+  "assigned_model": "qwen2.5-3b-instruct-q4",
+  "allowed_tools": [
+   "collect_metrics",
+   "flag_unavailable_data"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "publishing_director"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "data_scientist",
+  "code": 31,
+  "name": "Científico de Datos",
+  "department": "Intelligence & Quality",
+  "responsibility": "Computes confidence intervals, anomaly detection, and feature correlations",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "run_statistical_analysis"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "analytics_analyst"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "experiment_specialist",
+  "code": 32,
+  "name": "Especialista en Experimentación",
+  "department": "Intelligence & Quality",
+  "responsibility": "Designs controlled A/B tests and tracks explore/exploit budgets",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "design_experiment",
+   "evaluate_experiment"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "data_scientist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "av_evaluator",
+  "code": 33,
+  "name": "Evaluador Audiovisual",
+  "department": "Intelligence & Quality",
+  "responsibility": "Scores independent 0-100 Quality Intelligence rubric (min 85)",
+  "assigned_model": "qwen2.5-vl-7b",
+  "allowed_tools": [
+   "inspect_media_deterministic",
+   "score_quality_rubric"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "video_editor",
+   "subtitle_specialist"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "originality_auditor",
+  "code": 34,
+  "name": "Auditor de Originalidad",
+  "department": "Intelligence & Quality",
+  "responsibility": "Detects cross-episode repetition or similarity risks before release",
+  "assigned_model": "bge-small-en-v1.5",
+  "allowed_tools": [
+   "check_originality_similarity"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "video_editor"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "compliance_officer",
+  "code": 35,
+  "name": "Responsable de Cumplimiento",
+  "department": "Intelligence & Quality",
+  "responsibility": "Enforces non-compensable legal, copyright, AI disclosure, and platform rules",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "verify_compliance_gate"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "av_evaluator",
+   "originality_auditor"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "learning_supervisor",
+  "code": 36,
+  "name": "Supervisor de Aprendizaje",
+  "department": "Intelligence & Quality",
+  "responsibility": "Curates 6-tier Continuous Intelligence memory with provenance",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "record_learning",
+   "query_memory"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "data_scientist",
+   "av_evaluator"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ },
+ {
+  "id": "internal_auditor",
+  "code": 37,
+  "name": "Auditor Interno",
+  "department": "Intelligence & Quality",
+  "responsibility": "Audits agent contradictions, failed tasks, security events, and evolution diffs",
+  "assigned_model": "qwen2.5-7b-instruct-q4",
+  "allowed_tools": [
+   "audit_decisions",
+   "propose_evolution"
+  ],
+  "status": "idle",
+  "enabled": true,
+  "pending_tasks": 0,
+  "completed_tasks": 0,
+  "resource_usage_score": 0,
+  "performance_score": 0.9,
+  "evaluations": [],
+  "decision_history": [],
+  "dependencies": [
+   "compliance_officer",
+   "cfo"
+  ],
+  "updated_at": "2026-12-17T01:04:42.631645800+00:00"
+ }
+]

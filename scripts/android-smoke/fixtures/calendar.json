@@ -1,0 +1,196 @@
+{
+ "cadence": {
+  "current_time_cr": "2026-12-21T15:33:47.987299-06:00",
+  "heavy_production_allowed": true,
+  "horizon_end_next_wed_cr": "2026-12-23",
+  "horizon_start_wed_cr": "2026-12-16",
+  "operational_phase": "Lunes — planificación y tendencias",
+  "timezone": "America/Costa_Rica (UTC-6)",
+  "weekday": "Mon"
+ },
+ "onboarding": {
+  "bio_en": "What moves the world without you seeing it. Visual science in under a minute.",
+  "bio_es": "Lo que gira sin que lo veas: la ciencia que mueve el mundo, explicada en menos de un minuto.",
+  "brand_name": "Vórtica",
+  "candidate_handles": [
+   "@vortica",
+   "@vortica.ciencia",
+   "@vorticatv"
+  ],
+  "country": "CR (Costa Rica)",
+  "human_required_steps": [
+   "Ingresar correo dedicado del proyecto y verificar código OTP",
+   "Completar CAPTCHA / verificación telefónica de la plataforma (Costa Rica +506)",
+   "Aceptar términos de servicio y divulgación de contenido asistido por IA",
+   "Autorizar permisos oficiales OAuth (YouTube Data/Analytics, Meta Pages/IG, TikTok Content Posting)"
+  ]
+ },
+ "scheduled_posts": [
+  {
+   "created_at": "2026-12-17T01:25:46.926449900+00:00",
+   "day_role": "publish",
+   "draft_bundle_path": null,
+   "external_post_id": null,
+   "id": "4af0a2e0-0b00-4aad-bdf8-107d43f7f086",
+   "idempotency_key": "proj_c802ec8bc0:tiktok:1797470746926",
+   "platform": "tiktok",
+   "project_id": "proj_c802ec8bc0",
+   "scheduled_at_cr": "2026-12-16T20:00:00-06:00",
+   "scheduled_at_utc": "2026-12-17T02:00:00+00:00",
+   "status": "awaiting_approval",
+   "timezone_target": "America/Costa_Rica"
+  },
+  {
+   "created_at": "2026-12-17T01:25:46.926449900+00:00",
+   "day_role": "publish",
+   "draft_bundle_path": null,
+   "external_post_id": null,
+   "id": "f664e257-c2b1-4dd1-a64c-b6ebffa3c8ba",
+   "idempotency_key": "proj_c802ec8bc0:youtube:1797470746926",
+   "platform": "youtube",
+   "project_id": "proj_c802ec8bc0",
+   "scheduled_at_cr": "2026-12-17T12:00:00-06:00",
+   "scheduled_at_utc": "2026-12-17T18:00:00+00:00",
+   "status": "awaiting_approval",
+   "timezone_target": "America/Costa_Rica"
+  },
+  {
+   "created_at": "2026-12-17T01:25:46.926449900+00:00",
+   "day_role": "publish",
+   "draft_bundle_path": null,
+   "external_post_id": null,
+   "id": "f461d464-51b8-498e-aaed-36580f8dee28",
+   "idempotency_key": "proj_c802ec8bc0:instagram:1797470746926",
+   "platform": "instagram",
+   "project_id": "proj_c802ec8bc0",
+   "scheduled_at_cr": "2026-12-17T12:00:00-06:00",
+   "scheduled_at_utc": "2026-12-17T18:00:00+00:00",
+   "status": "awaiting_approval",
+   "timezone_target": "America/Costa_Rica"
+  },
+  {
+   "created_at": "2026-12-17T06:13:42.683224100+00:00",
+   "day_role": "publish",
+   "draft_bundle_path": null,
+   "external_post_id": null,
+   "id": "903429b4-685f-471b-ad1a-b1793f7b8d16",
+   "idempotency_key": "proj_ecb4a89dba:tiktok:1797488022683",
+   "platform": "tiktok",
+   "project_id": "proj_ecb4a89dba",
+   "scheduled_at_cr": "2026-12-17T13:00:00-06:00",
+   "scheduled_at_utc": "2026-12-17T19:00:00+00:00",
+   "status": "awaiting_approval",
+   "timezone_target": "America/Costa_Rica"
+  },
+  {
+   "created_at": "2026-12-17T06:13:42.683224100+00:00",
+   "day_role": "publish",
+   "draft_bundle_path": null,
+   "external_post_id": null,
+   "id": "f7e314b5-8f88-47b5-b61e-7764e970c99b",
+   "idempotency_key": "proj_ecb4a89dba:youtube:1797488022683",
+   "platform": "youtube",
+   "project_id": "proj_ecb4a89dba",
+   "scheduled_at_cr": "2026-12-18T12:00:00-06:00",
+   "scheduled_at_utc": "2026-12-18T18:00:00+00:00",
+   "status": "awaiting_approval",
+   "timezone_target": "America/Costa_Rica"
+  },
+  {
+   "created_at": "2026-12-17T06:13:42.683224100+00:00",
+   "day_role": "publish",
+   "draft_bundle_path": null,
+   "external_post_id": null,
+   "id": "7d19fb03-45d0-4056-b624-273e060a556b",
+   "idempotency_key": "proj_ecb4a89dba:instagram:1797488022683",
+   "platform": "instagram",
+   "project_id": "proj_ecb4a89dba",
+   "scheduled_at_cr": "2026-12-18T12:00:00-06:00",
+   "scheduled_at_utc": "2026-12-18T18:00:00+00:00",
+   "status": "awaiting_approval",
+   "timezone_target": "America/Costa_Rica"
+  }
+ ],
+ "social_capabilities": [
+  {
+   "audit_status": "meta_app_review_required",
+   "authorized": false,
+   "can_publish": false,
+   "can_read_analytics": false,
+   "can_read_comments": false,
+   "can_reply_comments": false,
+   "can_schedule": false,
+   "connected": false,
+   "country": "CR",
+   "handle": "Vórtica",
+   "pending_permissions": [
+    "pages_manage_posts",
+    "pages_read_engagement",
+    "read_insights"
+   ],
+   "platform": "facebook",
+   "rate_limit_note": "200 llamadas/hora por token",
+   "updated_at": "2026-12-17T01:04:42.635446+00:00"
+  },
+  {
+   "audit_status": "meta_professional_account_required",
+   "authorized": false,
+   "can_publish": false,
+   "can_read_analytics": false,
+   "can_read_comments": false,
+   "can_reply_comments": false,
+   "can_schedule": false,
+   "connected": false,
+   "country": "CR",
+   "handle": "@vortica.ciencia",
+   "pending_permissions": [
+    "instagram_content_publish",
+    "instagram_manage_comments",
+    "instagram_manage_insights"
+   ],
+   "platform": "instagram",
+   "rate_limit_note": "25 publicaciones API / 24h",
+   "updated_at": "2026-12-17T01:04:42.635446+00:00"
+  },
+  {
+   "audit_status": "tiktok_audit_required",
+   "authorized": false,
+   "can_publish": false,
+   "can_read_analytics": false,
+   "can_read_comments": false,
+   "can_reply_comments": false,
+   "can_schedule": false,
+   "connected": false,
+   "country": "CR",
+   "handle": "@vortica",
+   "pending_permissions": [
+    "video.publish",
+    "video.upload",
+    "user.info.basic"
+   ],
+   "platform": "tiktok",
+   "rate_limit_note": "Lectura/respuesta de comentarios restringida en API pública",
+   "updated_at": "2026-12-17T01:04:42.635446+00:00"
+  },
+  {
+   "audit_status": "oauth_client_not_configured",
+   "authorized": false,
+   "can_publish": false,
+   "can_read_analytics": false,
+   "can_read_comments": false,
+   "can_reply_comments": false,
+   "can_schedule": false,
+   "connected": false,
+   "country": "CR",
+   "handle": "@vortica",
+   "pending_permissions": [
+    "youtube.upload",
+    "yt-analytics.readonly",
+    "youtube.force-ssl"
+   ],
+   "platform": "youtube",
+   "rate_limit_note": "10,000 unidades de cuota/día",
+   "updated_at": "2026-12-17T01:04:42.635446+00:00"
+  }
+ ]
+}

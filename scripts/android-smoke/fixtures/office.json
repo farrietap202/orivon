@@ -1,0 +1,711 @@
+{
+ "agents": [
+  {
+   "code": 1,
+   "department": "Executive",
+   "enabled": true,
+   "id": "ceo",
+   "name": "CEO",
+   "responsibility": "Sets OKRs, approves production cycles, delegates across departments",
+   "status": "idle"
+  },
+  {
+   "code": 2,
+   "department": "Executive",
+   "enabled": true,
+   "id": "coo",
+   "name": "COO",
+   "responsibility": "Coordinates departments, schedules, dependencies, and Costa Rica cadence",
+   "status": "idle"
+  },
+  {
+   "code": 3,
+   "department": "Executive",
+   "enabled": true,
+   "id": "cfo",
+   "name": "CFO",
+   "responsibility": "Controls token budgets, 35/35/20/10 weekly split, costs, and ROI",
+   "status": "idle"
+  },
+  {
+   "code": 4,
+   "department": "Executive",
+   "enabled": true,
+   "id": "cto",
+   "name": "CTO",
+   "responsibility": "Supervises hardware profiles, model routing, node stability, and recovery",
+   "status": "idle"
+  },
+  {
+   "code": 5,
+   "department": "Strategy & Research",
+   "enabled": true,
+   "id": "strategy_director",
+   "name": "Director de Estrategia",
+   "responsibility": "Defines Vórtica positioning, content pillars, and international focus",
+   "status": "idle"
+  },
+  {
+   "code": 6,
+   "department": "Strategy & Research",
+   "enabled": true,
+   "id": "niche_researcher",
+   "name": "Investigador de Nichos",
+   "responsibility": "Evaluates sustainable, high-demand international niches",
+   "status": "idle"
+  },
+  {
+   "code": 7,
+   "department": "Strategy & Research",
+   "enabled": true,
+   "id": "trend_researcher",
+   "name": "Investigador de Tendencias",
+   "responsibility": "Detects emerging topics from authorized public feeds",
+   "status": "idle"
+  },
+  {
+   "code": 8,
+   "department": "Strategy & Research",
+   "enabled": true,
+   "id": "competitor_analyst",
+   "name": "Analista de Competencia",
+   "responsibility": "Studies public pacing and formats without copying content",
+   "status": "idle"
+  },
+  {
+   "code": 9,
+   "department": "Strategy & Research",
+   "enabled": true,
+   "id": "audience_psychologist",
+   "name": "Psicología de Audiencia",
+   "responsibility": "Analyzes attention curves, curiosity gaps, and retention drivers",
+   "status": "idle"
+  },
+  {
+   "code": 10,
+   "department": "Strategy & Research",
+   "enabled": true,
+   "id": "fact_checker",
+   "name": "Investigador Documental",
+   "responsibility": "Verifies factual claims, sources, and scientific accuracy before scripting",
+   "status": "idle"
+  },
+  {
+   "code": 11,
+   "department": "Creative",
+   "enabled": true,
+   "id": "creative_director",
+   "name": "Director Creativo",
+   "responsibility": "Sets overall visual language, tone, and series continuity",
+   "status": "idle"
+  },
+  {
+   "code": 12,
+   "department": "Creative",
+   "enabled": true,
+   "id": "scriptwriter",
+   "name": "Guionista",
+   "responsibility": "Writes original narrations, visual science stories, and dialogue",
+   "status": "idle"
+  },
+  {
+   "code": 13,
+   "department": "Creative",
+   "enabled": true,
+   "id": "hook_specialist",
+   "name": "Especialista en Hooks",
+   "responsibility": "Crafts high-curiosity non-deceptive 0-5s openings",
+   "status": "idle"
+  },
+  {
+   "code": 14,
+   "department": "Creative",
+   "enabled": true,
+   "id": "storyboard_artist",
+   "name": "Storyboard Artist",
+   "responsibility": "Breaks scripts into shots, camera motion, and scene timing",
+   "status": "idle"
+  },
+  {
+   "code": 15,
+   "department": "Creative",
+   "enabled": true,
+   "id": "art_director",
+   "name": "Director de Arte",
+   "responsibility": "Enforces palette, typography, lighting, and visual coherence",
+   "status": "idle"
+  },
+  {
+   "code": 16,
+   "department": "Creative",
+   "enabled": true,
+   "id": "character_designer",
+   "name": "Diseñador de Personajes",
+   "responsibility": "Maintains persistent character sheets (Vektor & Nova) and lore",
+   "status": "idle"
+  },
+  {
+   "code": 17,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "image_generator",
+   "name": "Generador de Imágenes",
+   "responsibility": "Generates keyframes and visual diagrams locally",
+   "status": "idle"
+  },
+  {
+   "code": 18,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "video_generator",
+   "name": "Generador de Video",
+   "responsibility": "Produces neural clips via Wan/LTX when hardware profile permits",
+   "status": "idle"
+  },
+  {
+   "code": 19,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "animation_specialist",
+   "name": "Especialista en Animación",
+   "responsibility": "Creates 2D/2.5D/3D motion graphics, SVG/Canvas, Remotion & Blender scenes",
+   "status": "idle"
+  },
+  {
+   "code": 20,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "virtual_cinematographer",
+   "name": "Director de Fotografía Virtual",
+   "responsibility": "Supervises camera framing, parallax, lighting, and depth",
+   "status": "idle"
+  },
+  {
+   "code": 21,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "voice_director",
+   "name": "Director de Voz",
+   "responsibility": "Selects Kokoro/Chatterbox voices, pacing, emotion, and pronunciation",
+   "status": "idle"
+  },
+  {
+   "code": 22,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "sound_designer",
+   "name": "Diseñador de Sonido",
+   "responsibility": "Produces ambient music beds, SFX, ducking, and -14 LUFS mastering",
+   "status": "idle"
+  },
+  {
+   "code": 23,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "video_editor",
+   "name": "Editor Audiovisual",
+   "responsibility": "Assembles versioned timelines, transitions, color grading, and MP4 output",
+   "status": "idle"
+  },
+  {
+   "code": 24,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "subtitle_specialist",
+   "name": "Especialista en Subtítulos",
+   "responsibility": "Aligns word-level SRT/ASS captions inside platform safe zones",
+   "status": "idle"
+  },
+  {
+   "code": 25,
+   "department": "Audiovisual",
+   "enabled": true,
+   "id": "thumbnail_designer",
+   "name": "Diseñador de Miniaturas",
+   "responsibility": "Creates and scores high-clarity non-clickbait thumbnails",
+   "status": "idle"
+  },
+  {
+   "code": 26,
+   "department": "Distribution",
+   "enabled": true,
+   "id": "seo_specialist",
+   "name": "Especialista SEO",
+   "responsibility": "Optimizes titles, descriptions, chapters, and multilingual tags",
+   "status": "idle"
+  },
+  {
+   "code": 27,
+   "department": "Distribution",
+   "enabled": true,
+   "id": "publishing_director",
+   "name": "Director de Publicaciones",
+   "responsibility": "Manages cross-platform schedule and duplicate-free official publishing",
+   "status": "idle"
+  },
+  {
+   "code": 28,
+   "department": "Distribution",
+   "enabled": true,
+   "id": "community_manager",
+   "name": "Community Manager",
+   "responsibility": "Triages authorized comments, protects against prompt injection, escalates risks",
+   "status": "idle"
+  },
+  {
+   "code": 29,
+   "department": "Distribution",
+   "enabled": true,
+   "id": "i18n_specialist",
+   "name": "Especialista en Internacionalización",
+   "responsibility": "Adapts EN/ES phrasing, cultural context, and target timezones",
+   "status": "idle"
+  },
+  {
+   "code": 30,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "analytics_analyst",
+   "name": "Analista de Estadísticas",
+   "responsibility": "Collects 1h/24h/48h/72h/7d/30d platform metric windows",
+   "status": "idle"
+  },
+  {
+   "code": 31,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "data_scientist",
+   "name": "Científico de Datos",
+   "responsibility": "Computes confidence intervals, anomaly detection, and feature correlations",
+   "status": "idle"
+  },
+  {
+   "code": 32,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "experiment_specialist",
+   "name": "Especialista en Experimentación",
+   "responsibility": "Designs controlled A/B tests and tracks explore/exploit budgets",
+   "status": "idle"
+  },
+  {
+   "code": 33,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "av_evaluator",
+   "name": "Evaluador Audiovisual",
+   "responsibility": "Scores independent 0-100 Quality Intelligence rubric (min 85)",
+   "status": "idle"
+  },
+  {
+   "code": 34,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "originality_auditor",
+   "name": "Auditor de Originalidad",
+   "responsibility": "Detects cross-episode repetition or similarity risks before release",
+   "status": "idle"
+  },
+  {
+   "code": 35,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "compliance_officer",
+   "name": "Responsable de Cumplimiento",
+   "responsibility": "Enforces non-compensable legal, copyright, AI disclosure, and platform rules",
+   "status": "idle"
+  },
+  {
+   "code": 36,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "learning_supervisor",
+   "name": "Supervisor de Aprendizaje",
+   "responsibility": "Curates 6-tier Continuous Intelligence memory with provenance",
+   "status": "idle"
+  },
+  {
+   "code": 37,
+   "department": "Intelligence & Quality",
+   "enabled": true,
+   "id": "internal_auditor",
+   "name": "Auditor Interno",
+   "responsibility": "Audits agent contradictions, failed tasks, security events, and evolution diffs",
+   "status": "idle"
+  }
+ ],
+ "brain": [
+  {
+   "agent": "art_director",
+   "at": "2026-12-20T22:56:35.853622300+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "light"
+  },
+  {
+   "agent": "av_evaluator",
+   "at": "2026-12-20T22:56:24.586346900+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "critic"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:55:58.970892300+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "av_evaluator",
+   "at": "2026-12-20T22:55:38.612826300+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "critic"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:55:19.078921500+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:55:03.224981500+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:54:48.604944200+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "art_director",
+   "at": "2026-12-20T22:47:39.936374+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "light"
+  },
+  {
+   "agent": "av_evaluator",
+   "at": "2026-12-20T22:47:30.465554900+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "critic"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:47:24.720082700+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "av_evaluator",
+   "at": "2026-12-20T22:46:52.048825500+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "critic"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:46:43.570783100+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:46:17.933225800+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "art_director",
+   "at": "2026-12-20T22:40:10.139171800+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "light"
+  },
+  {
+   "agent": "av_evaluator",
+   "at": "2026-12-20T22:40:01.590325200+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "critic"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:39:55.196705600+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "av_evaluator",
+   "at": "2026-12-20T22:39:25.105453200+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "critic"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:39:17.156281600+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:39:00.818977700+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  },
+  {
+   "agent": "scriptwriter",
+   "at": "2026-12-20T22:38:44.533426200+00:00",
+   "ok": true,
+   "provider": "local",
+   "task": "script"
+  }
+ ],
+ "brand": "Vórtica",
+ "emergency": false,
+ "events": [
+  {
+   "agent": "ceo",
+   "at": "2026-12-17T06:13:42.683965+00:00",
+   "summary": "approved",
+   "topic": "autonomy.cycle_completed"
+  },
+  {
+   "agent": "ceo",
+   "at": "2026-12-17T01:25:46.927423800+00:00",
+   "summary": "approved",
+   "topic": "autonomy.cycle_completed"
+  }
+ ],
+ "gpu": "NVIDIA GeForce RTX 4070 Ti",
+ "knowledge": {
+  "examples": [
+   {
+    "id": "9e0196d9-11a6-443e-9ba9-45081a0910f5",
+    "pillar": "IA y herramientas tecnológicas explicadas fácil",
+    "score": 78,
+    "title": "5 trucos de Claude que casi nadie usa"
+   },
+   {
+    "id": "e6e562e6-9e5b-449d-9334-228d60cc4de0",
+    "pillar": "IA y herramientas tecnológicas explicadas fácil",
+    "score": 72,
+    "title": "4 errores al usar ChatGPT para estudiar"
+   },
+   {
+    "id": "281818ad-8491-4a71-8bb7-304503147784",
+    "pillar": "IA y herramientas tecnológicas explicadas fácil",
+    "score": 42,
+    "title": "4 errores al usar ChatGPT para estudiar"
+   },
+   {
+    "id": "e9d79552-1eb7-4477-b833-689d8c85eea4",
+    "pillar": "IA y herramientas tecnológicas explicadas fácil",
+    "score": 62,
+    "title": "4 errores al usar ChatGPT para estudiar"
+   },
+   {
+    "id": "bfeb3633-c91a-4d3f-8014-b91801338029",
+    "pillar": "Patrones Ocultos",
+    "score": 92,
+    "title": "¿Cómo calculan las abejas el camino más corto entre flores?"
+   },
+   {
+    "id": "bd60248f-e8b0-4dfd-99f8-cfb69b0039df",
+    "pillar": "Finanzas Personales para Jóvenes",
+    "score": 85,
+    "title": "$0 a tu primera inversión: El flujo correcto"
+   },
+   {
+    "id": "ea1a3a98-daa4-4a2e-af29-288b3a2f8160",
+    "pillar": "Tecnología de Consumo & Gadgets",
+    "score": null,
+    "title": "Tu móvil se calienta: ¿Es normal?"
+   },
+   {
+    "id": "e5e01aa5-b1da-4962-8ef3-420d324efef9",
+    "pillar": "Física Invisible",
+    "score": null,
+    "title": "¿Por qué el tiempo corre más lento al nivel del mar?"
+   },
+   {
+    "id": "780a8b43-805d-4497-b771-83130297133d",
+    "pillar": "IA y tecnología",
+    "score": null,
+    "title": "5 herramientas de IA que te ahorran horas cada semana"
+   }
+  ],
+  "rules": [
+   {
+    "area": "visual",
+    "id": "34c7ba62-8289-42ef-9f99-56e1d7a94a1a",
+    "text": "Aplicar estrictamente: Fondo #0a1f2d, acentos cian neón (#00ffff) y naranjas suaves (#ff9e6b); estilo 'flat design' con bordes redondeados; resaltar UNA palabra clave por subtítulo en píldora de color."
+   },
+   {
+    "area": "pacing",
+    "id": "becfe520-28ec-4810-8314-2f17e65d80c4",
+    "text": "Dividir el guion en escenas de máximo 3-4 segundos cada una, utilizando transiciones dinámicas (zoom/corte directo) y micro-pausas obligatorias tras conceptos numéricos."
+   },
+   {
+    "area": "language",
+    "id": "89244b83-f8ae-4194-8fc6-6bb40a2bab65",
+    "text": "Eliminar frases relleno genéricas ('Hoy en Vórtica descubrimos...', 'Síguenos en Vórtica') y centrarse exclusivamente en la explicación científica del fenómeno."
+   },
+   {
+    "area": "structure",
+    "id": "aa9d6e1f-9743-4a8f-ae43-0f651d6c2574",
+    "text": "Reducir la duración total del guion a máximo 45 segundos de lectura (aprox. 90 palabras) para respetar el ritmo acelerado y las micro-pausas obligatorias."
+   },
+   {
+    "area": "visual",
+    "id": "e9873e92-b0e6-484f-a63d-0d663a5b1c68",
+    "text": "Asegurar que todas las ilustraciones sean 'pixel art minimalista' o 'flat design' con bordes definidos, sin sombras complejas ni texturas realistas."
+   },
+   {
+    "area": "accuracy",
+    "id": "969ebfb0-ef1c-47c2-8044-aec50c27978f",
+    "text": "Eliminar generalizaciones financieras absolutas (ej. 'tendrás una fortuna') y sustituirlos por explicaciones de mecanismos verificables, añadiendo siempre el contexto de riesgo o limitación."
+   },
+   {
+    "area": "structure",
+    "id": "17145971-4c9b-4d7a-98a9-0cbc93427a9a",
+    "text": "Comenzar siempre con una pregunta retórica o afirmación impactante sobre el fenómeno observable, seguida inmediatamente de la causa física (sin introducciones largas)."
+   },
+   {
+    "area": "language",
+    "id": "2375222a-9910-47c5-8ce7-b2847c5eff56",
+    "text": "Usar un tono de voz humano, profesional pero accesible; evitar tecnicismos sin analogía visual inmediata (ej. explicar 'índice de refracción' con la curvatura del rayo)."
+   },
+   {
+    "area": "topic",
+    "id": "40947a04-6120-4f22-b537-340d223fcb83",
+    "text": "Integrar el concepto central visualmente y verbalmente en las primeras dos escenas; evitar diferirlo hasta finales del guion (ej. interés compuesto antes de la escena 4)."
+   },
+   {
+    "area": "accuracy",
+    "id": "760c1718-a1c5-457b-b6cf-468e140b1a27",
+    "text": "Mencionar limitaciones o factores externos en explicaciones científicas (ej. 'aunque esto es un detalle avanzado', 'en el tanque no es el mar') para evitar simplificaciones excesivas."
+   },
+   {
+    "area": "text",
+    "id": "03156a82-6f28-4588-b410-294213a94a15",
+    "text": "Aplica una paleta de colores vibrante (ej. azul oscuro #0a1f2d como base, cian neón #00ffff para acentos) y resalta UNA palabra clave por subtítulo con píldora de color."
+   },
+   {
+    "area": "text",
+    "id": "783f94c4-b6dc-4ba5-81d6-c610a4810bd3",
+    "text": "Cambia el estilo artístico a pixel art minimalista o flat design con bordes definidos y sin sombras complejas."
+   },
+   {
+    "area": "images",
+    "id": "02ce56d1-4b73-419b-8395-8f74f05000a1",
+    "text": "Establecer paleta fija: fondo azul oscuro (#0a1f2d), acentos cian neón, texto blanco/naranja según referencia 1"
+   },
+   {
+    "area": "images",
+    "id": "ab49fcb7-cbac-4235-8e1f-b5815e81ad2a",
+    "text": "Unificar estilo visual en 'flat design' con bordes redondeados y sombras suaves para todas las escenas"
+   },
+   {
+    "area": "audio",
+    "id": "9845894c-ca6e-4ec8-95ce-905acbb043c0",
+    "text": "Instruye al locutor: 'Haz micro-pausas obligatorias después de cada concepto numérico (50-30-20) para permitir que el espectador procese la información antes del siguiente dato.'"
+   },
+   {
+    "area": "audio",
+    "id": "00c4bef6-d709-4524-a731-4f9d361a993c",
+    "text": "Ajusta el motor de voz a una configuración humana (ej. 'Narrador profesional' o similar) y activa la modulación dinámica."
+   },
+   {
+    "area": "visual",
+    "id": "58e605be-5820-4269-8559-a6567457ea99",
+    "text": "Reduce el tiempo de cada escena a 3-4 segundos máximo y añade transiciones dinámicas (zoom o corte directo) para mantener el ritmo acelerado."
+   },
+   {
+    "area": "visual",
+    "id": "0b72dca5-460d-4430-b29b-9cb6555ef9cb",
+    "text": "Cambia la paleta a azul oscuro (#0a1f2d) como base, cian neón (#00ffff) para acentos y naranjas suaves (#ff9e6b) para detalles; evita tonos pastel genéricos."
+   }
+  ]
+ },
+ "operation": {
+  "cancelled": false,
+  "detail": "",
+  "last_finished_at": "",
+  "last_result": "",
+  "running": false,
+  "stage": "",
+  "started_at": "",
+  "title": ""
+ },
+ "projects": [
+  {
+   "created_at": "2026-12-20T22:59:44.829502600+00:00",
+   "id": "proj_88702356bd",
+   "status": "qa_revision_requested",
+   "title": "5 trucos de Claude que casi nadie usa"
+  },
+  {
+   "created_at": "2026-12-20T22:50:44.325697300+00:00",
+   "id": "proj_6a258e65d7",
+   "status": "qa_revision_requested",
+   "title": "4 errores al usar ChatGPT para estudiar"
+  },
+  {
+   "created_at": "2026-12-20T22:42:45.449187500+00:00",
+   "id": "proj_7f09d824f4",
+   "status": "qa_revision_requested",
+   "title": "4 errores al usar ChatGPT para estudiar"
+  },
+  {
+   "created_at": "2026-12-20T22:33:51.940747600+00:00",
+   "id": "proj_b8f0c407e3",
+   "status": "qa_approved",
+   "title": "4 errores al usar ChatGPT para estudiar"
+  },
+  {
+   "created_at": "2026-12-17T06:13:17.334867800+00:00",
+   "id": "proj_ecb4a89dba",
+   "status": "qa_approved",
+   "title": "¿Cómo calculan las abejas el camino más corto entre flores?"
+  },
+  {
+   "created_at": "2026-12-17T05:59:16.803674200+00:00",
+   "id": "proj_67c81032e6",
+   "status": "qa_revision_requested",
+   "title": "$0 a tu primera inversión: El flujo correcto"
+  },
+  {
+   "created_at": "2026-12-17T05:52:29.617435500+00:00",
+   "id": "proj_339b468cdf",
+   "status": "qa_approved",
+   "title": "Tu móvil se calienta: ¿Es normal?"
+  },
+  {
+   "created_at": "2026-12-17T01:25:39.619557700+00:00",
+   "id": "proj_c802ec8bc0",
+   "status": "qa_approved",
+   "title": "¿Por qué el tiempo corre más lento al nivel del mar?"
+  }
+ ],
+ "publishing": {
+  "awaiting": 6,
+  "published": 0,
+  "queued": 0
+ }
+}

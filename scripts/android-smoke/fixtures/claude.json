@@ -1,0 +1,15 @@
+{
+ "mode": "LocalOnly",
+ "weekly_budget_usd": 25,
+ "monday_cap_usd": 8.75,
+ "tuesday_cap_usd": 8.75,
+ "wednesday_cap_usd": 5,
+ "emergency_reserve_usd": 2.5,
+ "spent_monday_usd": 0,
+ "spent_tuesday_usd": 0,
+ "spent_wednesday_usd": 0,
+ "rollover_available_usd": 0,
+ "total_spent_week_usd": 0,
+ "remaining_week_usd": 25,
+ "is_estimated": true
+}
