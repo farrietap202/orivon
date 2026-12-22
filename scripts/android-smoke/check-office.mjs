@@ -1,4 +1,5 @@
-// The office tab must show a drawing: counts distinct colours in the middle of the screenshot.
+// A tab must show a drawing: counts distinct colours in the middle of the screenshot.
+// check-office.mjs <png> [fewest colours] [largest share of one colour]
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
@@ -32,5 +33,5 @@ for (let y = Math.floor(h * 0.25); y < h * 0.8; y += 6)
     n++;
   }
 const top = Math.max(...colours.values()) / n;
-console.log(`office tab: ${colours.size} colours, dominant ${(top * 100).toFixed(1)} %`);
-if (colours.size < 60 || top > 0.8) { console.error('The office is blank'); process.exit(1); }
+console.log(`${process.argv[2]}: ${colours.size} colours, dominant ${(top * 100).toFixed(1)} %`);
+if (colours.size < Number(process.argv[3] || 60) || top > Number(process.argv[4] || 0.8)) { console.error('The screen is blank'); process.exit(1); }

@@ -199,36 +199,51 @@ class OrivonClient(private val context: Context) {
         return list
     }
 
-    private fun executeHttp(method: String, path: String, body: JSONObject?): String {
+    /** The computer answered, but with an error: another route would answer the same. */
+    class PcError(val code: Int, message: String) : IllegalStateException(message)
+
+    /**
+     * Opens [path] on the computer by the first route that connects (Wi-Fi, then tunnel). Once a
+     * route has connected an order is never sent again by another one: it would be done twice.
+     */
+    fun open(method: String, path: String, headers: Map<String, String> = emptyMap(), body: String? = null, readTimeoutMs: Int = 8000): HttpURLConnection {
         val cfg = loadPairing()
-        val endpoints = candidateEndpoints()
         var lastErr: Exception? = null
-        for (base in endpoints) {
-            try {
-                val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
-                    requestMethod = method
-                    connectTimeout = if (base.startsWith("https://")) 8000 else 3500
-                    readTimeout = if (method == "POST") 22000 else 8000
-                    setRequestProperty("Authorization", "Bearer ${cfg.token}")
-                    if (body != null) {
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                    }
-                }
+        for (base in candidateEndpoints()) {
+            val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = if (base.startsWith("https://")) 8000 else 3500
+                readTimeout = readTimeoutMs
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                setRequestProperty("Authorization", "Bearer ${cfg.token}")
                 if (body != null) {
-                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
                 }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
-                if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-                lastActiveRoute = base
-                return text
+            }
+            try {
+                conn.connect()
             } catch (e: Exception) {
                 lastErr = e
+                continue
             }
+            lastActiveRoute = base
+            if (body != null) OutputStreamWriter(conn.outputStream).use { it.write(body) }
+            return conn
         }
         throw lastErr ?: IllegalStateException("No se pudo conectar a Orivon (Wi-Fi ni Túnel Remoto)")
+    }
+
+    private fun executeHttp(method: String, path: String, body: JSONObject?): String {
+        val conn = open(method, path, body = body?.toString(), readTimeoutMs = if (method == "POST") 22000 else 8000)
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
+        if (code !in 200..299) {
+            val msg = try { JSONObject(text).optString("error", "").ifBlank { "HTTP $code" } } catch (_: Exception) { "HTTP $code" }
+            throw PcError(code, msg)
+        }
+        return text
     }
 
     suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {

@@ -8,6 +8,11 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 http
   .createServer((req, res) => {
     const name = req.url.split('?')[0].replace('/api/v1/', '').replaceAll('/', '_');
+    if (req.method !== 'GET') {
+      console.log(req.method, req.url, 200);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end('{"ok":true}');
+    }
     const file = path.join(dir, path.basename(name) + '.json');
     const ok = fs.existsSync(file);
     console.log(req.method, req.url, ok ? 200 : 404);

@@ -102,7 +102,7 @@
   "code": 5,
   "name": "Director de Estrategia",
   "department": "Strategy & Research",
-  "responsibility": "Defines Vórtica positioning, content pillars, and international focus",
+  "responsibility": "Defines Tuanimados positioning, content pillars, and international focus",
   "assigned_model": "qwen2.5-7b-instruct-q4",
   "allowed_tools": [
    "define_pillar",

@@ -34,9 +34,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF06B6D4),
-                    onPrimary = Color(0xFF04131A),
-                    secondary = Color(0xFF6366F1),
+                    primary = Color(0xFF8B7CFF),
+                    onPrimary = Color(0xFF120A4A),
+                    secondary = Color(0xFFFFB400),
                     onSurface = Color(0xFFE8EDF5),
                     surfaceVariant = Color(0xFF1B2433),
                     onSurfaceVariant = Color(0xFFCBD5E1),
@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
-    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 4)) }
+    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 6)) }
     var statusMsg by remember { mutableStateOf("Orivon CEO v${client.appVersion}") }
     var connected by remember { mutableStateOf(false) }
     var dashboard by remember { mutableStateOf<JSONObject?>(null) }
@@ -63,7 +63,6 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
     var hardware by remember { mutableStateOf<JSONObject?>(null) }
     var claude by remember { mutableStateOf<JSONObject?>(null) }
     var geminiImg by remember { mutableStateOf<JSONObject?>(null) }
-    var calendar by remember { mutableStateOf<JSONObject?>(null) }
 
     var updateDialogOpen by remember { mutableStateOf(false) }
     var updateAdvancedOpen by remember { mutableStateOf(false) }
@@ -98,7 +97,6 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                 hardware = client.getJson("/api/v1/hardware")
                 claude = client.getJson("/api/v1/claude")
                 geminiImg = client.getJson("/api/v1/gemini/images")
-                calendar = client.getJson("/api/v1/calendar")
                 connected = true
                 val via = if (client.activeEndpoint().startsWith("https://")) "Túnel HTTPS Remoto (4G/5G)" else "Wi-Fi Local"
                 statusMsg = "Conectado en vivo vía $via"
@@ -135,7 +133,7 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Orivon CEO Remoto", fontWeight = FontWeight.Bold) },
+                title = { Text("Orivon", fontWeight = FontWeight.Bold) },
                 actions = {
                     TextButton(onClick = { checkUpdatesNow() }) {
                         Text("Actualizar", color = Color(0xFF22D3EE))
@@ -143,38 +141,53 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                     IconButton(onClick = { refresh() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Sincronizar")
                     }
+                    IconButton(onClick = { tab = 4 }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Vincular la PC", tint = if (connected) LocalContentColor.current else Color(0xFFFFB400))
+                    }
                 }
             )
         },
         bottomBar = {
             NavigationBar {
                 val items = listOf(
-                    "CEO" to Icons.Default.Home,
-                    "Estudio" to Icons.Default.PlayArrow,
-                    "Aprobar" to Icons.Default.CheckCircle,
-                    "Oficina" to Icons.Default.Person,
-                    "Vincular" to Icons.Default.Settings,
+                    Triple(0, "CEO", Icons.Default.Home),
+                    Triple(5, "Calendario", Icons.Default.DateRange),
+                    Triple(2, "Aprobar", Icons.Default.CheckCircle),
+                    Triple(3, "Oficina", Icons.Default.Person),
+                    Triple(6, "Más", Icons.Default.Menu),
                 )
-                items.forEachIndexed { idx, (label, icon) ->
+                items.forEach { (idx, label, icon) ->
                     NavigationBarItem(
-                        selected = tab == idx,
+                        selected = tab == idx || (idx == 6 && tab == 1),
                         onClick = { tab = idx },
                         icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) }
+                        label = { Text(label, maxLines = 1) }
                     )
                 }
             }
         }
     ) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp).fillMaxSize()) {
-            Text(
+        // the web screens bring their own margins
+        val web = connected && (tab == 5 || tab == 6)
+        Column(Modifier.padding(pad).imePadding().padding(if (web) 0.dp else 16.dp).fillMaxSize()) {
+            if (!web) Text(
                 statusMsg,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (connected) Color(0xFF10B981) else Color(0xFF22D3EE)
             )
-            Spacer(Modifier.height(10.dp))
+            if (!web) Spacer(Modifier.height(10.dp))
 
             when (tab) {
+                5, 6 -> {
+                    if (connected) StudioView(client, if (tab == 5) "calendar" else "menu", onTab = { tab = it }, onStatus = { statusMsg = it })
+                    else Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Conecta tu PC para ver el calendario y todo lo demás. Orivon tiene que estar abierto en la computadora.")
+                            Button(onClick = { refresh() }) { Text("Reintentar") }
+                            OutlinedButton(onClick = { tab = 4 }) { Text("Vincular la PC") }
+                        }
+                    }
+                }
                 0 -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (connected) {
@@ -250,12 +263,11 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                             val gemBrainOn = geminiImg?.optBoolean("brain_enabled", false) ?: false
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Marca: ${dashboard?.optString("media_brand", "Vórtica")}", fontWeight = FontWeight.Bold)
+                                    Text("Canal: ${dashboard?.optString("media_brand", "") ?: "sin conectar"}", fontWeight = FontWeight.Bold)
                                     Text("Empleados Activos: ${dashboard?.optInt("agents_active", 0)} / ${dashboard?.optInt("agents_total", 37)}")
                                     Text("Producciones: ${dashboard?.optInt("projects_count", 0)}")
                                     Text("GPU: ${hardware?.optString("gpu_name", "Sin conectar")} (${hardware?.optString("profile", "-")})")
                                     Text("Quién piensa ahora: ${dashboard?.optString("brain_mode", "IA local")}")
-                                    Text("Fase Costa Rica: ${calendar?.optJSONObject("cadence")?.optString("operational_phase", "-")}")
                                     Spacer(Modifier.height(4.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
@@ -313,12 +325,9 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                         Spacer(Modifier.height(6.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             val tight = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
-                                            OutlinedButton(contentPadding = tight, onClick = {
-                                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video_16_9"))))
-                                            }) { Text("Horizontal", maxLines = 1) }
-                                            OutlinedButton(contentPadding = tight, onClick = {
-                                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video_9_16"))))
-                                            }) { Text("Vertical", maxLines = 1) }
+                                            Button(contentPadding = tight, onClick = {
+                                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "video"))))
+                                            }) { Text("Ver video", maxLines = 1) }
                                             OutlinedButton(contentPadding = tight, onClick = {
                                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(client.buildMediaUrl(pid, "audio"))))
                                             }) { Text("Audio", maxLines = 1) }

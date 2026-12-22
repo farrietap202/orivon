@@ -136,7 +136,7 @@ fun PublishQueueCard(client: OrivonClient, onMsg: (String) -> Unit) {
             val j = client.getJson("/api/v1/publish")
             val arr = j.optJSONArray("queue")
             queue = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }
-                .filter { it.optString("status") in listOf("awaiting_approval", "queued", "failed", "sent_to_inbox", "processing") }
+                .filter { it.optString("status") in listOf("awaiting_approval", "queued", "failed", "sent_to_inbox", "scheduled_external", "processing") }
         } catch (e: Exception) {
             onMsg("Publicación: ${e.message}")
         }
@@ -167,13 +167,13 @@ fun PublishQueueCard(client: OrivonClient, onMsg: (String) -> Unit) {
                     Text(q.optString("caption").take(160), style = MaterialTheme.typography.bodySmall)
                     val statusEs = mapOf(
                         "awaiting_approval" to "Espera tu aprobación", "queued" to "Programado", "failed" to "Falló",
-                        "sent_to_inbox" to "En tu bandeja de TikTok", "processing" to "Procesando"
+                        "sent_to_inbox" to "En tu bandeja de TikTok", "scheduled_external" to "En el calendario de la red", "processing" to "Procesando"
                     )[status] ?: status
                     Text(statusEs, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFACC15))
                     if (q.optString("last_error").isNotBlank()) Text(q.optString("last_error"), style = MaterialTheme.typography.labelSmall, color = Color(0xFFF87171))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = {
-                            val url = client.buildMediaUrl(q.optString("project_id"), "video_9_16")
+                            val url = client.buildMediaUrl(q.optString("project_id"), "video")
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setDataAndType(Uri.parse(url), "video/mp4"))
                         }) { Text("Ver") }
                         if (status == "awaiting_approval") Button(onClick = { act(id, "approve", "Aprobado") }) { Text("Aprobar") }
@@ -299,7 +299,7 @@ fun RateEpisodesCard(client: OrivonClient, onMsg: (String) -> Unit) {
                     Text("Auditores $audit · QA $qa", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(onClick = {
-                            val url = client.buildMediaUrl(id, "video_9_16")
+                            val url = client.buildMediaUrl(id, "video")
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setDataAndType(Uri.parse(url), "video/mp4"))
                         }) { Text("▶ Ver") }
                         Spacer(Modifier.width(6.dp))

@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '../../lib/api';
 
+
+// the phone serves its files from /assets/studio/
+const BRAND_IMG = location.pathname.startsWith('/assets/') ? 'brand/tuanimados-avatar.svg' : '/brand/tuanimados-avatar.svg';
+
 /** The channel's name and handle: what every video, caption and profile text uses. */
 export function BrandCard({ lang, notify }: { lang: 'es' | 'en'; notify: (m: string, k?: 'ok' | 'err' | 'info') => void }) {
   const tr = (es: string, en: string) => (lang === 'es' ? es : en);
@@ -15,7 +19,7 @@ export function BrandCard({ lang, notify }: { lang: 'es' | 'en'; notify: (m: str
   const changed = name.trim() !== b.name || handle.trim() !== b.handle;
   return (
     <div className="card brand-card">
-      <img src="/brand/tuanimados-avatar.svg" alt="" />
+      <img src={BRAND_IMG} alt="" />
       <div style={{ flex: 1, minWidth: 220 }}>
         <h3 style={{ margin: 0 }}>{b.name}</h3>
         <div className="cal-sub">@{b.handle} · {b.tagline}</div>
