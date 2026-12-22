@@ -94,7 +94,7 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
                 "gancho": { "type": "string", "minLength": 80, "maxLength": 420 },
                 "partes": { "type": "array", "minItems": n, "maxItems": n, "items": { "type": "object", "required": ["titulo", "de_que_trata", "pregunta"], "properties": {
                     "titulo": { "type": "string", "maxLength": 46 }, "de_que_trata": { "type": "string", "minLength": 50, "maxLength": 320 }, "pregunta": { "type": "string", "maxLength": 140 } } } },
-                "cierre": { "type": "string", "minLength": 60, "maxLength": 420 }, "titulo": { "type": "string", "maxLength": 86 }, "miniatura": { "type": "string", "maxLength": 24 } } }),
+                "cierre": { "type": "string", "minLength": 60, "maxLength": 420 }, "titulo": { "type": "string", "maxLength": 86 }, "miniatura": { "type": "string", "maxLength": 34 } } }),
         )
         .await;
         if let Some((j, by)) = r {
@@ -167,7 +167,7 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
     fact_check(db, ws, title, &mut scenes).await;
     crate::operation::checkpoint()?;
 
-    let final_title = { let t = s(&plan["titulo"]); if words(&t) < 3 { title.to_string() } else { t.trim_end_matches('.').to_string() } };
+    let final_title = { let t = crate::skill_check::whole_label(&s(&plan["titulo"]), 86); if words(&t) < 3 { title.to_string() } else { t.trim_end_matches('.').to_string() } };
     crate::operation::set_title(&final_title);
     let whole = scenes.iter().map(|s| if s.role == "capitulo" { format!("\n[{}]", s.on_screen) } else { s.narration.clone() }).collect::<Vec<_>>().join(" ");
     let (critic, critic_provider) = crate::critic::review(db, ws, crate::critic::Kind::Long, &final_title, &whole).await;
@@ -228,7 +228,7 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
     })
     .await??;
     if let (Some(img), Some(out)) = (picture, proj.thumbnail_path.as_ref()) {
-        let w = s(&plan["miniatura"]);
+        let w = crate::skill_check::whole_label(&s(&plan["miniatura"]), 34);
         if let Err(e) = crate::motion2d::picture_thumbnail(Path::new(&img), if w.is_empty() { &final_title } else { w.trim_end_matches('.') }, Path::new(out)) {
             tracing::warn!("miniatura: {e}");
         }

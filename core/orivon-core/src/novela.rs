@@ -195,7 +195,7 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
     anyhow::ensure!(characters.len() >= 3, "la novela quedó sin personajes");
     let places: Vec<Place> = c["lugares"].as_array().cloned().unwrap_or_default().iter().map(|p| Place { name: s(&p["nombre"]), prompt: crate::visuals::clean_ai_prompt(p["descripcion"].as_str().unwrap_or("")) }).filter(|p| p.prompt.len() > 12).collect();
     anyhow::ensure!(places.len() >= 2, "la novela quedó sin lugares");
-    let title = s(&c["titulo"]).trim_end_matches('.').to_string();
+    let title = crate::skill_check::whole_label(&s(&c["titulo"]), 40);
     let mut bible = Bible {
         engine: a.0.into(),
         logline: s(&c["logline"]),
@@ -232,7 +232,7 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
             )
             .await;
             if let Some((j, _)) = r {
-                got = j["capitulos"].as_array().cloned().unwrap_or_default().iter().map(|x| Outline { title: s(&x["titulo"]).trim_end_matches('.').into(), what: s(&x["que_pasa"]), hook: s(&x["gancho"]) }).filter(|o| o.what.len() > 30).collect();
+                got = j["capitulos"].as_array().cloned().unwrap_or_default().iter().map(|x| Outline { title: crate::skill_check::whole_label(&s(&x["titulo"]), 48), what: s(&x["que_pasa"]), hook: s(&x["gancho"]) }).filter(|o| o.what.len() > 30).collect();
                 if got.len() == 5 {
                     break;
                 }
@@ -308,7 +308,7 @@ pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -
                 o.what,
                 o.hook
             ),
-            json!({ "type": "object", "required": ["resumen_anterior", "escenas", "miniatura"], "properties": { "resumen_anterior": { "type": "string", "maxLength": 260 }, "miniatura": { "type": "string", "maxLength": 26 },
+            json!({ "type": "object", "required": ["resumen_anterior", "escenas", "miniatura"], "properties": { "resumen_anterior": { "type": "string", "maxLength": 260 }, "miniatura": { "type": "string", "maxLength": 34 },
                 "escenas": { "type": "array", "minItems": count, "maxItems": count, "items": { "type": "object", "required": ["lugar", "momento", "personajes", "que_pasa", "termina", "musica"], "properties": {
                     "lugar": { "type": "string", "enum": places }, "momento": { "type": "string", "maxLength": 32 }, "personajes": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "enum": names } },
                     "que_pasa": { "type": "string", "maxLength": 300 }, "termina": { "type": "string", "maxLength": 180 }, "musica": { "type": "string", "enum": ["drama", "romance", "suspenso", "triste", "alegre"] } } } } } }),
@@ -385,7 +385,7 @@ pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -
         closing: if n == CHAPTERS { "Fin".into() } else { "Continuará…".into() },
         closing_voice: if n == CHAPTERS { "Fin. Gracias por acompañarnos hasta aquí. ¿Qué historia quieres que contemos ahora?".into() } else { format!("No te pierdas el capítulo {} de {}.", n + 1, nov.title) },
         victim,
-        thumb: tidy_line(plan["miniatura"].as_str().unwrap_or("")).trim_end_matches('.').into(),
+        thumb: crate::skill_check::whole_label(&tidy_line(plan["miniatura"].as_str().unwrap_or("")), 34),
         seed: 1000 + n as u64,
         ..Default::default()
     };

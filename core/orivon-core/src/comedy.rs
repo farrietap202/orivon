@@ -252,7 +252,7 @@ async fn draft(db: &DbPool, ws: &Path, premise: &str, topic: &str, told: &Told, 
         "lugar": { "type": "string", "minLength": 24, "maxLength": 140 }, "lugar_nombre": { "type": "string", "maxLength": 34 },
         "lineas": { "type": "array", "minItems": 18, "maxItems": 28, "items": { "type": "object", "required": ["quien", "texto", "cara", "gesto", "golpe"], "properties": {
             "quien": { "type": "string", "maxLength": 18 }, "texto": { "type": "string", "minLength": 2, "maxLength": 120 }, "cara": { "type": "string", "enum": toon::MOODS }, "gesto": { "type": "string", "enum": toon::POSES }, "golpe": { "type": "boolean" } } } },
-        "titulo": { "type": "string", "maxLength": 60 }, "miniatura": { "type": "string", "maxLength": 24 }, "victima": { "type": "string", "maxLength": 18 }, "rie": { "type": "string", "maxLength": 18 } } });
+        "titulo": { "type": "string", "maxLength": 60 }, "miniatura": { "type": "string", "maxLength": 34 }, "victima": { "type": "string", "maxLength": 18 }, "rie": { "type": "string", "maxLength": 18 } } });
     let avoid = if told.couples.is_empty() { String::new() } else { format!("Parejas que ya salieron, usa otras: {}.\n", told.couples.join("; ")) };
     let (j, by) = ask(
         db,
@@ -276,8 +276,8 @@ async fn draft(db: &DbPool, ws: &Path, premise: &str, topic: &str, told: &Told, 
     let names: Vec<String> = personajes.iter().map(|p| p.nombre.clone()).collect();
     let idx = |k: &str| j[k].as_str().and_then(|n| names.iter().position(|x| plain(x) == plain(n))).map(|i| i as i64).unwrap_or(-1);
     let mut s = Script {
-        titulo: tidy_line(j["titulo"].as_str().unwrap_or("")).trim_end_matches('.').to_string(),
-        miniatura: tidy_line(j["miniatura"].as_str().unwrap_or("")).trim_end_matches('.').to_string(),
+        titulo: crate::skill_check::whole_label(&tidy_line(j["titulo"].as_str().unwrap_or("")), 60),
+        miniatura: crate::skill_check::whole_label(&tidy_line(j["miniatura"].as_str().unwrap_or("")), 34),
         lugar: crate::visuals::clean_ai_prompt(j["lugar"].as_str().unwrap_or("")),
         lugar_nombre: tidy_line(j["lugar_nombre"].as_str().unwrap_or("")),
         lineas: read_lines(&j["lineas"], &names),
@@ -575,8 +575,9 @@ const PLACES: [(&str, &str); 9] = [
 ];
 
 pub(crate) fn minutes_to_scenes(minutes: f64) -> usize {
-    // a scene of about 150 words lasts a little over a minute
-    (minutes / 1.12).round().clamp(4.0, 10.0) as usize
+    // with the owner's voice a scene of about 150 words lasts a minute; half a one more, to be sure
+    // the eight that allow ads in the middle are passed
+    (minutes + 0.5).round().clamp(4.0, 11.0) as usize
 }
 
 async fn episode(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, title: &str, pillar: &str, notes: Option<&str>) -> Result<ProductionProject> {
@@ -599,7 +600,7 @@ async fn episode(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, tit
         "escenas": { "type": "array", "minItems": n, "maxItems": n, "items": { "type": "object", "required": ["lugar", "personajes", "que_pasa", "golpe_final"], "properties": {
             "lugar": { "type": "string", "enum": places }, "personajes": { "type": "array", "minItems": 2, "maxItems": 4, "items": { "type": "string", "enum": names } },
             "momento": { "type": "string", "maxLength": 32 }, "que_pasa": { "type": "string", "maxLength": 260 }, "golpe_final": { "type": "string", "maxLength": 160 } } } },
-        "titulo": { "type": "string", "maxLength": 64 }, "miniatura": { "type": "string", "maxLength": 24 } } });
+        "titulo": { "type": "string", "maxLength": 64 }, "miniatura": { "type": "string", "maxLength": 34 } } });
     let mut plan: Option<(Value, String)> = None;
     for _ in 0..3 {
         let got = ask(
@@ -673,7 +674,7 @@ async fn episode(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, tit
     let victim = present.iter().copied().find(|c| *c != last);
     let p = Play {
         kind: "episodio".into(),
-        title: { let t = tidy_line(plan["titulo"].as_str().unwrap_or("")); if t.split_whitespace().count() < 2 { title.to_string() } else { t.trim_end_matches('.').to_string() } },
+        title: { let t = crate::skill_check::whole_label(&tidy_line(plan["titulo"].as_str().unwrap_or("")), 64); if t.split_whitespace().count() < 2 { title.to_string() } else { t } },
         kicker: "La familia Tuanis".into(),
         cast,
         laughs: present.iter().copied().find(|c| Some(*c) != victim),
@@ -683,7 +684,7 @@ async fn episode(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, tit
         // the title comes after the first laughs, when the viewer already stayed
         title_after: Some(1),
         closing: format!("@{}", crate::brand::handle()),
-        thumb: tidy_line(plan["miniatura"].as_str().unwrap_or("")),
+        thumb: crate::skill_check::whole_label(&tidy_line(plan["miniatura"].as_str().unwrap_or("")), 34),
         seed: uuid::Uuid::new_v4().as_u128() as u64 >> 1,
         ..Default::default()
     };
@@ -745,6 +746,23 @@ pub(crate) struct SceneBrief<'a> {
     pub words: (usize, usize),
 }
 
+/// A line that tells what happens ("Leo intenta comprar un mouse…") or a note for the network,
+/// where a character should be talking.
+fn is_direction(line: &str, what: &str, ends: &str) -> bool {
+    let set = |t: &str| plain(t).split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(String::from).collect::<Vec<_>>();
+    let l = plain(line);
+    if l.starts_with("palabra clave") || l.contains("parte 2") || l.contains("escena ") && l.contains(':') {
+        return true;
+    }
+    let mine = set(line);
+    // what somebody says between quotes in the plan is dialogue and may be used as it is
+    let unquoted = |t: &str| t.split(['"', '«', '»', '“', '”', '\'', '‘', '’']).step_by(2).collect::<Vec<_>>().join(" ");
+    mine.len() >= 6 && [what, ends].iter().any(|t| {
+        let theirs = set(&unquoted(t));
+        mine.iter().filter(|w| theirs.contains(w)).count() * 10 >= mine.len() * 8
+    })
+}
+
 /// Dialogue of one scene; `who` counts within `here`. With `best`, two versions compete.
 pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best: bool) -> Vec<Said> {
     let turns = (b.words.0 / 9, b.words.1 / 6);
@@ -762,7 +780,7 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
             TaskKind::Script,
             b.craft.clone(),
             format!(
-                "{}\n{}\nESCRIBE LA ESCENA {} de {}: {}\nTermina así (con tus palabras): {}\nEn escena solo están: {}.\n{}\n{fix}\
+                "{}\n{}\nESCRIBE LA ESCENA {} de {}: {}\nASÍ TERMINA (es una indicación para ti, no un diálogo: escribe lo que DICE el personaje en ese momento): {}\nEn escena solo están: {}.\n{}\n{fix}\
                  De {} a {} turnos y de {} a {} palabras en total. Frases de 2 a 15 palabras, como habla la gente. Nadie se presenta ni resume lo que ya se vio. \
                  \"quien\" es exactamente uno de los que están en escena. Devuelve SOLO JSON {{\"lineas\":[…]}}.",
                 b.story,
@@ -789,6 +807,9 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         let copied = lines.iter().filter(|l| words(&l.texto) > 4 && said_before.contains(&plain(&l.texto))).count();
         let speakers: std::collections::HashSet<usize> = lines.iter().map(|l| l.quien).collect();
         let mut bad = Vec::new();
+        if let Some(l) = lines.iter().find(|l| is_direction(&l.texto, &b.what, &b.ends)) {
+            bad.push(format!("«{}» cuenta lo que pasa en vez de ser algo que alguien dice; cámbiala por lo que diría el personaje", l.texto));
+        }
         if total < b.words.0 * 3 / 4 {
             bad.push(format!("solo tiene {total} palabras"));
         }
@@ -816,6 +837,7 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
             pool.swap_remove(i)
         }
     };
+    out.retain(|l| !is_direction(&l.texto, &b.what, &b.ends));
     if let Some(l) = out.last_mut() {
         l.golpe = true;
     }
@@ -825,6 +847,16 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_plan_is_not_read_aloud() {
+        let ends = "Leo intenta comprar un mouse con luz LED pero el botón brilla tanto que lo ciega.";
+        assert!(is_direction("Leo intenta comprar un mouse con luz LED pero el botón brilla tanto que lo ciega.", "", ends));
+        assert!(is_direction("Palabra clave: bancarrota. Parte 2.", "", ends));
+        assert!(!is_direction("¡No le des clic a nada que parpadee!", "", ends));
+        assert!(!is_direction("Es que este mouse tiene luz LED propia.", "", ends));
+        assert!(!is_direction("Si el botón es brillante, es una trampa de los hackers.", "Beto explica: 'si el botón es brillante, es una trampa de los hackers'.", ends));
+    }
 
     #[test]
     fn a_family_looks_like_one() {

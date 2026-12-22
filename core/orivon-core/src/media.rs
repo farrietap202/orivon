@@ -514,7 +514,8 @@ pub fn phrase_chunks(text: &str, max: usize) -> Vec<String> {
             _ => out.push(cur),
         }
     }
-    out
+    // a comma left at the end of a subtitle looks like a mistake
+    out.iter().map(|l| l.trim_end_matches([',', ';', ':']).to_string()).collect()
 }
 
 /// Captions of a sketch: one or two words, first letter in capitals, no loose punctuation.
@@ -712,11 +713,14 @@ pub fn append_watermark(path: &Path, text: &str, width: u32, height: u32) -> Res
 pub fn append_signature(path: &Path, text: &str, width: u32, height: u32) -> Result<()> {
     let s = std::fs::read_to_string(path)?;
     let fs = (width.min(height) as f64 * 0.036).round();
-    let margin_v = (height as f64 * 0.105).round();
+    // in a wide video the subtitles live down there: the signature goes to the corner
+    let wide = width > height;
+    let margin_v = (height as f64 * if wide { 0.04 } else { 0.105 }).round();
+    let at = if wide { 9 } else { 2 };
     let th = crate::motion2d::theme();
     let c = th.muted;
     let style = format!(
-        "Style: Sign,Poppins Bold,{fs},&H30{:02X}{:02X}{:02X},&H30FFFFFF,&H90101010,&HFF000000,1,0,0,0,100,100,1,0,1,{o},0,2,40,40,{margin_v},1",
+        "Style: Sign,Poppins Bold,{fs},&H30{:02X}{:02X}{:02X},&H30FFFFFF,&H90101010,&HFF000000,1,0,0,0,100,100,1,0,1,{o},0,{at},40,40,{margin_v},1",
         c[2],
         c[1],
         c[0],

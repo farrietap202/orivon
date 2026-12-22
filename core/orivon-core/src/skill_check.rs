@@ -215,6 +215,25 @@ pub fn prose_problems(voz: &str) -> Vec<String> {
     out
 }
 
+/// A title or a few words for a thumbnail. An answer that reached the length allowed was cut there,
+/// usually in the middle of a word: what is left always ends in a whole one.
+pub fn whole_label(raw: &str, max: usize) -> String {
+    let mut ws: Vec<&str> = raw.split_whitespace().collect();
+    if raw.trim().chars().count() + 1 >= max && ws.len() > 1 && !raw.trim_end().ends_with(['.', '!', '?', '…']) {
+        ws.pop();
+        while ws.len() > 1 && words(ws[ws.len() - 1]).last().map(|w| TAIL_STOP.contains(&w.to_lowercase().as_str())).unwrap_or(true) {
+            ws.pop();
+        }
+    }
+    let mut t = ws.join(" ").trim_end_matches(['.', ',', ';', ':']).to_string();
+    for (open, close) in [('¡', '!'), ('¿', '?')] {
+        if t.contains(open) && !t.contains(close) {
+            t.push(close);
+        }
+    }
+    t
+}
+
 /// Small models slip on the article of masculine words that look feminine and the other way round
 /// ("la insomnio", "la problema", "el mano"). A closed list, so nothing correct is touched.
 pub fn fix_articles(voz: &str) -> String {
@@ -987,6 +1006,9 @@ mod tests {
         assert_eq!(promised_items("10 trucos"), None);
         assert_eq!(fix_articles("para evitar la insomnio crónico. La noche y la mano"), "para evitar el insomnio crónico. La noche y la mano");
         assert_eq!(fix_articles("Tiene una problema en el mano"), "Tiene un problema en la mano");
+        assert_eq!(whole_label("¡Casi compramos un elef", 24), "¡Casi compramos!");
+        assert_eq!(whole_label("El control siente", 24), "El control siente");
+        assert_eq!(whole_label("¿Fue ella?", 10), "¿Fue ella?");
         assert_eq!(fix_articles("¡O sea que necesita dormir un siesta!"), "¡O sea que necesita dormir una siesta!");
         assert_eq!(remove_tics("¿Y si tu batería durara el doble hoy mismo? Daña las celdas permanentemente hoy. Empieza hoy mismo."), "¿Y si tu batería durara el doble? Daña las celdas permanentemente. Empieza hoy mismo.");
         assert_eq!(remove_tics("Hoy mismito lo dejo hecho."), "Hoy mismito lo dejo hecho.");
