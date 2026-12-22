@@ -332,6 +332,10 @@ pub async fn run_autonomous_tick(
 }
 
 pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
+    let left = crate::audio::sweep_leftovers(&workspace_dir);
+    if left > 0 {
+        tracing::info!("{left} working files of an unfinished episode removed");
+    }
     // The owner recorded a voice but the engine never finished installing: finish it.
     if crate::voiceclone::needs_repair(&workspace_dir) {
         let (db2, ws2) = (db.clone(), workspace_dir.clone());

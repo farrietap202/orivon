@@ -483,6 +483,22 @@ pub fn synthesize_scene_voices(
     synthesize_lines(workspace_dir, out_wav_path, &lines, language, cfg, pad_enabled, if gaps.is_empty() { 0.30 } else { 0.06 }, 0.55)
 }
 
+/// Takes away the working files of an episode that a restart or a power cut left halfway.
+/// Call it at start, before anything is produced.
+pub fn sweep_leftovers(ws: &Path) -> usize {
+    let mut n = 0;
+    let mut sweep = |dir: PathBuf, mine: &dyn Fn(&str) -> bool| {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if mine(&e.file_name().to_string_lossy()) && e.path().is_file() && std::fs::remove_file(e.path()).is_ok() {
+                n += 1;
+            }
+        }
+    };
+    sweep(ws.to_path_buf(), &|f| (f.starts_with("tmp_clone_") || f.starts_with("tmp_voice_")) && f.ends_with(".wav"));
+    sweep(ws.join("bin").join("voiceclone"), &|f| f.starts_with("job_") && f.ends_with(".json"));
+    n
+}
+
 /// The voice track of an episode: one file per line, in the owner's voice, Piper or the OS voice.
 #[allow(clippy::too_many_arguments)]
 pub fn synthesize_lines(

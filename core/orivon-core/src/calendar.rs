@@ -590,7 +590,7 @@ fn reconcile(db: &DbPool) -> Vec<String> {
     // only one thing is made at a time: whatever still says "produciendo" was cut by a restart
     {
         let conn = db.lock().unwrap();
-        let _ = conn.execute("UPDATE plan_slots SET status = 'idea' WHERE status = 'produciendo'", []);
+        let _ = conn.execute("UPDATE plan_slots SET status = 'idea', attempts = MAX(attempts - 1, 0) WHERE status = 'produciendo'", []);
     }
     for s in query(db, "WHERE status = 'listo'", &[]) {
         let (exists, live, cancelled) = {
