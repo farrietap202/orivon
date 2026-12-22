@@ -100,7 +100,7 @@ fn parse_lines(v: &Value) -> Vec<Line> {
         .map(|a| {
             a.iter()
                 .filter_map(|l| {
-                    let text = crate::skill_check::strip_directions(l["texto"].as_str()?.trim()).trim().trim_matches('"').to_string();
+                    let text = crate::skill_check::stray_capitals(crate::skill_check::strip_directions(&crate::auditors::latin(l["texto"].as_str()?)).trim().trim_matches('"'));
                     let who = (l["quien"].as_str()?.trim() == "B") as usize;
                     (words(&text) > 0).then(|| Line { who, text, ..Default::default() })
                 })
@@ -122,6 +122,8 @@ fn told(db: &DbPool) -> Vec<String> {
 }
 
 struct Written {
+    /// Title that fits the joke; None keeps the topic of the day.
+    name: Option<String>,
     lines: Vec<Line>,
     mechanism: String,
     writer: String,
@@ -203,8 +205,8 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
         .enumerate()
         .map(|(i, (l, _, _))| format!("CHISTE {i}\n{}\n\n", l.iter().map(|x| format!("{}: {}", if x.who == 0 { "A" } else { "B" }, x.text)).collect::<Vec<_>>().join("\n")))
         .collect();
-    let item = json!({ "type": "object", "required": ["n", "que_se_entiende", "claridad", "sorpresa", "gracia"], "properties": {
-        "n": { "type": "integer" }, "que_se_entiende": { "type": "string", "maxLength": 160 }, "claridad": { "type": "integer" }, "sorpresa": { "type": "integer" }, "gracia": { "type": "integer" } } });
+    let item = json!({ "type": "object", "required": ["n", "que_se_entiende", "claridad", "sorpresa", "gracia", "titulo"], "properties": {
+        "n": { "type": "integer" }, "que_se_entiende": { "type": "string", "maxLength": 160 }, "claridad": { "type": "integer" }, "sorpresa": { "type": "integer" }, "gracia": { "type": "integer" }, "titulo": { "type": "string", "maxLength": 60 } } });
     let r = crate::brain::think(
         db,
         ws,
@@ -213,7 +215,7 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
             task: TaskKind::Critic,
             system: "Eres un público difícil y buen crítico de comedia. Lees chistes en forma de diálogo. Para cada uno explica primero en «que_se_entiende» cuál es el giro \
                      (si no hay giro o no tiene lógica, dilo) y después puntúa de 0 a 10: claridad (se entiende a la primera), sorpresa (la última línea cambia el sentido) y gracia. \
-                     Un diálogo normal sin giro no pasa de 3 en sorpresa. Usa toda la escala; un 9 es excepcional. Responde SOLO JSON {\"chistes\":[…]}."
+                     Un diálogo normal sin giro no pasa de 3 en sorpresa. Usa toda la escala; un 9 es excepcional. En «titulo» pon el título del video: de 3 a 7 palabras, en español natural, que nombre la situación y dé curiosidad SIN contar el final. Responde SOLO JSON {\"chistes\":[…]}."
                 .into(),
             prompt: listing,
             want_json: true,
@@ -222,12 +224,14 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
     )
     .await;
     let mut best = (0usize, -1.0f64, None::<Value>);
+    let mut name = String::new();
     if let Some(j) = r.ok.then(|| crate::brain::extract_json(&r.content)).flatten() {
         for (k, c) in j["chistes"].as_array().cloned().unwrap_or_default().iter().enumerate() {
             let n = c["n"].as_u64().unwrap_or(k as u64) as usize;
             let g = |f: &str| c[f].as_f64().unwrap_or(0.0).clamp(0.0, 10.0);
             let total = 0.35 * g("claridad") + 0.30 * g("sorpresa") + 0.35 * g("gracia");
             if n < pool.len() && total > best.1 {
+                name = c["titulo"].as_str().map(crate::auditors::latin).unwrap_or_default().trim_matches(['"', '«', '»', '.', ' ']).to_string();
                 best = (
                     n,
                     total,
@@ -242,7 +246,11 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
     }
     let tried = pool.len();
     let (lines, mechanism, _) = pool.swap_remove(best.0);
-    Ok(Written { lines, mechanism, writer, critic_by: best.2.is_some().then(|| format!("{}:{}", r.provider, r.model)), critic: best.2, tried })
+    // a title about the joke that is told; one that gives the ending away is not used
+    let ending = lines.last().map(|l| l.text.to_lowercase()).unwrap_or_default();
+    let spoils = name.to_lowercase().split_whitespace().any(|w| w.chars().count() > 4 && ending.contains(w.trim_matches(|c: char| !c.is_alphanumeric())));
+    let name = (!spoils && (2..=9).contains(&name.split_whitespace().count())).then(|| crate::skill_check::stray_capitals(&name));
+    Ok(Written { name, lines, mechanism, writer, critic_by: best.2.is_some().then(|| format!("{}:{}", r.provider, r.model)), critic: best.2, tried })
 }
 
 fn listing_debug(pool: &[(Vec<Line>, String, String)]) -> String {
@@ -812,6 +820,9 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
 async fn finish(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, title: &str, pillar: &str, w: Written, seed: u64) -> Result<ProductionProject> {
     let hw = crate::hardware::detect_hardware(Some(db))?;
     crate::operation::checkpoint()?;
+    let topic = title;
+    let own = w.name.clone().unwrap_or_else(|| title.to_string());
+    let title = own.as_str();
     crate::operation::stage("Dirección de arte", "Reparto, decorado y actuación");
     let sk = stage(db, ws, title, &w, seed).await;
     crate::operation::checkpoint()?;
@@ -848,7 +859,7 @@ async fn finish(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, titl
         critic_provider: w.critic_by.clone(),
         rewrites: 0,
         skill: Some(json!({ "id": skill.id, "name": skill.name, "version": skill.version_label, "rev": skill.rev, "candidate": skill.candidate,
-            "format": format!("Sketch: {}", sk.mechanism), "text": text, "sketch": sk, "jokes_considered": w.tried })),
+            "format": format!("Sketch: {}", sk.mechanism), "text": text, "topic": topic, "sketch": sk, "jokes_considered": w.tried })),
     };
     crate::operation::stage("Voz y montaje", "Subtítulos y render final");
     let (db2, ws2, t2, p2) = (db.clone(), ws.to_path_buf(), title.to_string(), pillar.to_string());
@@ -982,7 +993,7 @@ mod tests {
         crate::tuning::load(&db);
         let title = std::env::var("ORIVON_LAB_TITLES").unwrap();
         let lines = std::env::var("ORIVON_LAB_JOKE").unwrap().split(" / ").map(|s| { let (w, t) = s.split_once(':').unwrap(); l((w.trim() == "B") as usize, t.trim()) }).collect::<Vec<_>>();
-        let w = Written { lines, mechanism: "prueba".into(), writer: "lab".into(), critic: None, critic_by: None, tried: 1 };
+        let w = Written { name: None, lines, mechanism: "prueba".into(), writer: "lab".into(), critic: None, critic_by: None, tried: 1 };
         let s = std::time::Instant::now();
         let sk = crate::skills::primary(&db).unwrap();
         let p = finish(&db, &ws, &sk, &title, "Vida cotidiana", w, s.elapsed().as_nanos() as u64 + title.len() as u64 * 977).await.unwrap();

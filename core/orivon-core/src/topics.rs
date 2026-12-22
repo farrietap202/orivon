@@ -55,7 +55,7 @@ pub fn worn_out(recent: &[String]) -> Vec<String> {
 
 pub fn recent_titles(db: &DbPool, n: usize) -> Vec<String> {
     let conn = db.lock().unwrap();
-    conn.prepare("SELECT title FROM projects ORDER BY created_at DESC LIMIT ?1")
+    conn.prepare("SELECT COALESCE(json_extract(script_json, '$.skill.topic'), title) FROM projects ORDER BY created_at DESC LIMIT ?1")
         .and_then(|mut st| st.query_map([n as i64], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect()))
         .unwrap_or_default()
 }

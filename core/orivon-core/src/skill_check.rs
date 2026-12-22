@@ -746,6 +746,19 @@ const TAIL_STOP: &[&str] = &[
 const SPLIT_AT: [&str; 5] = [" pero ", " así que ", " y luego ", " entonces ", " por eso "];
 
 /// Drops connector words left hanging at the end of a short text ("Sesgos ocultos en sus datos de").
+/// A stray capital glued to a word by the model ("¿PDónde está…"): two capitals and then small letters.
+pub fn stray_capitals(s: &str) -> String {
+    s.split_whitespace()
+        .map(|w| {
+            let at = w.find(|c: char| c.is_alphanumeric()).unwrap_or(0);
+            let body: Vec<char> = w[at..].chars().take_while(|c| c.is_alphanumeric()).collect();
+            let glued = body.len() >= 5 && body[0].is_uppercase() && body[1].is_uppercase() && body[2..].iter().all(|c| c.is_lowercase());
+            if glued { format!("{}{}", &w[..at], &w[at + body[0].len_utf8()..]) } else { w.to_string() }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub fn dangles(s: &str) -> bool {
     let w: Vec<String> = s.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
     w.len() > 1 && w.last().map(|l| TAIL_STOP.contains(&l.as_str())).unwrap_or(false)
@@ -1132,6 +1145,7 @@ CHEQUEO: palabras=…";
 /// EXPERIMENTO"), or stop in the middle of a word ("Flota como bur."). Only the first capital word
 /// stays in capitals; a cut word is completed with the whole one used elsewhere in the script.
 pub fn tidy_words(voz: &str, script_text: &str) -> String {
+    let voz = &stray_capitals(voz);
     let core = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
     let shout = |w: &str| { let c = core(w); c.chars().filter(|x| x.is_alphabetic()).count() >= 2 && c.chars().all(|x| !x.is_lowercase()) };
     let words: Vec<&str> = voz.split_whitespace().collect();
@@ -1175,6 +1189,8 @@ mod tidy_tests {
     fn shouting_and_cut_words_are_repaired() {
         let all = "El aire te empuja y flotas como una burbuja gigante invisible.";
         assert_eq!(tidy_words("Flota como bur.", all), "Flota como burbuja.");
+        assert_eq!(stray_capitals("¡Qué bien! ¿PDónde está el dinero?"), "¡Qué bien! ¿Dónde está el dinero?");
+        assert_eq!(stray_capitals("La IA de ChatGPT, YouTube, dos IAs y un PDF"), "La IA de ChatGPT, YouTube, dos IAs y un PDF");
         assert_eq!(tidy_words("Comenta SUCCIÓN Y TE MANDO EL EXPERIMENTO PARA PROBARLO EN CASA.", all), "Comenta SUCCIÓN y te mando el experimento para probarlo en casa.");
         assert_eq!(tidy_words("Comenta ATAJOS y te mando la lista.", all), "Comenta ATAJOS y te mando la lista.");
         assert_eq!(tidy_words("La IA lee tu ADN en segundos.", all), "La IA lee tu ADN en segundos.");

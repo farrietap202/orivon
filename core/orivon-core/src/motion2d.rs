@@ -160,6 +160,13 @@ impl CardScene {
         if self.layout == "compare" && (blank(&self.left) || blank(&self.right) || same_text(&self.left, &self.right)) {
             self.layout = "title".into();
         }
+        // the green tick goes on the right side: never on something that is clearly the bad option
+        if self.layout == "compare" {
+            let r = format!(" {} ", self.right.to_lowercase());
+            if [" caro", " cara", " peor", " mal ", " mala", " malo", " error", " falso", " falsa", " lento", " lenta", " gasto", " pierdes", " nunca", " evita", " sin "].iter().any(|w| r.contains(w)) {
+                self.layout = "title".into();
+            }
+        }
         if self.layout == "list" && self.items.len() < 2 {
             self.layout = "title".into();
         }
@@ -1637,7 +1644,7 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
                 let typed: String = scene.keyword.chars().take(typed_n).collect();
                 let caret = if (t * 2.5) as i32 % 2 == 0 { "|" } else { "" };
                 let shown = if typed.is_empty() { format!("Añade un comentario…{caret}") } else { format!("{typed}{caret}") };
-                draw_line(c, if typed.is_empty() { &fonts.m } else { &fonts.xb }, 46.0, cx - content_w / 2.0 + 185.0, by + 116.0, &shown, pal().ink);
+                draw_line(c, if typed.is_empty() { &fonts.m } else { &fonts.xb }, if typed.is_empty() { 46.0 } else { 68.0 }, cx - content_w / 2.0 + 185.0, by + if typed.is_empty() { 116.0 } else { 124.0 }, &shown, pal().ink);
             });
             let done_at = step * 0.5 + 0.3 + scene.keyword.chars().count() as f32 / 9.0 + 0.15;
             with_layer(&mut pix, t, done_at, (cx + content_w / 2.0 - 90.0, by + 300.0), |c| {

@@ -460,6 +460,11 @@ pub fn caption_chunks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur: Vec<&str> = Vec::new();
     for w in text.split_whitespace() {
+        // longer than this wraps to a second line, which falls on the picture
+        if !cur.is_empty() && cur.iter().map(|x| x.chars().count() + 1).sum::<usize>() + w.chars().count() > 22 {
+            out.push(cur.join(" "));
+            cur.clear();
+        }
         cur.push(w);
         let ends = w.ends_with(['.', ',', '?', '!', ';', ':']);
         if cur.len() >= 3 || ends {
