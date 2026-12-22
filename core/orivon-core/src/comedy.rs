@@ -413,6 +413,15 @@ pub(crate) fn new_cast(people: &[Person], seed: u64, natural: bool) -> Vec<Actor
             a = crate::sketch::random_actor(kind, &mut r);
         }
         a.name = p.nombre.clone();
+        if natural {
+            // a story that wants to be believed: no blue hair, and not everybody with glasses
+            if a.hair_color[2] > a.hair_color[0].saturating_add(40) {
+                a.hair_color = toon::HAIR_COLORS[out.len() % 2];
+            }
+            if a.extra == "lentes" && out.iter().filter(|b| b.extra == "lentes").count() >= 1 {
+                a.extra = if matches!(kind, "mujer" | "abuela") { "aretes".into() } else if kind == "abuelo" { "bigote".into() } else { String::new() };
+            }
+        }
         out.push(a);
     }
     // a family shares its skin: the first one decides for the parents and children
@@ -779,6 +788,26 @@ pub(crate) struct SceneBrief<'a> {
     pub words: (usize, usize),
 }
 
+/// Lines that sound deep and say nothing ("El silencio también cansa."). A story told with them
+/// cannot be followed. Returns two of them when they are too many.
+fn vague(lines: &[Said]) -> Option<String> {
+    const FOG: [&str; 30] = [
+        "silencio", "verdad", "mentira", "mentiras", "pasado", "sombra", "sombras", "memoria", "olvido", "olvidar", "precio", "costo", "peso", "culpa", "destino", "tiempo", "miedo", "secreto", "secretos", "cenizas", "ceniza", "cicatrices",
+        "viento", "vacio", "eternidad", "alma", "duda", "supervivencia", "justicia", "historias",
+    ];
+    // a sentence about something definite has a number, a question, somebody or "me/te/le/mi/tu"
+    const REAL: [&str; 26] = ["me", "te", "le", "mi", "tu", "su", "mis", "tus", "usted", "yo", "firma", "firmaste", "papeles", "escritura", "banco", "plata", "dinero", "hija", "hijo", "padre", "madre", "hermana", "hermano", "carta", "foto", "llave"];
+    let foggy: Vec<&Said> = lines
+        .iter()
+        .filter(|l| {
+            let p = plain(&l.texto);
+            let w: Vec<&str> = p.split_whitespace().collect();
+            w.iter().any(|x| FOG.contains(x)) && !w.iter().any(|x| REAL.contains(x) || x.chars().any(|c| c.is_ascii_digit()))
+        })
+        .collect();
+    (foggy.len() >= 4 && foggy.len() * 5 > lines.len()).then(|| foggy.iter().take(3).map(|l| format!("«{}»", l.texto)).collect::<Vec<_>>().join(", "))
+}
+
 /// A line that tells what happens ("Leo intenta comprar un mouse…") or a note for the network,
 /// where a character should be talking.
 fn is_direction(line: &str, what: &str, ends: &str, names: &[String]) -> bool {
@@ -868,6 +897,9 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         if speakers.len() < 2 {
             bad.push("solo habla una persona".into());
         }
+        if let Some(f) = vague(&lines) {
+            bad.push(format!("demasiadas frases bonitas que no dicen nada ({f}): cámbialas por cosas concretas de la historia (objetos, nombres, cantidades, órdenes, preguntas directas)"));
+        }
         if again.len() > 2 {
             bad.push(format!("repite lo que ya se dijo antes («{}»): la historia tiene que avanzar", again[0]));
         }
@@ -900,6 +932,13 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
 #[cfg(test)]
 mod kind_tests {
     use super::true_kind;
+
+    #[test]
+    fn deep_sentences_that_say_nothing_are_noticed() {
+        let say = |v: &[&str]| v.iter().map(|t| super::Said { texto: t.to_string(), ..Default::default() }).collect::<Vec<_>>();
+        assert!(super::vague(&say(&["Hay un peso en el aire.", "Y de los secretos.", "El silencio también cansa.", "El tiempo no borra lo que se hizo.", "¿Vivos o esperando algo?", "Es la luz de la duda."])).is_some());
+        assert!(super::vague(&say(&["¿Quién la contrató?", "Yo. Necesitábamos manos para la cosecha.", "Pídale los papeles. Hoy.", "Dime la verdad: ¿tú firmaste la venta?", "No tengo tiempo para esto, Mateo."])).is_none());
+    }
 
     #[test]
     fn a_known_name_decides_who_it_is() {

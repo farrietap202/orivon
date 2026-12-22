@@ -350,21 +350,22 @@ fn bible_text(title: &str, b: &Bible) -> String {
 
 fn act_line(l: &Said, who: usize) -> Line {
     let ok = |v: &str, list: &[&str], d: &str| if list.contains(&v) { v.to_string() } else { d.to_string() };
-    Line { who, text: l.texto.clone(), mood: ok(&l.cara, &toon::MOODS, "normal"), pose: ok(&l.gesto, &toon::POSES, "caidos"), react: if l.golpe { "sorpresa".into() } else { "normal".into() }, object: String::new(), hit: l.golpe }
+    let mut pose = ok(&l.gesto, &toon::POSES, "caidos");
+    // face to face nobody talks on the phone
+    let said = crate::comedy::plain(&l.texto);
+    if pose == "telefono" && !["alo", "llama", "telefono", "celular", "colg", "cuelg"].iter().any(|w| said.contains(w)) {
+        pose = "cruzados".into();
+    }
+    Line { who, text: l.texto.clone(), mood: ok(&l.cara, &toon::MOODS, "normal"), pose, react: if l.golpe { "sorpresa".into() } else { "normal".into() }, object: String::new(), hit: l.golpe }
 }
 
-/// Writes and films one chapter.
-pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -> Result<ProductionProject> {
-    let nov = get(db, novel_id).ok_or_else(|| anyhow::anyhow!("La novela no existe"))?;
+/// The chapter written and ready to be filmed, and how it ended (for the summary).
+async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<(Play, String, Outline)> {
+    let novel_id = nov.id.as_str();
     let b = &nov.bible;
     let mut o = b.outline.get(n - 1).cloned().ok_or_else(|| anyhow::anyhow!("Ese capítulo no existe"))?;
     o.hook = seen_hook(&o.hook, &o.what);
     let o = &o;
-    let _wide = crate::canvas::Wide::start(true);
-    if crate::visuals::get_config(db).local_ai_enabled {
-        crate::visuals::ensure_image_engine(ws).await;
-    }
-    crate::tuning::load(db);
     crate::operation::set_title(&format!("{} · Capítulo {n}: {}", nov.title, o.title));
     crate::operation::stage("Novela", &format!("Dividiendo el capítulo {n} en escenas"));
     let names: Vec<String> = b.characters.iter().map(|c| c.name.clone()).collect();
@@ -432,7 +433,7 @@ pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -
                 what: format!("en {} ({}). {}", e["lugar"].as_str().unwrap_or(""), e["momento"].as_str().unwrap_or(""), e["que_pasa"].as_str().unwrap_or("")),
                 ends: if i + 1 == escenas.len() { o.hook.clone() } else { e["termina"].as_str().unwrap_or("").into() },
                 here: &here,
-                rule: "Es drama: marca \"golpe\": true solo en las 2 o 3 frases que cambian la escena. Nadie dice en voz alta lo que siente si puede esconderlo. No revelen la verdad antes de tiempo.",
+                rule: "Es drama: marca \"golpe\": true solo en las 2 o 3 frases que cambian la escena. Alguien quiere algo concreto de otro y se lo pide, se lo niega o se lo quita. Al terminar la escena, algo cambió y el público puede contarlo en una frase. Cosas y hechos, no reflexiones. No revelen la verdad completa antes de tiempo, pero sí una pista clara.",
                 words: (105, 150),
             },
             false,
@@ -477,6 +478,18 @@ pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -
         seed: 1000 + n as u64,
         ..Default::default()
     };
+    Ok((p, so_far, o.clone()))
+}
+
+/// Writes and films one chapter.
+pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -> Result<ProductionProject> {
+    let nov = get(db, novel_id).ok_or_else(|| anyhow::anyhow!("La novela no existe"))?;
+    let _wide = crate::canvas::Wide::start(true);
+    if crate::visuals::get_config(db).local_ai_enabled {
+        crate::visuals::ensure_image_engine(ws).await;
+    }
+    crate::tuning::load(db);
+    let (p, so_far, o) = write_chapter(db, ws, &nov, n).await?;
     let mut film = p.clone();
     // the project carries the chapter in its title; on screen the title is the novel's
     film.title = nov.title.clone();
@@ -537,6 +550,19 @@ pub fn reopen(db: &DbPool, novel_id: &str, n: i64) {
 #[cfg(test)]
 mod concept_tests {
     use super::*;
+
+    /// Writes a chapter of a novel of a real data folder without filming it (needs Ollama):
+    /// ORIVON_TEST_DATA=<folder> cargo test -p orivon-core --lib real_chapter -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_chapter() {
+        let ws = std::path::PathBuf::from(std::env::var("ORIVON_TEST_DATA").unwrap());
+        let db = crate::db::open_database(&ws.join("orivon.db")).unwrap();
+        crate::local_llm::refresh_writer(false).await;
+        let nov = current(&db).unwrap();
+        let (p, _, o) = write_chapter(&db, &ws, &nov, 1).await.unwrap();
+        println!("{} · {} >> {}\n{}", nov.title, o.title, o.hook, p.text());
+    }
 
     #[test]
     fn a_chapter_ends_in_something_seen() {

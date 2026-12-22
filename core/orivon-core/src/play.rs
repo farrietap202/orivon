@@ -742,7 +742,7 @@ pub fn thumbnail(p: &Play, sets: &[Option<PathBuf>], out: &Path) -> Result<()> {
         }
     }
     if let Some(who) = two.first() {
-        let act = Act { mood: moods[0], pose: "caidos", mouth: Some(Mouth::Wide), look: 0.0, blink: false, energy: 0.0, t: 0.4, full: false };
+        let act = Act { mood: moods[0], pose: "caidos", mouth: Some(if p.kind == "novela" { Mouth::Round } else { Mouth::Wide }), look: 0.0, blink: false, energy: 0.0, t: 0.4, full: false };
         toon::draw(&mut pix, &p.cast[*who], &act, 850.0, 330.0, 0.98, true);
     }
     let words = if p.thumb.trim().is_empty() { p.title.as_str() } else { p.thumb.trim() };
