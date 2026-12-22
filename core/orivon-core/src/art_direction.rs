@@ -423,7 +423,7 @@ pub fn illustration_prompt(look: &Look, scene: &str, index: usize, second_shot: 
         "poster" => "main subject centred, some empty space at the very top",
         _ => "main subject centred, simple uncluttered top area",
     };
-    let same = if has_hero { " The character looks exactly the same in every picture of the series: same head, same hair, same clothes in the same colours." } else { "" };
+    let same = if has_hero { " The character looks exactly the same in every picture of the series: same head, same hair, same clothes in the same colours. It appears only once in the picture, never two copies of it." } else { "" };
     format!("{}. {shot}: {what}.{same} Setting: {}. Colours of the scenery: {colours}. Vertical 9:16 frame, {place}. Full-bleed artwork filling the whole frame edge to edge, no border, no margin, no frame. Wordless picture without any writing, no text, no letters, no logos, no watermark.", st.prompt, look.world)
 }
 
