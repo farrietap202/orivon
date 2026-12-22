@@ -1,13 +1,13 @@
 ---
 name: biblia-sketches
-description: "Biblia de estilo para sketches cómicos animados de 62 a 95 segundos en vertical (y episodios horizontales para YouTube): dos a cuatro personajes de caricatura dialogan, sin narrador, con un golpe de humor cada 6 a 9 segundos, escalada y un remate que cambia todo. Dibujo, ritmo y actuación medidos cuadro a cuadro sobre 7 videos de referencia; la duración y la escalada se ampliaron para retener más y poder monetizar. Úsala para escribir, dibujar, montar o auditar sketches, chistes animados y diálogos para Reels, TikTok y YouTube."
+description: "Biblia de estilo para sketches cómicos animados de 62 a 88 segundos en vertical (y episodios horizontales para YouTube): dos a cuatro personajes de caricatura dialogan, sin narrador, con un golpe de humor cada 6 a 9 segundos, escalada y un remate que cambia todo. Dibujo, ritmo y actuación medidos cuadro a cuadro sobre 7 videos de referencia; la duración y la escalada se ampliaron para retener más y poder monetizar. Úsala para escribir, dibujar, montar o auditar sketches, chistes animados y diálogos para Reels, TikTok y YouTube."
 metadata:
   version: "2.0"
 ---
 
 # Biblia de sketches animados
 
-Formato: **diálogo de dos a cuatro personajes, 62–95 s, sin narrador y sin CTA**. Una situación que todos han vivido, que se va enredando, y un remate que cambia el sentido de lo anterior.
+Formato: **diálogo de dos a cuatro personajes, 62–88 s, sin narrador y sin CTA**. Una situación que todos han vivido, que se va enredando, y un remate que cambia el sentido de lo anterior.
 
 ## Lo que lo hace funcionar (en orden de importancia)
 

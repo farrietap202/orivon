@@ -199,8 +199,20 @@ pub fn skill_audit(project: &crate::production::ProductionProject, sk: &crate::s
     };
     let total = if metrics.duration > 0.0 { metrics.duration } else { spans.last().map(|s| s.2).unwrap_or(0.0) };
     let timed = retime(&parsed, &spans, total);
-    let t = &sk.targets;
+    // The ranges come from fast human narrators in 60 s reels. A cloned voice has its own natural pace
+    // and the videos now pass the minute, so those two are judged for what they are.
+    let mut own = sk.targets.clone();
+    if project.timeline["audio_mix_report"]["tts_engine"].as_str().is_some_and(|e| e.starts_with("clone")) {
+        for k in ["ppm_total", "palabras_por_60s"] {
+            own["guion"][k]["min"] = json!(126.0);
+        }
+    }
+    own["guion"]["item_dur_s"]["max"] = json!(18.0);
+    let t = &own;
     let mut rep = check(&timed, t);
+    if total > 0.0 && metrics.duration > 0.0 {
+        rep.checks.push(rng(Some(total), &json!({ "objetivo": 70.0, "min": 61.0, "max": 90.0 }), "Duración para poder cobrar", "s"));
+    }
     // what only the rendered episode can tell
     let first_word = windows.first().map(|w| w.0);
     rep.checks.push(rng(first_word, &json!({"objetivo": 0.0, "min": 0.0, "max": 0.3}), "Primera palabra", "s"));
@@ -267,10 +279,12 @@ fn fix_for(c: &crate::skill_check::Check) -> Option<String> {
     Some(match c.metric.as_str() {
         "Palabras por minuto (total)" | "Palabras escaladas a 60 s" if low => "Sube el ritmo: guiones de 175–200 palabras para 60 s, sin pausas largas (nunca aceleres la voz: se deja de entender)".into(),
         "Palabras por minuto (total)" | "Palabras escaladas a 60 s" => "Baja el ritmo: recorta el guion a 175–200 palabras para 60 s".into(),
+        "Duración para poder cobrar" if low => "El video debe pasar de 61 s (TikTok solo paga desde el minuto): añade una frase con un ejemplo a cada ítem".into(),
+        "Duración para poder cobrar" => "El video debe durar menos de 90 s (tope de Facebook): quita la frase más débil de cada ítem".into(),
         "Duración del gancho" | "Palabras del gancho" => "El gancho debe durar 3,5–4,8 s: una sola frase de 12–15 palabras que diga cuántos ítems vienen o qué se gana".into(),
         "Inicio del CTA" => "Coloca el CTA entre el 85 % y el 94 % del video, justo antes del remate".into(),
         "Duración del CTA" => "El CTA dura 2,4–4,8 s: una frase de 10–13 palabras".into(),
-        "Duración media de ítem" => "Cada ítem debe durar 9–12 s: anuncio + problema + solución con nombre propio + beneficio".into(),
+        "Duración media de ítem" => "Cada ítem debe durar 9–18 s: anuncio + problema + solución con nombre propio + beneficio".into(),
         "Re-gancho" => "Pon el re-gancho («Pero espera…», «Letra pequeña:») entre el 65 % y el 80 % del video".into(),
         "Palabras por oración" => "Frases más cortas: 7–13 palabras, con punto en vez de comas encadenadas".into(),
         "Pausas de más de 0,5 s" => "Voz continua: ninguna pausa de más de medio segundo".into(),

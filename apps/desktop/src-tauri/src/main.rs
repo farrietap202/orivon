@@ -17,7 +17,6 @@ fn get_local_token(state: tauri::State<'_, LocalToken>) -> String {
 fn get_orivon_status() -> serde_json::Value {
     serde_json::json!({
         "platform": "Orivon",
-        "media_brand": "Vórtica",
         "api_url": "http://127.0.0.1:47821"
     })
 }

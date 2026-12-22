@@ -35,7 +35,7 @@ pub struct VisualsConfig {
     pub nasa_enabled: bool,
     pub commons_enabled: bool,
     pub pexels_photos_enabled: bool,
-    /// Subtle Vórtica colour grade + vignette on every still.
+    /// Subtle colour grade of the channel + vignette on every still.
     pub brand_grade: bool,
     pub ai_steps: u32,
     pub max_images_per_video: u32,
@@ -481,7 +481,50 @@ pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, s
 pub async fn generate_illustration(ws: &Path, look: &crate::art_direction::Look, prompt: &str, index: usize, second_shot: bool, out: &Path, steps: u32, vram_mb: u64) -> Result<()> {
     let full = crate::art_direction::illustration_prompt(look, prompt, index, second_shot);
     let seed = look.seed % 1_000_000 + index as u64 * 31 + second_shot as u64 * 7;
-    run_sd(ws, &full, out, seed, steps, vram_mb).await
+    // the model sometimes answers with a page of stacked panels: another seed usually draws one scene
+    for attempt in 0..3 {
+        run_sd(ws, &full, out, seed + attempt * 9973, steps, vram_mb).await?;
+        if !is_split(out) || stop_drawing() {
+            break;
+        }
+        tracing::info!("imagen {index}: salió partida en viñetas, se dibuja otra vez");
+    }
+    Ok(())
+}
+
+/// A picture made of stacked panels has a hard line from side to side in its middle zone.
+pub(crate) fn is_split(path: &Path) -> bool {
+    let Ok(p) = tiny_skia::Pixmap::load_png(path) else { return false };
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    const N: usize = 240;
+    if w < N || h < N {
+        return false;
+    }
+    let data = p.data();
+    // average colour of every cell of a 240 × 240 grid
+    let mut small = vec![[0i32; 3]; N * N];
+    for y in 0..N {
+        for x in 0..N {
+            let (x0, x1, y0, y1) = (x * w / N, (x + 1) * w / N, y * h / N, (y + 1) * h / N);
+            let mut sum = [0i32; 3];
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    let k = (yy * w + xx) * 4;
+                    for c in 0..3 {
+                        sum[c] += data[k + c] as i32;
+                    }
+                }
+            }
+            let n = ((x1 - x0) * (y1 - y0)).max(1) as i32;
+            small[y * N + x] = sum.map(|s| s / n);
+        }
+    }
+    let differs = |a: [i32; 3], b: [i32; 3]| (0..3).any(|c| (a[c] - b[c]).abs() > 22);
+    (N * 3 / 10..N * 7 / 10).any(|k| {
+        let across = (0..N).filter(|i| differs(small[(k + 1) * N + i], small[(k - 1) * N + i])).count();
+        let down = (0..N).filter(|i| differs(small[i * N + k + 1], small[i * N + k - 1])).count();
+        across.max(down) * 100 > N * 93
+    })
 }
 
 /// How long one picture may take. With everything in VRAM it is ~10 s; far beyond that the card
@@ -974,7 +1017,7 @@ pub fn compose_filter(src_w: u32, src_h: u32, w: u32, h: u32, grade: bool) -> St
         )
     };
     if grade {
-        // Lift contrast a touch, warm highlights / violet shadows (Vórtica palette), soft vignette.
+        // Lift contrast a touch, warm highlights / violet shadows (house palette), soft vignette.
         format!("{base},eq=contrast=1.06:saturation=1.08,colorbalance=rs=-0.03:bs=0.05:rh=0.04:bh=-0.02,vignette=PI/5,format=rgb24")
     } else {
         format!("{base},format=rgb24")
@@ -1675,5 +1718,32 @@ mod tests {
     fn credits_are_extracted() {
         let s = serde_json::json!({"kling": ["image: scene 1 foto", "credit: Foto: Ana (Pexels)", "stock: x"]});
         assert_eq!(credits_from_script(&s), vec!["Foto: Ana (Pexels)".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    #[test]
+    fn stacked_panels_are_told_from_one_scene() {
+        let dir = std::env::temp_dir().join(format!("orivon_split_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let draw = |name: &str, seam: bool| {
+            let mut p = tiny_skia::Pixmap::new(480, 480).unwrap();
+            for y in 0..480usize {
+                for x in 0..480usize {
+                    let v = if seam && y >= 240 { 40 } else { (120 + y / 8) as u8 };
+                    // one scene: a table edge that only crosses part of the picture
+                    let v = if !seam && y >= 240 && x < 300 { 40 } else { v };
+                    let k = (y * 480 + x) * 4;
+                    p.data_mut()[k..k + 4].copy_from_slice(&[v, v, v, 255]);
+                }
+            }
+            let f = dir.join(name);
+            p.save_png(&f).unwrap();
+            f
+        };
+        assert!(super::is_split(&draw("a.png", true)));
+        assert!(!super::is_split(&draw("b.png", false)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -13,3 +13,9 @@ html, body { background: var(--bg); -webkit-tap-highlight-color: transparent; }
 .phone-toast { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 90; padding: 12px 14px; border-radius: 10px; font-size: 14px; color: #fff; background: #334155; }
 .phone-toast.ok { background: #15803d; }
 .phone-toast.err { background: #b91c1c; }
+/* WebViews older than Chrome 84 do not know "gap" in flex rows */
+@supports not (aspect-ratio: 1) {
+  .cal-head > * + *, .cal-switch > * + *, .cal-nav > * + *, .cal-day > header > * + *, .cal-line > * + *, .cal-line i > * + *,
+  .cal-meta > * + *, .cal-posts > div > * + *, .niche-now > * + *, .lib-bar > * + *, .lib-groups > * + *, .radar-ch > * + *,
+  .brand-card > * + *, .phone-top > * + * { margin-left: 7px; }
+}

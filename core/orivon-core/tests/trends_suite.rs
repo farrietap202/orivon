@@ -74,7 +74,7 @@ fn test_scoring_and_topic_selection() {
     assert!(trends::take_next_topic(&pool).unwrap().is_none());
 
     // The charter reaches the agents' context.
-    assert!(trends::charter_text(&pool).contains("Espacio y Cosmos"));
+    assert!(trends::charter_text(&pool).contains("Humor de la vida diaria"));
 }
 
 /// Opt-in: real Google Trends + Wikipedia, proposals by whatever brain provider answers (local Ollama here).

@@ -327,7 +327,7 @@ pub struct Theme {
     pub card: [u8; 3],
     /// Ken Burns style drift. Style bibles that forbid slow zooms turn it off.
     pub slow_zoom: bool,
-    /// Burned-in signature (e.g. "@vortica"), drawn at the bottom by the captions layer.
+    /// Burned-in signature (e.g. "@canal"), drawn at the bottom by the captions layer.
     pub signature: String,
     /// Caption colours (RGB): words and the highlighted (active) word.
     pub caption_text: [u8; 3],

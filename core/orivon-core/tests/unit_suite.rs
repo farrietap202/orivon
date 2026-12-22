@@ -71,6 +71,7 @@ fn test_quality_fallback_reserve_after_max_regens() {
     .unwrap();
     // Break MP4 path & simulate 2 prior regenerations -> triggers reserve fallback
     proj.video_16_9_path = Some(dir.path().join("missing.mp4").to_string_lossy().to_string());
+    proj.video_9_16_path = None;
     proj.regen_count = 2;
     let qa = quality::evaluate_project(&pool, &proj, true, 85.0).unwrap();
     assert_eq!(qa.verdict, "fallback_reserve");

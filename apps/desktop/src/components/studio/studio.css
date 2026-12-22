@@ -13,6 +13,7 @@
 .niche-list > button.on { border-color: #ffb400; }
 .cal-settings { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); align-items: end; }
 .cal-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.cal-field textarea { font: inherit; font-size: 13px; color: var(--text); }
 .cal-field small { font-size: 11.5px; }
 .cal-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cal-empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 28px 16px; }

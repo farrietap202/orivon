@@ -180,7 +180,7 @@ pub fn strip_directions(voz: &str) -> String {
             _ => {}
         }
     }
-    // "@vortica" on its own is the logo of the last shot, not something to read aloud
+    // "@canal" on its own is the logo of the last shot, not something to read aloud
     let handle = |s: &str| s.trim().starts_with('@') && s.split_whitespace().count() <= 2;
     let kept: Vec<String> = sentences(&flat).into_iter().filter(|s| !is_direction(s) && !handle(s)).collect();
     kept.join(" ")
@@ -348,7 +348,7 @@ pub fn same_sentence(a: &str, b: &str) -> bool {
 }
 
 /// How many spoken sentences each block takes (~12 words each) in a 60 s reel of ~175 words.
-pub fn sentence_plan(script: &ParsedScript) -> Vec<usize> {
+pub fn sentence_plan(script: &ParsedScript, told: usize) -> Vec<usize> {
     let n = count_items(script).max(1);
     let mut item = 0;
     script
@@ -357,7 +357,7 @@ pub fn sentence_plan(script: &ParsedScript) -> Vec<usize> {
         .map(|b| match kind_of(&b.name) {
             "item" => {
                 item += 1;
-                (10 / n + usize::from(item <= 10 % n)).clamp(1, 3)
+                (told / n + usize::from(item <= told % n)).clamp(1, 5)
             }
             "giro" => 2,
             _ => 1,
@@ -409,7 +409,9 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
             h.voz = ws.join(" ");
         }
     }
-    let noun = low.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
+    let noun_in = |t: &str| t.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
+    // "Aquí tienes 3 razones…" is followed by "Razón uno", not by "Paso uno"
+    let noun = noun_in(&low).or_else(|| script.blocks.first().and_then(|b| noun_in(&b.voz.to_lowercase())));
     // the same word for every item, counted in order ("Paso tres" cannot open item 1)
     let mut same: Option<String> = noun.map(String::from);
     let mut item = 0;
@@ -975,6 +977,9 @@ mod tests {
         let mut m = ParsedScript { blocks: vec![step("ÍTEM 1", "Paso tres: cierra la puerta."), step("ÍTEM 2", "Número dos: deja enfriar."), step("ÍTEM 3", "Paso tres: limpia la rejilla.")], ..Default::default() };
         align_items("¿Sabías que tu nevera gasta más?", &mut m);
         assert_eq!(m.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>(), ["Paso uno: cierra la puerta.", "Paso dos: deja enfriar.", "Paso tres: limpia la rejilla."]);
+        let mut r = ParsedScript { blocks: vec![step("GANCHO", "Aquí tienes 2 razones para dormir."), step("ÍTEM 1", "Paso uno: descansas."), step("ÍTEM 2", "Paso dos: piensas.")], ..Default::default() };
+        align_items("Por qué dormir", &mut r);
+        assert_eq!(r.blocks[2].voz, "Razón dos: piensas.");
         let named = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ..Default::default() };
         let mut h = ParsedScript { blocks: vec![named("GANCHO", "Nunca pidas vacaciones sin saber estas tres cosas."), named("ÍTEM 1", "a"), named("ÍTEM 2", "b"), named("ÍTEM 3", "c"), named("ÍTEM 4", "d")], ..Default::default() };
         align_items("Lo que tu jefe piensa", &mut h);
@@ -1095,11 +1100,11 @@ CHEQUEO: palabras=…";
         assert_eq!(strip_directions("Ser puntual es la clave. @vortica"), "Ser puntual es la clave.");
         let b = |n: &str| Block { name: n.into(), ..Default::default() };
         let mut s = ParsedScript { blocks: vec![b("GANCHO"), b("ÍTEM 1"), b("ÍTEM 2"), b("ÍTEM 3"), b("ÍTEM 4"), b("ÍTEM 5"), b("GIRO"), b("CTA")], ..Default::default() };
-        assert_eq!(sentence_plan(&s), [1, 2, 2, 2, 2, 2, 2, 1]);
+        assert_eq!(sentence_plan(&s, 13), [1, 3, 3, 3, 2, 2, 2, 1]);
         s.blocks.drain(4..6);
-        assert_eq!(sentence_plan(&s), [1, 3, 3, 3, 2, 1]);
+        assert_eq!(sentence_plan(&s, 13), [1, 5, 4, 4, 2, 1]);
         s.blocks.insert(1, b("ÍTEM 4"));
-        assert_eq!(sentence_plan(&s), [1, 3, 3, 2, 2, 2, 1]);
+        assert_eq!(sentence_plan(&s, 13), [1, 4, 3, 3, 3, 2, 1]);
         let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(join_sentences(&v(&["Error uno: cargas toda la noche.", "Desconéctalo al ochenta"])).unwrap(), "Error uno: cargas toda la noche. Desconéctalo al ochenta.");
         assert!(join_sentences(&v(&["Una frase bien escrita.", ""])).is_none());

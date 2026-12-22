@@ -235,7 +235,14 @@ fn area_name(a: &str) -> String {
         "text" => "subtítulos y texto",
         "hook" => "gancho",
         "script" | "guion" => "guion",
-        "general" => "la casa",
+        "language" => "lenguaje",
+        "structure" => "estructura",
+        "pacing" | "rhythm" => "ritmo",
+        "topic" | "topics" => "temas",
+        "tone" => "tono",
+        "cta" | "ending" => "final",
+        "humor" | "comedy" => "humor",
+        "general" | "" => "la casa",
         o => o,
     }
     .to_string()

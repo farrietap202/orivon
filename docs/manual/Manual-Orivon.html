@@ -17,7 +17,7 @@
   th { background: #0b1020; color: #fff; text-align: left; padding: 5px 7px; }
   td { border-bottom: 1px solid #e3e6ee; padding: 5px 7px; vertical-align: top; }
   code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; font-family: Consolas, monospace; font-size: 9.5pt; }
-  .cover { background: linear-gradient(135deg, #0b1020, #1e1b4b 60%, #3b0764); color: #fff; border-radius: 14px; padding: 26px 28px; margin-bottom: 14px; }
+  .cover { background: linear-gradient(135deg, #4a35ff, #1b0b8f); color: #fff; border-radius: 14px; padding: 26px 28px; margin-bottom: 14px; }
   .cover h1 { color: #fff; }
   .cover p { color: #cbd5e1; margin: 2px 0; }
   .tag { display: inline-block; background: #f59e0b; color: #111; border-radius: 999px; padding: 2px 10px; font-size: 9pt; font-weight: 700; margin-top: 8px; }
@@ -39,17 +39,17 @@
 <div class="cover">
   <h1>Orivon — Manual de uso</h1>
   <p>Tu empresa de agentes de IA que crea videos y los publica en redes de forma autónoma.</p>
-  <p>Canal: <b>Vórtica</b> · Versión 0.4.0 · Windows, Mac y Android</p>
+  <p>Canal: <b>Tuanimados</b> · Versión 0.5.0 · Windows, Mac y Android</p>
   <span class="tag">Guía rápida y completa</span>
 </div>
 
 <h2>1. Qué hace Orivon en una frase</h2>
-<p>Un equipo de 37 agentes (estrategia, guion, arte, voz, edición, calidad y publicación) trabaja en tu PC con IA local: busca tendencias, elige temas, escribe el guion, genera imágenes y animación, narra (con tu voz si quieres), monta el video, lo revisa con auditores de calidad y lo programa en YouTube, TikTok e Instagram/Facebook. Tú apruebas, calificas y decides el rumbo.</p>
+<p>Enciendes la PC y el equipo trabaja solo: planea la semana (3 videos al día por red), estudia qué videos se hacen virales, escribe, dibuja, anima, habla con tu voz, revisa la calidad y deja todo programado en YouTube, TikTok, Instagram y Facebook. Al terminar la semana analiza cómo le fue y planea la siguiente. Tú miras el calendario, quitas lo que no te guste y calificas.</p>
 
 <table>
   <tr><th>Pieza</th><th>Qué es</th><th>Dónde corre</th></tr>
   <tr><td><b>App de escritorio</b></td><td>El cerebro y la fábrica: produce, revisa y publica.</td><td>Tu PC (Windows o Mac)</td></tr>
-  <tr><td><b>App Android (CEO Remote)</b></td><td>Control remoto: ver la oficina, operar, detener, aprobar y calificar.</td><td>Tu celular</td></tr>
+  <tr><td><b>App Android (CEO Remote)</b></td><td>Las mismas pantallas de la PC: calendario, novelas, biblioteca, decisiones y ajustes.</td><td>Tu celular</td></tr>
   <tr><td><b>IA local (Ollama)</b></td><td>Dos modelos gratis y privados: <b>Gemma 4</b> escribe, critica y aprende; <b>Qwen 3.5</b> mira los videos.</td><td>Tu tarjeta gráfica</td></tr>
   <tr><td><b>Claude / Gemini</b> (opcional)</td><td>Cerebros externos más potentes para guion, crítica y estrategia.</td><td>Tu suscripción / clave</td></tr>
 </table>
@@ -72,24 +72,45 @@
   <li><b>Celular.</b> En la PC abre <i>Centro de Seguridad → Vincular celular</i> y escanea el QR con la app Android (misma red Wi-Fi).</li>
 </ol>
 
-<h2>4. Las pantallas, en breve</h2>
+<h2>4. El calendario: el centro de todo</h2>
+<ol class="steps">
+  <li>Abre <b>Calendario</b> y pulsa <b>Trabajar solo</b>. Desde ahí el equipo planea 7 días y hace los videos uno tras otro, siempre que la PC esté encendida.</li>
+  <li>Cada día tiene <b>3 videos verticales</b> (TikTok, Instagram y Facebook) y <b>3 horizontales</b> para YouTube. Cantidad, horas y duración se cambian en <b>Ajustes</b>.</li>
+  <li><b>Toca un video</b> para verlo, leer la idea, cambiarle el tema (si aún no se hace), ponerle estrellas o <b>Quitar del calendario</b>. Si lo quitas, se cancela en todas las redes y el equipo hace otro para ese lugar.</li>
+  <li>Cuando la semana está hecha, el equipo la <b>analiza</b> (notas, estrellas, comentarios y vistas), escribe qué funcionó y qué falló, y planea la siguiente. El resumen queda abajo del calendario.</li>
+</ol>
 <table>
-  <tr><th>Pantalla</th><th>Para qué sirve</th></tr>
-  <tr><td>Oficina</td><td>La empresa en vista isométrica de 3 pisos: ves a cada agente trabajar. Clic en un agente = su ficha.</td></tr>
-  <tr><td>Panel CEO</td><td>Estado general, episodios por día y actualización.</td></tr><tr><td>Centro de Hardware</td><td>GPU, modelos y carpeta de datos (almacenamiento).</td></tr><tr><td>Centro de Seguridad</td><td>Vincular el celular (QR), parada de emergencia y registro de auditoría.</td></tr>
-  <tr><td><b>Modo prueba</b></td><td>Entrenamiento: producir sin publicar, auditar, comparar nichos y calificar (sección 6).</td></tr>
-  <tr><td><b>Skills</b></td><td>Tus biblias de estilo: cuáles se turnan para hacer los videos, sus versiones mejoradas y un validador de guiones (sección 6b).</td></tr>
-  <tr><td>Estudio / Calendario</td><td>Episodios producidos y la programación de publicaciones.</td></tr>
-  <tr><td>Laboratorio analítico</td><td>Todos los episodios con QA, auditores, tus estrellas, vistas y likes; ranking de nichos.</td></tr>
-  <tr><td>Tendencias</td><td>Señales de Google Trends, Wikipedia y YouTube; botón <b>Elegir nicho viral con IA</b>.</td></tr>
-  <tr><td>Calidad de video</td><td>Voz, tu voz clonada, estilo de animación, guía de estilo, imágenes, música y subtítulos.</td></tr>
-  <tr><td>Publicación</td><td>Conectar redes, cola de publicaciones, horarios y aprobación.</td></tr>
-  <tr><td>Cerebro IA</td><td>Qué IA hace cada tarea: local, Claude, Gemini, Kling (sección 5).</td></tr>
-  <tr><td><b>Aprendizaje</b></td><td>Si los videos mejoran, qué cambió por tus comentarios o los auditores, y si ayudó (sección 6c).</td></tr><tr><td>Evolución</td><td>Versiones de las skills que compiten y reglas ya comprobadas.</td></tr>
-  <tr><td>Aprobaciones</td><td>Todo lo que espera tu decisión: publicaciones, autorizaciones y episodios por calificar.</td></tr>
+  <tr><th>Color</th><th>Qué significa</th></tr>
+  <tr><td>Por hacer / Haciéndose</td><td>Idea lista / el equipo está trabajando en ese video.</td></tr>
+  <tr><td>Listo</td><td>Hecho y programado en las redes conectadas.</td></tr>
+  <tr><td>Publicado</td><td>Ya salió.</td></tr>
+  <tr><td>Con fallas / No se hizo</td><td>No pasó la calidad o la PC estuvo apagada a esa hora.</td></tr>
 </table>
 
-<h2 class="pb">5. Usar Claude junto a la IA local (paso a paso)</h2>
+<h3>Novelas</h3>
+<p>Con la casilla <b>Novelas</b> encendida, el equipo escribe una novela animada de <b>15 capítulos con inicio y final</b> y saca uno al día en YouTube, en horizontal. Las demás redes siguen con sus videos. Apagada, YouTube tiene solo videos. En la pantalla <i>Novelas</i> puedes escribir de qué quieres la próxima, ver los capítulos o cancelarla.</p>
+
+<h3>Nicho</h3>
+<p>En el calendario, <b>Nicho</b> deja elegir uno de los que exploró la IA (o escribir el tuyo): desde ese momento todo es sobre eso. <b>Cualquier nicho</b> devuelve la decisión a la IA.</p>
+
+<h3>Radar de videos virales</h3>
+<p>En <i>Tendencias</i>, la IA mira qué videos de tus canales de referencia tuvieron muchas más vistas de lo normal, entiende por qué y usa la fórmula con ideas propias. No copia el video: las redes no pagan contenido copiado. Puedes agregar canales pegando su enlace.</p>
+
+<h3>Biblioteca de conocimiento</h3>
+<p>Cada punto es algo que la empresa aprendió: reglas, episodios, fórmulas virales y ajustes probados. <b>Arrastra los puntos, acerca con la rueda, y pasa el mouse</b> (o toca, en el celular) para leer qué es y de dónde salió. También está dentro de la Oficina, en el panel de la derecha.</p>
+
+<h3>Las demás pantallas</h3>
+<table>
+  <tr><td>Oficina · Panel CEO</td><td>La empresa en vivo y el estado general.</td></tr>
+  <tr><td>Aprobaciones</td><td>Lo que espera tu decisión y los episodios por calificar.</td></tr>
+  <tr><td>Publicación</td><td>Nombre del canal, conectar redes, cola y forma de publicar.</td></tr>
+  <tr><td>Modo prueba · Skills</td><td>Entrenar sin publicar y elegir los estilos de video.</td></tr>
+  <tr><td>Laboratorio · Tendencias · Aprendizaje</td><td>Resultados, de qué habla la gente y qué cambió la IA.</td></tr>
+  <tr><td>Calidad de video</td><td>Tu voz, las voces de los personajes, música, subtítulos e imágenes.</td></tr>
+  <tr><td>Cerebro IA · Hardware · Seguridad</td><td>Quién piensa cada tarea, tarjeta gráfica, carpeta de datos y celular.</td></tr>
+</table>
+
+<h2>5. Usar Claude junto a la IA local (paso a paso)</h2>
 <p>Claude trabaja con <b>tu suscripción Pro/Max</b> a través de Claude Code (el programa oficial de Anthropic). No necesita clave de API ni cobra por uso: consume el límite de tu plan.</p>
 <ol class="steps">
   <li><b>Instala Claude Code</b> (si la app dice “No instalado”). En PowerShell: <code>winget install Anthropic.ClaudeCode</code></li>
@@ -118,7 +139,7 @@
   <li>Pulsa <b>🧪 Modo prueba</b>. Cambia a <b>“Ejecutando modo prueba · ronda N”</b> con el nicho y la etapa actual.</li>
   <li>En cada ronda el equipo: propone nichos virales → elige uno → crea un título con gancho → produce el video completo con la skill a la que le toca → <b>7 auditores</b> lo revisan → el equipo aprende de sus notas.</li>
   <li>Califica los episodios con <b>1 a 5 estrellas</b> y un comentario (en la PC o en el celular). Tu calificación es la señal que más pesa.</li>
-  <li>En <b>Nichos explorados</b> ves cuál rinde mejor. Cuando te convenza, pulsa <b>Usar en el canal</b>.</li>
+  <li>En <b>Nichos explorados</b> ves cuál rinde mejor. Cuando uno te convenza, pulsa <b>Usar en el canal</b> y todo será sobre ese nicho.</li>
   <li>Pulsa <b>■ Detener modo prueba</b> cuando quieras. También lo detiene “Detener todo”.</li>
 </ol>
 <table>
@@ -133,12 +154,13 @@
 </table>
 <div class="box warn">Lo que se hace en Modo prueba <b>nunca se publica</b>: la cola de publicación rechaza esos videos. Funciona cualquier día de la semana. Los videos normales también pasan por los auditores y enseñan a la empresa.</div>
 
-<h2>6b. Skills: tus dos biblias de estilo</h2>
+<h2>6b. Skills: tus biblias de estilo</h2>
 <p>Orivon trae dos skills hechas con tus videos y <b>las turna: un video con cada una</b>.</p>
 <table>
   <tr><th>Skill</th><th>Qué video hace</th></tr>
-  <tr><td><b>biblia-reels</b></td><td>Reel narrado de ~60 s (gancho, ítems, giro, CTA, remate), con una técnica de dibujo, protagonista y colores distintos cada vez (14 técnicas).</td></tr>
-  <tr><td><b>biblia-sketches</b></td><td>Sketch cómico de 10 a 27 s: dos personajes animados dialogan, el chiste cae en la última línea y remata un silencio incómodo. Reparto, ropa y lugar nuevos en cada episodio; los labios se mueven con la voz.</td></tr>
+  <tr><td><b>biblia-reels</b></td><td>Curiosidades narradas. En vertical, un reel de algo más de un minuto; en YouTube, un video largo con capítulos, con una técnica de dibujo, protagonista y colores distintos cada vez (14 técnicas).</td></tr>
+  <tr><td><b>biblia-sketches</b></td><td>Humor. En vertical, un sketch de algo más de un minuto con 2 o 3 personajes y varios remates. En YouTube, un episodio largo de la familia Tuanis, siempre con los mismos personajes. Se escriben varias versiones y se queda la que gana al compararlas.</td></tr>
+  <tr><td><b>Novelas</b></td><td>No entra en el turno: se usa cuando enciendes Novelas. Drama animado en horizontal, con personajes fijos y un gancho al final de cada capítulo.</td></tr>
 </table>
 <ul>
   <li><b>Turnarse o fija:</b> en <i>Skills → Qué skill hace cada video</i> eliges «Turnarse» o «Solo la principal». La casilla <b>Se turna</b> decide cuáles participan. También se cambia desde el celular.</li>
@@ -163,27 +185,36 @@
   <li><b>Grabar mi voz:</b> lee el texto en pantalla 15–25 s, en un lugar silencioso y con tu tono natural (o sube un audio).</li>
   <li>Usa el <b>interruptor</b> de arriba para activarla o desactivarla cuando quieras, en la PC o en el celular. <b>Escuchar muestra</b> te deja oír el resultado.</li>
 </ol>
-<p class="small">Todo corre en tu PC (Chatterbox, licencia MIT). Si la instalación se corta, la app la termina sola al abrirse. En los sketches tu voz hace a un personaje y otra voz al segundo. Si algo falla, se narra con Piper y la app te dice por qué. El audio generado lleva una marca de agua inaudible.</p>
+<p class="small">Todo corre en tu PC (Chatterbox, licencia MIT). Si la instalación se corta, la app la termina sola al abrirse. <b>Todos los personajes salen de tu grabación:</b> tu voz se transforma en mujer, niño y niña. Escúchalas en <i>Calidad de video → Tu voz, para cada personaje</i>. Si algo falla, se narra con Piper y la app te dice por qué. El audio generado lleva una marca de agua inaudible.</p>
 
 <h2>8. Operar, detener y publicar</h2>
 <ul>
   <li><b>▶ Operar ahora:</b> produce un episodio ya. La barra superior pasa a <b>“Operando · etapa”</b> con el título y el tiempo.</li>
   <li><b>■ Detener todo:</b> corta lo que esté haciendo (incluso a mitad de un render), detiene el Modo prueba y pausa la empresa. <b>▶ Reanudar</b> la vuelve a encender.</li>
-  <li><b>Producción automática:</b> en Panel CEO fija los episodios por día (2 por defecto). Se detiene si ya hay ~3 días de contenido en cola.</li>
-  <li><b>Publicar:</b> en <i>Publicación</i> conecta cada red con <b>Cómo conectar</b>. YouTube es la más fácil. Con aprobación manual, cada video espera tu OK en Aprobaciones.</li>
+  <li><b>Publicación automática:</b> lo que pasa la calidad se programa solo. Si prefieres aprobar uno por uno, cámbialo en <i>Publicación → Modo</i>.</li>
+  <li><b>Conectar las redes:</b> en <i>Publicación</i>, botón <b>Cómo conectar</b> de cada red. En YouTube y Facebook el video queda en el calendario de la propia red, así sale aunque la PC esté apagada. TikTok e Instagram no lo permiten: a esa hora la PC tiene que estar encendida.</li>
+  <li><b>Etiqueta de IA:</b> Orivon marca los videos como hechos con IA en las redes que lo piden. No la quites: sin ella bajan el alcance.</li>
 </ul>
 
+<h2>8b. Para ganar dinero: lo que pide cada red</h2>
+<table>
+  <tr><th>Red</th><th>Qué hace Orivon</th><th>Ten en cuenta</th></tr>
+  <tr><td>YouTube</td><td>Videos horizontales de unos 8 minutos con capítulos; desde 8 minutos caben anuncios en medio.</td><td>Hay que cumplir el Programa de Socios. No paga videos casi iguales entre sí: por eso cada uno cambia de tema, estilo y formato.</td></tr>
+  <tr><td>TikTok</td><td>Videos de más de 1 minuto.</td><td>Costa Rica no aparece hoy entre los países de Creator Rewards. Sirve para crecer y llevar gente a YouTube.</td></tr>
+  <tr><td>Facebook</td><td>El mismo video vertical, de menos de 90 segundos.</td><td>La monetización depende del país y muchas veces es por invitación: míralo en tu Panel profesional.</td></tr>
+  <tr><td>Instagram</td><td>El mismo video vertical.</td><td>No paga por vistas; sirve para marcas y alcance.</td></tr>
+</table>
+<div class="box warn">Las reglas cambian seguido. Antes de contar con un ingreso, revisa la página oficial de cada red.</div>
+
 <h2>9. Desde el celular</h2>
-<div class="two">
-  <div><ul>
-    <li><b>Oficina:</b> la misma oficina isométrica que en la PC.</li>
-    <li><b>Inicio:</b> Operar ahora, Detener todo / Reanudar, <b>Modo prueba</b>, tu voz, el turno de skills y lo último que aprendió.</li>
-  </ul></div>
-  <div><ul>
-    <li><b>Aprobaciones:</b> ver cada video, aprobar, publicar ya o cancelar.</li>
-    <li><b>Calificar episodios:</b> ▶ Ver, comentario y toca de 1 a 5 ★. Cada comentario se convierte en cambios.</li>
-  </ul></div>
-</div>
+<ul>
+  <li><b>Calendario:</b> la semana completa; toca un video para verlo, cambiarle el tema, calificarlo o quitarlo.</li>
+  <li><b>CEO:</b> operar ahora, detener todo y reanudar.</li>
+  <li><b>Aprobar:</b> lo que espera tu decisión y las estrellas.</li>
+  <li><b>Oficina:</b> la misma de la PC, con la biblioteca de conocimiento.</li>
+  <li><b>Más:</b> novelas, nicho y nombre del canal, biblioteca, publicación, tendencias, resultados, modo prueba, skills, voces y cerebro.</li>
+</ul>
+<p class="small">La PC tiene que estar encendida con Orivon abierto. Subir archivos y grabar tu voz se hace desde la computadora. El engranaje de arriba vincula el celular.</p>
 
 <h2>10. Problemas comunes</h2>
 <table>
@@ -198,8 +229,8 @@
   <tr><td>La oficina no se ve en el celular</td><td>Actualiza la app a la 0.3.9 o superior. Si el visor web del teléfono falla, sale la lista de empleados con el botón Reintentar: actualiza «Android System WebView» en Play Store.</td></tr>
   <tr><td>Un cambio aprendido no me gusta</td><td>Aprendizaje → <b>Qué cambió</b> → Deshacer. No se vuelve a intentar.</td></tr>
   <tr><td>Mi voz no suena en los videos</td><td>Calidad de video → Tu voz: mira que el interruptor esté verde. Si hubo un problema, ahí aparece el motivo.</td></tr>
-  <tr><td>La producción automática no arranca</td><td>Mira si está activo “Detener todo” (pulsa Reanudar) o si hay muchas publicaciones esperando tu aprobación: con la cola llena no produce más.</td></tr>
+  <tr><td>El equipo no arranca solo</td><td>En <i>Calendario</i>, mira la línea bajo el título: dice por qué espera. Lo normal es que falte pulsar <b>Trabajar solo</b>, o <b>Reanudar</b> si usaste “Detener todo”.</td></tr>
 </table>
-<p class="small" style="margin-top:14px">Orivon · Vórtica — Manual generado para la versión 0.4.0.</p>
+<p class="small" style="margin-top:14px">Orivon · Tuanimados — Manual de la versión 0.5.0.</p>
 </body>
 </html>

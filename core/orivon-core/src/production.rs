@@ -142,7 +142,7 @@ fn title_seed(text: &str) -> u64 {
     h
 }
 
-/// Renders distinct Vórtica vector/wave keyframe PNG graphics uniquely styled per project seed & scene.
+/// Renders distinct vector/wave keyframe PNG graphics uniquely styled per project seed & scene.
 pub fn write_scene_keyframe_png_seeded(
     path: &Path,
     width: u32,
@@ -1616,7 +1616,8 @@ async fn tell_in_sentences(db: &DbPool, workspace_dir: &Path, title: &str, scrip
         return None;
     }
     crate::operation::stage("Guion", "Editor jefe: frases cortas, con lógica y ejemplos");
-    let plan = sentence_plan(script);
+    // TikTok only pays from the first minute on and Facebook takes up to 90 s: about 65–80 s spoken
+    let plan = sentence_plan(script, if unhurried() { 13 } else { 15 });
     let key = |i: usize| format!("b{:02}", i + 1);
     let mut props = serde_json::Map::new();
     let mut lines = Vec::new();
@@ -1640,7 +1641,7 @@ async fn tell_in_sentences(db: &DbPool, workspace_dir: &Path, title: &str, scrip
                      - Todo debe ser verdad y tener lógica: el consejo resuelve justo el problema que acabas de contar. No inventes cifras ni datos.\n\
                      - Háblale de tú al espectador («tú», «tu», «te»).\n\
                      - GANCHO: de 11 a 14 palabras, con el número de cosas que promete el título si lo hay.\n\
-                     - ÍTEM: 1.ª frase, el número y la cosa. 2.ª, un ejemplo cotidiano que se pueda ver. 3.ª, la consecuencia o qué hacer.\n\
+                     - ÍTEM: 1.ª frase, el número y la cosa. 2.ª, un ejemplo cotidiano que se pueda ver. 3.ª, la consecuencia o qué hacer. Si lleva 4 o 5 frases: por qué pasa y un detalle que casi nadie sabe, siempre algo nuevo.\n\
                      - GIRO: la 1.ª frase crea intriga («Pero espera, que viene lo más brutal.») y las siguientes REVELAN algo concreto y verdadero.\n\
                      - CTA: conserva la palabra en mayúsculas. REMATE: una frase corta que cierre la idea del gancho.\n\
                      EJEMPLO de ítem: [\"Error uno: dejas el celular cargando toda la noche.\", \"Llega al cien por ciento y sigue enchufado horas.\", \"Desconéctalo al ochenta y la batería dura más.\"]"
@@ -1740,11 +1741,11 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
 }
 
 /// The sentences drift to 15+ words and the reel to 75 s: the longest ones are said again in ten
-/// words until the script fits ~60 s.
+/// words until the script fits ~75 s.
 async fn shorten_sentences(db: &DbPool, workspace_dir: &Path, script: &mut crate::skill_check::ParsedScript) {
     use crate::skill_check::{kind_of, prose_problems, sentences, words};
     #[allow(non_snake_case)]
-    let FITS: usize = if unhurried() { 160 } else { 176 };
+    let FITS: usize = if unhurried() { 176 } else { 196 };
     let mut total: usize = script.blocks.iter().map(|b| b.words()).sum();
     let mut long: Vec<(usize, String, usize)> = script
         .blocks
@@ -1910,8 +1911,8 @@ fn pick_format(db: &DbPool, title: &str, skill_prompt: &str) -> String {
     format!("{n} ({how})")
 }
 
-/// The owner's cloned voice speaks at a natural pace (~150 words per minute), slower than the local
-/// one: its scripts are a little shorter so the video still lasts about a minute.
+/// The owner's cloned voice speaks at a natural pace (~140 words per minute), slower than the local
+/// one: its scripts have fewer words for the same 65–80 seconds.
 static UNHURRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn unhurried() -> bool {
@@ -1923,12 +1924,11 @@ fn word_range(targets: &serde_json::Value) -> (usize, usize) {
     let g = |k: &str| targets.pointer(&format!("/guion/palabras_por_60s/{k}")).and_then(|v| v.as_f64());
     let (min, max) = (g("min").unwrap_or(170.0), g("max").unwrap_or(202.0));
     if unhurried() {
-        let least = (min * 0.88).round();
-        return (least as usize, least as usize + 12);
+        return (155, 172);
     }
     // The narrators of the reference reels speak at ~207 words/min; a synthetic voice is only clear
-    // up to ~160. Aim at the low end of the range so the episode still lasts about a minute.
-    (min.round() as usize, (min + 10.0).min(max).round() as usize)
+    // up to ~160: with these words the episode lasts a little more than a minute.
+    (min.round() as usize + 5, (min + 20.0).min(max).round() as usize)
 }
 
 /// Asks the writer to shorten every VOZ to its time budget (3 words per second of its block).

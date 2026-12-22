@@ -128,10 +128,10 @@ pub fn problems(s: &Script) -> Vec<String> {
         p.push(format!("solo {} turnos: escribe de 20 a 26", s.lineas.len()));
     }
     if total < 105 {
-        p.push(format!("solo {total} palabras: escribe de 130 a 180"));
+        p.push(format!("solo {total} palabras: escribe de 130 a 175"));
     }
-    if total > 230 {
-        p.push(format!("{total} palabras: máximo 200"));
+    if total > 205 {
+        p.push(format!("{total} palabras: máximo 185"));
     }
     if let Some(l) = s.lineas.iter().find(|l| words(&l.texto) > 21) {
         p.push(format!("frase demasiado larga: «{}»", l.texto));
@@ -262,7 +262,7 @@ async fn draft(db: &DbPool, ws: &Path, premise: &str, topic: &str, told: &Told, 
         craft(db),
         format!(
             "PREMISA: {premise}\nTema del día (úsalo solo si encaja de forma natural): {topic}\n{avoid}{notes}{fix}\
-             Escribe el sketch completo: de 20 a 26 turnos y de 130 a 180 palabras en total. Marca \"golpe\": true en cada línea que hace reír (de 7 a 11) y siempre en la última.\n\
+             Escribe el sketch completo: de 20 a 26 turnos y de 130 a 175 palabras en total. Marca \"golpe\": true en cada línea que hace reír (de 7 a 11) y siempre en la última.\n\
              - personajes: nombres de pila latinos o su papel (Mamá, Doctora). \"quien\" es exactamente uno de esos nombres.\n\
              - lugar: EN INGLÉS, un sitio cotidiano con tres muebles u objetos concretos. lugar_nombre: en español, 2 a 5 palabras.\n\
              - cara y gesto: la actuación de quien habla. «telefono» solo si habla por teléfono.\n\
