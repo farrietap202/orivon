@@ -438,6 +438,11 @@ pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -
             false,
         )
         .await;
+        if lines.is_empty() && i > 0 && i + 1 < escenas.len() && scenes.len() == i {
+            // one scene in the middle can be missing; the story goes on
+            tracing::warn!("scene {} could not be written; the story goes on without it", i + 1);
+            continue;
+        }
         anyhow::ensure!(!lines.is_empty(), "la escena {} del capítulo {n} no se pudo escribir", i + 1);
         so_far = crate::comedy::tail(&format!("{so_far}\n[Escena {}]\n{}", i + 1, lines.iter().map(|l| format!("{}: {}", here[l.quien], l.texto)).collect::<Vec<_>>().join("\n")), 3000);
         let pi = places.iter().position(|p| Some(p.as_str()) == e["lugar"].as_str()).unwrap_or(0);

@@ -686,6 +686,11 @@ async fn episode(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, tit
             words: (130, 175),
         };
         let lines = write_scene(db, ws, &brief, true).await;
+        if lines.is_empty() && i > 0 && i + 1 < escenas.len() && scenes.len() == i {
+            // one scene in the middle can be missing; the story goes on
+            tracing::warn!("scene {} could not be written; the story goes on without it", i + 1);
+            continue;
+        }
         anyhow::ensure!(!lines.is_empty(), "la escena {} no se pudo escribir", i + 1);
         so_far = tail(&format!("{so_far}\n[Escena {}]\n{}", i + 1, lines.iter().map(|l| format!("{}: {}", here[l.quien], l.texto)).collect::<Vec<_>>().join("\n")), 2600);
         let place = PLACES.iter().find(|p| Some(p.0) == e["lugar"].as_str()).unwrap_or(&PLACES[0]);
@@ -830,9 +835,17 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         let Some((j, _)) = r else { continue };
         let mut lines = read_lines(&j["lineas"], b.here);
         lines.retain(|l| !unfit(&l.texto));
-        let total: usize = lines.iter().map(|l| words(&l.texto)).sum();
+        // what was already said is not said again; the rest of the scene is good
         let said_before = plain(b.so_far);
-        let copied = lines.iter().filter(|l| words(&l.texto) > 4 && said_before.contains(&plain(&l.texto))).count();
+        let mut again: Vec<String> = Vec::new();
+        lines.retain(|l| {
+            let old = words(&l.texto) > 4 && said_before.contains(&plain(&l.texto));
+            if old {
+                again.push(l.texto.clone());
+            }
+            !old
+        });
+        let total: usize = lines.iter().map(|l| words(&l.texto)).sum();
         let speakers: std::collections::HashSet<usize> = lines.iter().map(|l| l.quien).collect();
         let mut bad = Vec::new();
         if let Some(l) = lines.iter().find(|l| is_direction(&l.texto, &b.what, &b.ends)) {
@@ -844,15 +857,16 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         if speakers.len() < 2 {
             bad.push("solo habla una persona".into());
         }
-        if copied > 1 {
-            bad.push("repite frases de la escena anterior".into());
+        if again.len() > 2 {
+            bad.push(format!("repite lo que ya se dijo antes («{}»): la historia tiene que avanzar", again[0]));
         }
-        if total > spare.iter().map(|l| words(&l.texto)).sum::<usize>() && speakers.len() > 1 && copied < 2 {
+        if total > spare.iter().map(|l| words(&l.texto)).sum::<usize>() && speakers.len() > 1 {
             spare = lines.clone();
         }
         if bad.is_empty() {
             pool.push(lines);
         } else {
+            tracing::info!("scene {} written again: {}", b.number, bad.join("; "));
             fix = format!("CORRIGE tu versión anterior: {}.\n", bad.join("; "));
         }
     }
