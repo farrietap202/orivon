@@ -352,7 +352,13 @@ async fn stage(db: &DbPool, ws: &Path, title: &str, w: &Written, seed: u64) -> S
     )
     .await;
     let j = resp.ok.then(|| crate::brain::extract_json(&resp.content)).flatten().unwrap_or_default();
-    let kind = |k: &str, d: &str| j[k]["tipo"].as_str().filter(|t| toon::KINDS.contains(t)).unwrap_or(d).to_string();
+    let kind = |k: &str, d: &str| {
+        let t = j[k]["tipo"].as_str().filter(|t| toon::KINDS.contains(t)).unwrap_or(d);
+        // an employee, a doctor or a waiter is never a child
+        let role = plain(j[k]["nombre"].as_str().unwrap_or(""));
+        let grown = ["emplead", "jef", "doctor", "paciente", "meser", "client", "vecin", "espos", "novi", "suegr", "mama", "papa", "taxista", "profesor", "maestr", "medic", "vendedor"].iter().any(|w| role.starts_with(w));
+        if t.starts_with("nin") && grown { d } else { t }.to_string()
+    };
     let (ka, kb) = (kind("a", "hombre"), kind("b", "mujer"));
     let mut a = random_actor(&ka, &mut r);
     let mut b = random_actor(&kb, &mut r);

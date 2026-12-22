@@ -573,7 +573,7 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
             let mut t = *start;
             for c in &chunks {
                 let e = t + (end - start).max(0.2) * (c.chars().count() + 1) as f64 / total.max(1) as f64;
-                s.push_str(&format!("Dialogue: 0,{},{},Pop,,0,0,0,,{{\\fscx88\\fscy88\\t(0,70,\\fscx100\\fscy100)}}{}\n", ass_time(t), ass_time(e + 0.02), ass_escape(c)));
+                s.push_str(&format!("Dialogue: 0,{},{},Pop,,0,0,0,,{{\\fscx88\\fscy88\\t(0,70,\\fscx100\\fscy100)}}{}\n", ass_time(t), ass_time(e), ass_escape(c)));
                 t = e;
             }
             continue;
