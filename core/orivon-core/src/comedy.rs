@@ -403,6 +403,7 @@ pub(crate) fn new_cast(people: &[Person], seed: u64, natural: bool) -> Vec<Actor
     let mut out: Vec<Actor> = Vec::new();
     for p in people {
         let kind = toon::KINDS.iter().find(|k| **k == p.tipo).copied().unwrap_or("hombre");
+        let kind = true_kind(&p.nombre, kind);
         let mut a = crate::sketch::random_actor(kind, &mut r);
         for _ in 0..30 {
             let clash = out.iter().any(|b| b.top == a.top || (b.hair_color == a.hair_color && b.hair == a.hair)) || (natural && kind != "robot" && toon::SKINS[5..].contains(&a.skin));
@@ -423,6 +424,33 @@ pub(crate) fn new_cast(people: &[Person], seed: u64, natural: bool) -> Vec<Actor
         }
     }
     out
+}
+
+/// A writer sometimes calls Elena a man: a name everybody knows decides over it.
+pub(crate) fn true_kind(name: &str, kind: &'static str) -> &'static str {
+    const PAIRS: [(&str, &str); 3] = [("hombre", "mujer"), ("nino", "nina"), ("abuelo", "abuela")];
+    let Some(pair) = PAIRS.iter().find(|(m, f)| *m == kind || *f == kind) else { return kind };
+    const WOMEN: [&str; 34] = [
+        "dona", "senora", "mama", "carmen", "isabel", "raquel", "beatriz", "luz", "ines", "pilar", "soledad", "lourdes", "mercedes", "ruth", "esther", "abril", "flor", "belen", "sol", "rocio", "consuelo", "amparo", "socorro",
+        "charo", "miriam", "noemi", "leonor", "marisol", "maricruz", "sofi", "caro", "lupe", "maribel", "monserrat",
+    ];
+    const MEN: [&str; 36] = [
+        "don", "senor", "papa", "tomas", "lucas", "javier", "miguel", "andres", "jose", "juan", "david", "daniel", "gabriel", "rafael", "samuel", "manuel", "felipe", "jorge", "enrique", "vicente", "ruben", "martin", "sebastian", "julian",
+        "joaquin", "ivan", "adrian", "simon", "hector", "victor", "oscar", "cesar", "luis", "carlos", "nicolas", "matias",
+    ];
+    // jobs and words that say nothing about who does them
+    const EITHER: [&str; 12] = ["guardia", "policia", "colega", "atleta", "poeta", "guia", "luca", "andrea", "garcia", "josua", "borja", "cura"];
+    let p = plain(name);
+    let Some(w) = p.split_whitespace().next() else { return kind };
+    if EITHER.contains(&w) || w.ends_with("ista") {
+        kind
+    } else if WOMEN.contains(&w) || (w.ends_with('a') && !MEN.contains(&w)) {
+        pair.1
+    } else if MEN.contains(&w) || w.ends_with('o') {
+        pair.0
+    } else {
+        kind
+    }
 }
 
 /// "Mamá", "Hijo menor", "Tía Flor"…
@@ -842,6 +870,18 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         l.golpe = true;
     }
     out
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::true_kind;
+
+    #[test]
+    fn a_known_name_decides_who_it_is() {
+        for (name, said, is) in [("Elena", "hombre", "mujer"), ("Mateo", "mujer", "hombre"), ("Don Julián", "mujer", "hombre"), ("Abuela Flor", "abuela", "abuela"), ("Doña Consuelo", "abuelo", "abuela"), ("Papá", "hombre", "hombre"), ("El dentista", "mujer", "mujer"), ("Taxista", "hombre", "hombre"), ("Sofi", "nina", "nina"), ("Tobi", "robot", "robot")] {
+            assert_eq!(true_kind(name, said), is, "{name}");
+        }
+    }
 }
 
 #[cfg(test)]

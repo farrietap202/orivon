@@ -7,7 +7,6 @@ type Config = {
   distill_every: number;
   max_rules: number;
   examples_in_prompt: number;
-  auto_build_local_model: boolean;
   local_base_model: string;
   two_models: boolean;
 };
@@ -36,7 +35,7 @@ type Summary = {
   last_distill_at: string;
   writers: [string, number][];
 };
-type State = { config: Config; summary: Summary; playbook: Rule[]; examples: Example[]; house_model: string };
+type State = { config: Config; summary: Summary; playbook: Rule[]; examples: Example[] };
 
 const WRITER_LABEL: Record<string, string> = {
   claude_cli: 'Claude',
@@ -130,13 +129,13 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
             disabled={busy !== null}
             onClick={() =>
               run('distill', async () => {
-                const r = await apiPost<{ ok: boolean; message: string; rules_added: number; provider: string; local_model?: string | null }>(
+                const r = await apiPost<{ ok: boolean; message: string; rules_added: number; provider: string }>(
                   '/api/v1/knowledge/distill',
                   {}
                 );
                 notify(
                   r.ok
-                    ? `${tr('Playbook actualizado', 'Playbook updated')}: ${r.rules_added} ${tr('reglas', 'rules')} (${r.provider})${r.local_model ? ' · ' + r.local_model : ''}`
+                    ? `${tr('Playbook actualizado', 'Playbook updated')}: ${r.rules_added} ${tr('reglas', 'rules')} (${r.provider})`
                     : r.message,
                   r.ok ? 'ok' : 'err'
                 );
@@ -145,19 +144,6 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
           >
             {busy === 'distill' && <span className="btn-spin" />}
             {tr('Destilar lecciones ahora', 'Distill lessons now')}
-          </button>
-          <button
-            className="btn"
-            disabled={busy !== null}
-            onClick={() =>
-              run('house', async () => {
-                const r = await apiPost<{ ok: boolean; model?: string; message?: string }>('/api/v1/knowledge/house-model', {});
-                notify(r.ok ? `${tr('Modelo local listo', 'Local model ready')}: ${r.model}` : r.message || 'error', r.ok ? 'ok' : 'err');
-              })
-            }
-          >
-            {busy === 'house' && <span className="btn-spin" />}
-            {tr('Reconstruir modelo local', 'Rebuild local model')} ({st.house_model})
           </button>
         </div>
       </div>
@@ -171,15 +157,6 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
             <input type="checkbox" checked={cfg.inject_enabled} disabled={busy !== null} onChange={() => save({ ...cfg, inject_enabled: !cfg.inject_enabled })} />{' '}
             {tr('Los agentes usan el playbook y los ejemplos', 'Agents use the playbook and examples')}
           </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={cfg.auto_build_local_model}
-              disabled={busy !== null}
-              onChange={() => save({ ...cfg, auto_build_local_model: !cfg.auto_build_local_model })}
-            />{' '}
-            {tr('Reconstruir el modelo local tras cada destilación', 'Rebuild the local model after each distillation')}
-          </label>
           <span>
             {tr('Destilar cada', 'Distill every')}{' '}
             <input type="number" style={{ width: 55 }} value={cfg.distill_every} onChange={(e) => setCfg({ ...cfg, distill_every: Number(e.target.value) })} onBlur={() => save(cfg)} />{' '}
@@ -190,7 +167,7 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
             {tr('Dos IA locales: Gemma 4 escribe y Qwen 3.5 mira los videos', 'Two local AIs: Gemma 4 writes, Qwen 3.5 watches the videos')}
           </label>
           <span>
-            {tr('Modelo base local', 'Local base model')}{' '}
+            {tr('Modelo local que escribe', 'Local model that writes')}{' '}
             <input style={{ width: 130 }} value={cfg.local_base_model} onChange={(e) => setCfg({ ...cfg, local_base_model: e.target.value })} onBlur={() => save(cfg)} />
           </span>
         </div>

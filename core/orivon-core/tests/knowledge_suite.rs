@@ -105,19 +105,3 @@ async fn test_distill_needs_three_episodes() {
     assert_eq!(rep.rules_added, 0);
 }
 
-/// Opt-in: builds `orivon-writer` in a running local Ollama and asks it something.
-#[tokio::test]
-async fn test_house_model_in_real_ollama() {
-    if std::env::var("ORIVON_TEST_OLLAMA").is_err() {
-        return;
-    }
-    let dir = TempDir::new().unwrap();
-    let pool = db::open_in_memory().unwrap();
-    knowledge::add_owner_rule(&pool, "hook", "Abre siempre con una pregunta de menos de 10 palabras").unwrap();
-    let model = knowledge::build_local_model(&pool).await.unwrap();
-    assert_eq!(model, "orivon-writer");
-    assert_eq!(orivon_core::brain::get_config(&pool).local_model, "orivon-writer");
-    let res = orivon_core::brain::test_provider(&pool, dir.path(), "local", "Escribe solo el gancho de un video sobre volcanes.").await;
-    println!("HOUSE MODEL ({} ms): {}", res.latency_ms, res.content);
-    assert!(res.ok, "{:?}", res.skipped);
-}

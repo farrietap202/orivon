@@ -35,9 +35,9 @@ pub(crate) async fn turn(model: &str) -> tokio::sync::MutexGuard<'static, ()> {
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|m| m["name"].as_str().map(|n| (n, m["details"]["family"].as_str().unwrap_or(""))))
-            .filter(|(n, family)| !shares_memory(model, n, family))
-            .map(|(n, _)| n.to_string())
+            .filter_map(|m| m["name"].as_str())
+            .filter(|n| !shares_memory(model, n))
+            .map(String::from)
             .collect();
         if others.is_empty() {
             break;
@@ -52,13 +52,57 @@ pub(crate) async fn turn(model: &str) -> tokio::sync::MutexGuard<'static, ()> {
     guard
 }
 
-/// The house writer is the writer model with other instructions: Ollama keeps one copy for both.
-fn shares_memory(wanted: &str, loaded: &str, family: &str) -> bool {
+/// Two names for the same model.
+fn shares_memory(wanted: &str, loaded: &str) -> bool {
     let tagless = |s: &str| s.trim_end_matches(":latest").to_lowercase();
-    let (w, l) = (tagless(wanted), tagless(loaded));
-    let house = crate::knowledge::LOCAL_MODEL_NAME;
-    let writer = |n: &str| n == house || n == WRITER_MODEL;
-    w == l || (writer(&w) && writer(&l) && WRITER_MODEL.starts_with(family))
+    tagless(wanted) == tagless(loaded)
+}
+
+/// The answer got stuck: the same words or the same letters again and again. In a JSON answer each
+/// text is looked at by itself.
+pub fn is_broken(answer: &str) -> bool {
+    fn texts(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) => out.push(s.clone()),
+            serde_json::Value::Array(a) => a.iter().for_each(|x| texts(x, out)),
+            serde_json::Value::Object(m) => m.values().for_each(|x| texts(x, out)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    match crate::brain::extract_json(answer) {
+        Some(j) => texts(&j, &mut all),
+        None => all.push(answer.to_string()),
+    }
+    all.iter().any(|t| stuck(t))
+}
+
+fn stuck(text: &str) -> bool {
+    // laughter and a cry repeat on purpose
+    let laugh = |w: &str| w.chars().all(|c| "jaehiou".contains(c));
+    let words: Vec<String> = text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty() && !laugh(w)).collect();
+    for p in 1..=8usize {
+        let mut run = 0;
+        for i in p..words.len() {
+            run = if words[i] == words[i - p] { run + 1 } else { 0 };
+            if run >= (3 * p).max(4) {
+                return true;
+            }
+        }
+    }
+    words.iter().filter(|w| !w.contains("://")).any(|w| {
+        if w.chars().filter(|c| matches!(c, '.' | '_')).count() >= 6 {
+            return true;
+        }
+        let c: Vec<char> = w.chars().collect();
+        (1..=5usize).any(|p| {
+            let mut run = 0;
+            (p..c.len()).any(|i| {
+                run = if c[i] == c[i - p] { run + 1 } else { 0 };
+                run >= 14
+            })
+        })
+    })
 }
 
 /// Models installed in Ollama (names with tags).
@@ -329,10 +373,27 @@ mod turn_tests {
 
     #[test]
     fn only_the_same_model_stays_loaded() {
-        assert!(shares_memory(WRITER_MODEL, "orivon-writer:latest", "gemma4"));
-        assert!(shares_memory("orivon-writer", WRITER_MODEL, "gemma4"));
-        assert!(shares_memory(PREFERRED_MODEL, PREFERRED_MODEL, "qwen35"));
-        assert!(!shares_memory(WRITER_MODEL, PREFERRED_MODEL, "qwen35"));
-        assert!(!shares_memory(WRITER_MODEL, "orivon-writer:latest", "qwen35"));
+        assert!(shares_memory("a:latest", "a"));
+        assert!(shares_memory(PREFERRED_MODEL, PREFERRED_MODEL));
+        assert!(!shares_memory(WRITER_MODEL, PREFERRED_MODEL));
+    }
+
+    #[test]
+    fn stuck_texts_are_told_apart() {
+        for bad in [
+            r#"{"verdad":"La verdadera dueña es una mermaida. No, espera, perdón, perdón, perdón, perdón, perdón, perdón"}"#,
+            r#"{"quiere":"Mantador_Venganza_Venganza_Venganza_Venganza_Venganza_Venganza_Venganza"}"#,
+            r#"{"verdad":"las pequeñas empresas de los p.p.p.p.p.p.p.p.p.p.p.p"}"#,
+            r#"{"x":"por el rudo y poderoso rudo y poderoso rudo y poderoso rudo y poderoso rudo"}"#,
+            r#"{"x":"Que él es reemplazadaadaadaadaadaadaadaada"}"#,
+        ] {
+            assert!(is_broken(bad), "{bad}");
+        }
+        for good in [
+            r#"{"lineas":[{"cara":"feliz","texto":"¡Jajajajajajajajaja! No, no, no. ¡Que no!"},{"cara":"feliz","texto":"Noooooo, mi amor."},{"cara":"feliz","texto":"Ja ja ja ja ja ja"}]}"#,
+            "Un pingüino camina, camina y camina hasta que llega al mar. Y el mar, el mar no lo espera.",
+        ] {
+            assert!(!is_broken(good), "{good}");
+        }
     }
 }

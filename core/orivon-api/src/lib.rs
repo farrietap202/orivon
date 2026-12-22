@@ -1314,7 +1314,7 @@ async fn test_kling_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> R
 }
 
 // ---------------------------------------------------------------------------------------------
-// Knowledge (Phase 3): example memory, playbook, house model
+// Knowledge (Phase 3): example memory and playbook
 // ---------------------------------------------------------------------------------------------
 
 async fn get_knowledge_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
@@ -1336,7 +1336,6 @@ async fn get_knowledge_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -
         "summary": knowledge::summary(&st.db).map_err(ie)?,
         "playbook": knowledge::playbook(&st.db, true).map_err(ie)?,
         "examples": examples,
-        "house_model": knowledge::LOCAL_MODEL_NAME,
     })))
 }
 
@@ -1352,14 +1351,6 @@ async fn set_knowledge_ep(
 async fn distill_knowledge_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<knowledge::DistillReport>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
     Ok(Json(knowledge::distill(&st.db, &st.workspace_dir).await))
-}
-
-async fn build_house_model_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
-    check_auth(&st, &headers, true)?;
-    match knowledge::build_local_model(&st.db).await {
-        Ok(m) => Ok(Json(serde_json::json!({"ok": true, "model": m}))),
-        Err(e) => Ok(Json(serde_json::json!({"ok": false, "message": e.to_string()}))),
-    }
 }
 
 #[derive(Deserialize)]
@@ -2410,7 +2401,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/kling/test", post(test_kling_ep))
         .route("/api/v1/knowledge", get(get_knowledge_ep).post(set_knowledge_ep))
         .route("/api/v1/knowledge/distill", post(distill_knowledge_ep))
-        .route("/api/v1/knowledge/house-model", post(build_house_model_ep))
         .route("/api/v1/knowledge/rule", post(knowledge_rule_ep))
         .route("/api/v1/knowledge/rate", post(rate_example_ep))
         .route("/api/v1/trends", get(get_trends_ep).post(set_trends_ep))

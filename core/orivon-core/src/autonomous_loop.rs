@@ -348,12 +348,10 @@ pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
     tokio::spawn(async move {
         // Local brain ready from the start (Ollama often does not launch by itself after a reboot).
         if crate::local_llm::ensure_ollama().await {
-            let (db2, ws2) = (db.clone(), workspace_dir.clone());
+            let db2 = db.clone();
             tokio::spawn(async move {
-                // Better local model + rebuild the house model on top of it (once per new base).
                 if crate::local_llm::ensure_preferred_model().await {
                     crate::local_llm::refresh_writer(crate::knowledge::get_config(&db2).two_models).await;
-                    crate::knowledge::upgrade_house_model_if_needed(&db2, &ws2).await;
                 }
             });
         }

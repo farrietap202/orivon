@@ -179,7 +179,7 @@ pub fn get_config(db: &DbPool) -> BrainConfig {
         .unwrap_or_else(|_| "{}".into());
     let never_configured = raw.trim() == "{}" || raw.trim().is_empty();
     let mut cfg: BrainConfig = serde_json::from_str(&raw).unwrap_or_default();
-    if cfg.local_model == crate::local_llm::FALLBACK_MODEL {
+    if [crate::local_llm::FALLBACK_MODEL, crate::knowledge::OLD_HOUSE_MODEL].contains(&cfg.local_model.as_str()) {
         cfg.local_model = crate::local_llm::PREFERRED_MODEL.into();
     }
     if never_configured {
@@ -601,15 +601,22 @@ async fn call_local(cfg: &BrainConfig, req: &BrainRequest) -> Result<ProviderAns
     };
     let ask = |model: String| async move { local_llm::generate_local_reasoning_at("ollama", &model, &req.system, &req.prompt, req.want_json, req.schema.as_ref(), temp).await };
     let base = crate::knowledge::get_config_base_model();
-    // the house model carries the script-writing prompt and examples: the other jobs use its base
-    let house = cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME || cfg.local_model == local_llm::PREFERRED_MODEL;
-    let scripts = matches!(req.task, TaskKind::Script) && req.agent_id != "comedy_writer";
-    let model = if house && !scripts { base.clone() } else { cfg.local_model.clone() };
+    // the default one leaves the choice to the learning settings; any other was chosen by the owner
+    let model = if cfg.local_model == local_llm::PREFERRED_MODEL { base.clone() } else { cfg.local_model.clone() };
     let mut r = ask(model.clone()).await;
     if !r.live_daemon_used && model != base {
-        // The house model may have been removed from Ollama: fall back to its base model.
+        // the owner's model may have been removed from Ollama
         r = ask(base).await;
     }
+    // a text that got stuck repeating itself never reaches a script
+    for _ in 0..2 {
+        if !(r.live_daemon_used && local_llm::is_broken(&r.content)) {
+            break;
+        }
+        tracing::warn!("{} answered a broken text to {}; asking again", r.model, req.agent_id);
+        r = ask(r.model.clone()).await;
+    }
+    anyhow::ensure!(!(r.live_daemon_used && local_llm::is_broken(&r.content)), "la IA local devolvió un texto roto tres veces");
     anyhow::ensure!(r.live_daemon_used, "Ollama not reachable on 127.0.0.1:11434");
     Ok(ProviderAnswer { model: r.model, content: r.content, cost_usd: None })
 }

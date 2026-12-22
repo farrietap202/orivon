@@ -83,15 +83,14 @@ cargo test -p orivon-core --test motion_render_probe -- --nocapture
 3. **Inyección**: el director de estrategia, el guionista y el crítico reciben el playbook.
    El guionista además recibe los 2 episodios propios más parecidos y fuertes. Esto aplica a
    cualquier proveedor que responda: Claude, Gemini o local.
-4. **Modelo de la casa** (`orivon-writer`): se crea en Ollama a partir del modelo base, con el
-   playbook como prompt de sistema y los mejores guiones como ejemplos (`/api/create`).
-   El proveedor local pasa a usarlo y, si deja de existir, vuelve al modelo base.
+4. **Sin copias del modelo**: hasta la 0.4.0 lo aprendido también se grababa en una copia de
+   Ollama (`orivon-writer`). Las copias de Gemma 4 escriben español roto con encargos que el
+   original responde bien, así que ya no se usa: reglas, comentarios y ejemplos van en cada encargo.
+   `local_llm::is_broken` descarta además cualquier respuesta atascada y la vuelve a pedir.
 
 No se entrenan pesos con salidas de Claude ni de Gemini: todo es aprendizaje en contexto
 (prompt y ejemplos), y `learning::record_learning` sigue bloqueando `real_model_training`
 cuando el origen es un modelo de terceros.
-
-Prueba con Ollama real: `$env:ORIVON_TEST_OLLAMA=1; cargo test -p orivon-core --test knowledge_suite -- --nocapture`
 
 # Radar de tendencias (Fase 4)
 

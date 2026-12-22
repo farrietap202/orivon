@@ -164,7 +164,7 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
                 "Crea una novela animada ORIGINAL de {CHAPTERS} capítulos cortos.\n{}Motor principal: {} ({}). Motor secundario: {} ({}).\n{}{fix}\
                  Que pase en Latinoamérica hoy, en un lugar con personalidad (finca de café, puerto, panadería, hotel, pueblo de montaña). \
                  titulo: de 2 a 5 palabras, memorable. logline: una frase que dé ganas de verla. verdad: el gran secreto completo, que el público sabrá por partes. \
-                 personajes: de 6 a 7, con nombres distintos entre sí; exactamente un protagonista, un amor, un villano; uno que dé humor. quiere y oculta: concretos. \
+                 personajes: de 6 a 7. nombre: solo el nombre de pila (o «Don Rodrigo», «Doña Inés»), que ninguno se parezca a otro; edad y sexo; exactamente UN protagonista, UN amor (entre 18 y 45 años los dos) y UN villano, los demás aliado, familia o humor (al menos uno de humor). quiere y oculta: concretos. \
                  lugares: de 5 a 6; descripcion EN INGLÉS con tres objetos concretos. final: cómo se cierra todo, con justicia y emoción.",
                 if idea.trim().is_empty() { String::new() } else { format!("Idea del dueño, respétala: {}\n", idea.trim()) },
                 a.0, a.1, b.0, b.1,
@@ -172,26 +172,25 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
             ),
             json!({ "type": "object", "required": ["titulo", "genero", "logline", "verdad", "personajes", "lugares", "final"], "properties": {
                 "titulo": { "type": "string", "maxLength": 40 }, "genero": { "type": "string", "maxLength": 40 }, "logline": { "type": "string", "maxLength": 220 }, "verdad": { "type": "string", "maxLength": 500 },
-                "personajes": { "type": "array", "minItems": 5, "maxItems": 7, "items": { "type": "object", "required": ["nombre", "tipo", "papel", "quiere", "oculta"], "properties": {
-                    "nombre": { "type": "string", "maxLength": 18 }, "tipo": { "type": "string", "enum": ["hombre", "mujer", "nino", "nina", "abuelo", "abuela"] },
+                "personajes": { "type": "array", "minItems": 5, "maxItems": 7, "items": { "type": "object", "required": ["nombre", "sexo", "edad", "papel", "quiere", "oculta"], "properties": {
+                    "nombre": { "type": "string", "maxLength": 18 }, "sexo": { "type": "string", "enum": ["mujer", "hombre"] }, "edad": { "type": "integer", "minimum": 5, "maximum": 90 },
                     "papel": { "type": "string", "enum": ["protagonista", "amor", "villano", "aliado", "familia", "humor"] }, "quiere": { "type": "string", "maxLength": 130 }, "oculta": { "type": "string", "maxLength": 130 } } } },
                 "lugares": { "type": "array", "minItems": 4, "maxItems": 6, "items": { "type": "object", "required": ["nombre", "descripcion"], "properties": { "nombre": { "type": "string", "maxLength": 30 }, "descripcion": { "type": "string", "minLength": 30, "maxLength": 150 } } } },
                 "final": { "type": "string", "maxLength": 400 } } }),
         )
         .await;
         let Some((j, _)) = r else { continue };
-        let roles: Vec<&str> = j["personajes"].as_array().map(|a| a.iter().filter_map(|p| p["papel"].as_str()).collect()).unwrap_or_default();
-        let missing: Vec<&str> = ["protagonista", "amor", "villano"].into_iter().filter(|x| !roles.contains(x)).collect();
-        if missing.is_empty() && !past.iter().any(|n| crate::topics::same_idea(&n.title, j["titulo"].as_str().unwrap_or(""))) {
+        let p = concept_problems(&j, &past.iter().map(|n| n.title.as_str()).collect::<Vec<_>>());
+        if p.is_empty() {
             concept = Some(j);
             break;
         }
-        fix = format!("CORRIGE: {}.\n", if missing.is_empty() { "el título ya se usó".into() } else { format!("falta {}", missing.join(" y ")) });
+        fix = format!("CORRIGE: {}.\n", p.join("; "));
         concept = concept.or(Some(j));
     }
     let c = concept.ok_or_else(|| anyhow::anyhow!("la IA no pudo inventar la novela"))?;
     let s = |v: &Value| tidy_line(v.as_str().unwrap_or(""));
-    let characters: Vec<Character> = c["personajes"].as_array().cloned().unwrap_or_default().iter().map(|p| Character { name: s(&p["nombre"]), kind: s(&p["tipo"]), role: s(&p["papel"]), wants: s(&p["quiere"]), secret: s(&p["oculta"]) }).filter(|p| !p.name.is_empty()).collect();
+    let characters = people(&c);
     anyhow::ensure!(characters.len() >= 3, "la novela quedó sin personajes");
     let places: Vec<Place> = c["lugares"].as_array().cloned().unwrap_or_default().iter().map(|p| Place { name: s(&p["nombre"]), prompt: crate::visuals::clean_ai_prompt(p["descripcion"].as_str().unwrap_or("")) }).filter(|p| p.prompt.len() > 12).collect();
     anyhow::ensure!(places.len() >= 2, "la novela quedó sin lugares");
@@ -233,6 +232,14 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
             .await;
             if let Some((j, _)) = r {
                 got = j["capitulos"].as_array().cloned().unwrap_or_default().iter().map(|x| Outline { title: crate::skill_check::whole_label(&s(&x["titulo"]), 48), what: s(&x["que_pasa"]), hook: s(&x["gancho"]) }).filter(|o| o.what.len() > 30).collect();
+                // a chapter already planned, told again, is not a chapter
+                let mut titles: Vec<String> = bible.outline.iter().map(|o| crate::comedy::plain(&o.title)).collect();
+                got.retain(|o| {
+                    let t = crate::comedy::plain(&o.title);
+                    let new = !t.is_empty() && !titles.contains(&t);
+                    titles.push(t);
+                    new
+                });
                 if got.len() == 5 {
                     break;
                 }
@@ -254,6 +261,55 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
     }
     crate::security::record_audit(db, "scriptwriter", "novel_created", &id, true, &title)?;
     get(db, &id).ok_or_else(|| anyhow::anyhow!("la novela no se guardó"))
+}
+
+/// What keeps a concept from being a novel (empty = it can be told).
+fn concept_problems(j: &Value, past: &[&str]) -> Vec<String> {
+    let mut p = Vec::new();
+    let all = j["personajes"].as_array().cloned().unwrap_or_default();
+    for role in ["protagonista", "amor", "villano"] {
+        match all.iter().filter(|x| x["papel"].as_str() == Some(role)).count() {
+            0 => p.push(format!("falta el {role}")),
+            1 => {}
+            _ => p.push(format!("solo puede haber un {role}")),
+        }
+    }
+    let mut names: Vec<String> = all.iter().map(|x| crate::comedy::plain(x["nombre"].as_str().unwrap_or(""))).collect();
+    names.sort();
+    names.dedup();
+    if names.len() < all.len() {
+        p.push("hay dos personajes con el mismo nombre".into());
+    }
+    if past.iter().any(|t| crate::topics::same_idea(t, j["titulo"].as_str().unwrap_or(""))) {
+        p.push("el título ya se usó".into());
+    }
+    p
+}
+
+/// The people of the concept, each one once, with the look its age and name ask for.
+fn people(c: &Value) -> Vec<Character> {
+    let s = |v: &Value| tidy_line(v.as_str().unwrap_or(""));
+    let mut out: Vec<Character> = Vec::new();
+    for p in c["personajes"].as_array().into_iter().flatten() {
+        let raw = s(&p["nombre"]);
+        let name = raw.split(['(', ',', '/']).next().unwrap_or("").trim().to_string();
+        if name.is_empty() || out.iter().any(|x| crate::comedy::plain(&x.name) == crate::comedy::plain(&name)) {
+            continue;
+        }
+        let kind = match (p["edad"].as_u64().unwrap_or(30), p["sexo"].as_str() == Some("mujer")) {
+            (0..=12, true) => "nina",
+            (0..=12, false) => "nino",
+            (62.., true) => "abuela",
+            (62.., false) => "abuelo",
+            (_, true) => "mujer",
+            _ => "hombre",
+        };
+        // only one of each of the three that hold the story
+        let role = s(&p["papel"]);
+        let role = if ["protagonista", "amor", "villano"].contains(&role.as_str()) && out.iter().any(|x| x.role == role) { "aliado".into() } else { role };
+        out.push(Character { kind: crate::comedy::true_kind(&name, kind).into(), name, role, wants: s(&p["quiere"]), secret: s(&p["oculta"]) });
+    }
+    out
 }
 
 fn bible_text(title: &str, b: &Bible) -> String {
@@ -444,4 +500,20 @@ pub fn reopen(db: &DbPool, novel_id: &str, n: i64) {
     let conn = db.lock().unwrap();
     let _ = conn.execute("UPDATE novel_chapters SET status = 'pendiente', project_id = '' WHERE novel_id = ?1 AND n = ?2", params![novel_id, n]);
     let _ = conn.execute("UPDATE novels SET status = 'en_produccion' WHERE id = ?1 AND status = 'terminada'", [novel_id]);
+}
+
+#[cfg(test)]
+mod concept_tests {
+    use super::*;
+
+    #[test]
+    fn a_novel_has_one_hero_and_nobody_twice() {
+        let c = json!({ "titulo": "Cosecha", "personajes": [
+            { "nombre": "Elena (La Impostora", "sexo": "hombre", "edad": 28, "papel": "protagonista" }, { "nombre": "Julián", "sexo": "hombre", "edad": 31, "papel": "amor" },
+            { "nombre": "Don Rodrigo", "sexo": "hombre", "edad": 66, "papel": "villano" }, { "nombre": "Don Rodrigo", "sexo": "hombre", "edad": 66, "papel": "villano" }, { "nombre": "Sofía", "sexo": "mujer", "edad": 9, "papel": "protagonista" }] });
+        let p = concept_problems(&c, &[]);
+        assert!(p.iter().any(|x| x.contains("mismo nombre")) && p.iter().any(|x| x.contains("solo puede haber un villano")), "{p:?}");
+        let who = people(&c);
+        assert_eq!(who.iter().map(|x| (x.name.as_str(), x.kind.as_str(), x.role.as_str())).collect::<Vec<_>>(), [("Elena", "mujer", "protagonista"), ("Julián", "hombre", "amor"), ("Don Rodrigo", "abuelo", "villano"), ("Sofía", "nina", "aliado")]);
+    }
 }
