@@ -827,8 +827,8 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
                  lo constante es el ritmo, la voz y la estructura (estilo: {style}). \
                  Propón 3 NICHOS DE CANAL distintos con alto potencial viral y sostenible en 2026, que encajen con ese formato y no se parezcan entre sí. \
                  Un nicho es el TEMA GENERAL de todo el canal, del que saldrán cientos de videos (por ejemplo: \
-                 \"IA y herramientas tecnológicas explicadas fácil\", \"Humor de pareja y vida cotidiana\", \"Finanzas personales para jóvenes\"). \
-                 NO propongas títulos de episodios sueltos como nicho. \
+                 \"IA y herramientas tecnológicas explicadas fácil\", \"Humor de pareja y vida cotidiana\", \"Historias reales que parecen película\"). \
+                 NO propongas títulos de episodios sueltos como nicho, ni nichos de salud, suplementos, longevidad, inversiones o política: las plataformas limitan sus ganancias. \
                  Responde SOLO JSON: {{\"options\":[{{\"name\":\"...\",\"promise\":\"una frase\",\"audience\":\"...\",\
                  \"pillars\":[\"4 a 6 subtemas\"],\"tone\":\"...\",\"why_viral\":\"por qué funciona hoy\",\"score\":0-100,\
                  \"sample_titles\":[\"3 títulos de ejemplo\"]}}],\"recommended\":0}}{}",
@@ -861,6 +861,10 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
                 }
             }
         }
+    }
+    // what the instructions left out, unless it is all there is
+    if options.iter().any(|o| !is_health_claim(&o.name)) {
+        options.retain(|o| !is_health_claim(&o.name));
     }
     options.truncate(3);
     // small models like to decorate with **bold**
