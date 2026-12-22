@@ -1,5 +1,11 @@
-export const BASE_URL = 'http://127.0.0.1:47821';
 import { invoke } from '@tauri-apps/api/core';
+
+/** On the phone the same screens reach the computer through the app (see src/phone/main.tsx). */
+export let BASE_URL = 'http://127.0.0.1:47821';
+export function setBaseUrl(url: string, token: string) {
+  BASE_URL = url;
+  LOCAL_TOKEN = token;
+}
 
 /**
  * Per-installation API token, handed over by the desktop shell (see get_local_token in
@@ -17,7 +23,7 @@ export async function initApi(): Promise<void> {
   }
 }
 
-export function mediaUrl(projectId: string, kind: 'video_16_9' | 'video_9_16' | 'thumbnail' | 'audio' | 'subtitles', cacheBust?: string | number) {
+export function mediaUrl(projectId: string, kind: 'video' | 'video_16_9' | 'video_9_16' | 'thumbnail' | 'audio' | 'subtitles', cacheBust?: string | number) {
   const q = new URLSearchParams({ token: LOCAL_TOKEN });
   if (cacheBust !== undefined) q.set('v', String(cacheBust));
   return `${BASE_URL}/api/v1/projects/${projectId}/media/${kind}?${q.toString()}`;
@@ -43,6 +49,15 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     },
     body: JSON.stringify(body),
   });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, { method: 'DELETE', headers: { Authorization: `Bearer ${LOCAL_TOKEN}` } });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || `HTTP ${res.status}`);

@@ -118,6 +118,44 @@ pub fn set_config(db: &DbPool, cfg: &CalendarConfig, actor: &str) -> Result<Cale
     Ok(c)
 }
 
+/// The niche the owner chose for everything; empty = any.
+pub fn set_niche(db: &DbPool, name: &str, option: Option<crate::trends::NicheOption>, actor: &str) -> Result<CalendarConfig> {
+    let name = name.trim();
+    if name.is_empty() {
+        let mut t = crate::trends::get_config(db);
+        t.charter = crate::trends::EditorialCharter::default();
+        crate::trends::set_config(db, &t, actor)?;
+    } else {
+        let mut o = option.unwrap_or_default();
+        o.name = name.to_string();
+        if o.promise.trim().is_empty() {
+            o.promise = format!("todo lo mejor sobre {name}, contado de forma que nadie lo olvide");
+        }
+        if o.pillars.is_empty() {
+            o.pillars = vec![name.to_string()];
+        }
+        crate::trends::apply_niche(db, &o, actor)?;
+    }
+    set_config(db, &CalendarConfig { niche: name.to_string(), ..get_config(db) }, actor)
+}
+
+/// The owner changes what a video that is not made yet will be about.
+pub fn edit(db: &DbPool, id: &str, title: &str, idea: &str) -> Result<Slot> {
+    let s = slot(db, id).ok_or_else(|| anyhow::anyhow!("Ese video ya no está en el calendario"))?;
+    anyhow::ensure!(s.status == "idea" && s.kind == "video", "Ese video ya se hizo: quítalo para que hagan otro");
+    let t = tidy_line(title);
+    anyhow::ensure!(t.chars().count() >= 4, "Escribe el tema del video");
+    update(db, id, "title = ?3, idea = ?4, note = 'Lo pediste tú'", &[&t, &tidy_line(idea)])?;
+    Ok(slot(db, id).unwrap_or(s))
+}
+
+/// After cancelling a novel its places wait for the next one.
+pub fn novel_changed(db: &DbPool) -> Result<()> {
+    let conn = db.lock().unwrap();
+    conn.execute("UPDATE plan_slots SET novel_id = '', chapter = 0, title = 'Capítulo de una novela nueva', idea = '' WHERE kind = 'novela' AND status = 'idea'", [])?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Slot {
     pub id: String,
@@ -222,24 +260,22 @@ fn open_week(db: &DbPool, start: NaiveDate) -> Result<String> {
     let c = get_config(db);
     let week = start.format("%Y-%m-%d").to_string();
     let sk = skills(db);
-    let mut turn = {
+    {
         let conn = db.lock().unwrap();
         conn.execute("INSERT OR IGNORE INTO plan_weeks (id, status, report_json, created_at) VALUES (?1, 'en_curso', '{}', ?2)", params![week, Utc::now().to_rfc3339()])?;
-        conn.query_row("SELECT COUNT(*) FROM plan_slots", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
-    };
+    }
     for d in 0..7i64 {
         let day = (start + Duration::days(d)).format("%Y-%m-%d").to_string();
-        for (track, times) in [("redes", &c.social_hours), ("youtube", &c.youtube_hours)] {
+        for (k, (track, times)) in [("redes", &c.social_hours), ("youtube", &c.youtube_hours)].into_iter().enumerate() {
             for (pos, time) in times.iter().enumerate() {
+                // the skills take turns by hour and by day, so no hour always has the same kind
+                let turn = start.num_days_from_ce() as usize + d as usize + pos + k;
                 insert(db, &Slot {
                     id: new_id(), week: week.clone(), day: day.clone(), pos: pos as i64, track: track.into(), time: time.clone(), kind: "video".into(),
                     skill: sk.get(turn % sk.len().max(1)).cloned().unwrap_or_default(), title: String::new(), idea: String::new(), status: "idea".into(),
                     project_id: String::new(), novel_id: String::new(), chapter: 0, attempts: 0, note: String::new(),
                 })?;
-                turn += 1;
             }
-            // so the same hour does not always get the same kind of video
-            turn += 1;
         }
     }
     assign_novels(db, &c)?;
@@ -344,44 +380,76 @@ fn lessons(db: &DbPool) -> String {
     if j["cambios"].is_null() { String::new() } else { format!("\nLO QUE APRENDIMOS LA SEMANA PASADA (cúmplelo):\n{}\nFuncionó:\n{}\n", list("cambios"), list("aciertos")) }
 }
 
+/// Where the ideas of comedy and of curiosities come from. Each place of the week gets one: left
+/// alone, a local model writes about the news of the day ten times.
+const COMEDY_WELLS: [&str; 24] = [
+    "la pareja y sus pequeñas peleas", "la mamá que todo lo sabe", "la suegra de visita", "los hermanos que se acusan", "el grupo de WhatsApp de la familia", "la abuela y el celular", "el jefe y las reuniones que sobran",
+    "el primer día en un trabajo", "el amigo que siempre llega tarde", "el vecino ruidoso", "ir a un cumpleaños sin querer", "la dieta que empieza el lunes", "el gimnasio", "la fila del banco o de una oficina", "el médico y el que ya buscó en internet",
+    "la primera cita", "el perro o el gato que manda en la casa", "la tarea de los hijos", "un paseo en carro", "la cocina y las recetas de internet", "prestar plata a un conocido", "la visita que no se va", "comprar por internet", "quedarse sin batería o sin internet",
+];
+const CURIOUS_WELLS: [&str; 24] = [
+    "un animal con una habilidad increíble", "algo que tu cuerpo hace sin que lo notes", "un invento que nació por error", "un lugar del planeta que parece imposible", "por qué soñamos, olvidamos o nos distraemos", "un misterio que la ciencia ya resolvió", "el espacio explicado con cosas de la casa",
+    "el fondo del mar", "un truco de tiendas o supermercados para que gastes más", "un error que todos cometemos en la cocina", "cosas del celular que casi nadie usa", "una historia real que parece película", "cómo se hacía algo hace cien años", "una costumbre rara de otro país",
+    "un objeto de uso diario con un secreto", "plantas o insectos sorprendentes", "volcanes, rayos y otros fenómenos", "ideas falsas que todos creemos", "cómo aprender o recordar mejor", "el origen de una comida famosa", "un récord que cuesta creer", "construcciones que desafían la lógica", "cómo decide tu cerebro sin avisarte", "pequeños hábitos que cambian el día",
+];
+
+/// The well of a place: all are used before one comes back.
+fn well(s: &Slot, comedy: bool) -> &'static str {
+    let day = NaiveDate::parse_from_str(&s.day, "%Y-%m-%d").map(|d| d.num_days_from_ce() as usize).unwrap_or(0);
+    let k = day * 6 + s.pos as usize + if s.track == "youtube" { 3 } else { 0 };
+    // a step without common factors with 24 walks through the whole list
+    if comedy { COMEDY_WELLS[k * 7 % 24] } else { CURIOUS_WELLS[k * 7 % 24] }
+}
+
+/// Takes out the notes the model writes to itself ("Fórmula: … . Tema: …").
+fn clean_idea(t: &str) -> String {
+    let mut t = tidy_line(t);
+    for tag in ["Fórmula:", "Formula:", "Tema:", "Uso la fórmula", "Vertical -", "YouTube -", "YouTube Largo -"] {
+        if let Some(rest) = t.strip_prefix(tag) {
+            t = match (tag.starts_with('F') || tag.starts_with("Uso"), rest.split_once(". ")) {
+                (true, Some((_, after))) => after.trim().to_string(),
+                _ => rest.trim().to_string(),
+            };
+        }
+    }
+    t.trim_start_matches("Tema:").trim().to_string()
+}
+
 /// Thinks the ideas of the places of a day that do not have one.
 async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
-    let open: Vec<Slot> = query(db, "WHERE day = ?1 AND status = 'idea' AND kind = 'video' AND title = '' ORDER BY time", &[&day]);
-    if open.is_empty() {
+    let mut left: Vec<Slot> = query(db, "WHERE day = ?1 AND status = 'idea' AND kind = 'video' AND title = '' ORDER BY time", &[&day]);
+    if left.is_empty() {
         return Ok(());
     }
     crate::operation::stage("Calendario", &format!("Pensando los videos del {}", spanish_day(day)));
     let c = get_config(db);
     let known = known_titles(db);
     let trends = crate::trends::get_config(db);
-    let niche = if c.niche.is_empty() {
-        "Nicho: LIBRE. Elige para cada video el tema con más posibilidad de compartirse hoy; varía entre ellos.".to_string()
-    } else {
-        format!("NICHO ÚNICO, obligatorio en todos: {}. {}", c.niche, trends.charter.channel_promise)
-    };
-    let signals: String = crate::trends::recent_signals(db, 72, 26).unwrap_or_default().iter().map(|s| format!("{}; ", s.term)).collect();
-    let listing: String = open
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let comedy = is_comedy(db, &s.skill);
-            format!(
-                "{}. {}\n",
-                i + 1,
-                match (s.track.as_str(), comedy) {
-                    ("youtube", true) => "YouTube, episodio de comedia de la familia Tuanis: una situación de la casa que se enreda durante varios minutos",
-                    ("youtube", false) => "YouTube, video largo animado: una pregunta o historia real fascinante que da para varios capítulos",
-                    (_, true) => "Vertical, sketch de humor de un minuto: una situación cotidiana muy reconocible entre dos o tres personas",
-                    _ => "Vertical, un minuto: lista o truco con número («3 cosas que…», «5 errores al…»), datos sorprendentes y comprobables",
-                }
-            )
-        })
-        .collect();
-    let mut left: Vec<Slot> = open;
+    let niche = if c.niche.is_empty() { String::new() } else { format!("NICHO ÚNICO, obligatorio en todos: {}. {}\n", c.niche, trends.charter.channel_promise) };
+    let signals: String = crate::trends::recent_signals(db, 72, 14).unwrap_or_default().iter().map(|s| format!("{}; ", s.term)).collect();
+    let formulas = crate::radar::patterns(db, 40);
     let mut fix = String::new();
-    for _ in 0..3 {
+    for round in 0..3usize {
         crate::operation::checkpoint()?;
         let n = left.len();
+        let listing: String = left
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let comedy = is_comedy(db, &s.skill);
+                let format = match (s.track.as_str(), comedy) {
+                    ("youtube", true) => "EPISODIO DE COMEDIA para YouTube: a la familia Tuanis (papá Beto, mamá Karla, Sofi, Leo y la abuela Flor) se le enreda algo en la casa",
+                    ("youtube", false) => "VIDEO LARGO para YouTube: una pregunta o historia real fascinante que da para ocho capítulos",
+                    (_, true) => "SKETCH DE HUMOR de un minuto: dos o tres personas en una situación que a todos les ha pasado, con un final que nadie espera",
+                    _ => "CURIOSIDADES en un minuto: una lista con número («3 cosas que…», «5 errores al…») con datos comprobables",
+                };
+                let mine: Vec<&crate::radar::Pattern> = formulas.iter().filter(|p| p.kind == if comedy { "humor" } else { "info" }).collect();
+                let formula = if mine.is_empty() { String::new() } else { format!(" Se puede contar así: {}", mine[(i + round + s.pos as usize + s.day.bytes().map(|b| b as usize).sum::<usize>()) % mine.len()].formula) };
+                // with a single niche the wells are only an angle
+                let about = if c.niche.is_empty() { format!("Trata de: {}.", well(s, comedy)) } else { format!("Ángulo: {}.", well(s, comedy)) };
+                format!("{}. {format}. {about}{formula}\n", i + 1)
+            })
+            .collect();
         let r = ask(
             db,
             ws,
@@ -389,19 +457,19 @@ async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
             TaskKind::Strategy,
             format!(
                 "Eres el director de contenido de un canal animado de Costa Rica que publica para toda Latinoamérica y quiere vivir de esto. Piensas videos que la gente termina y manda a un amigo. \
-                 Lo que retiene: curiosidad inmediata, una situación propia («eso me pasó»), una promesa que se cumple. \
-                 Las plataformas no pagan contenido repetido, genérico o copiado: cada idea debe ser distinta y aportar algo.\n{niche}\nTono: {}. Prohibido: {}.{}{}{}",
+                 Lo que retiene: curiosidad inmediata, una situación propia («eso me pasó»), una promesa que se cumple. Lo concreto gana a lo general: un objeto, una persona, un lugar. \
+                 Las plataformas no pagan contenido repetido, genérico o copiado: cada idea es distinta y aporta algo. \
+                 Para poder ganar con anuncios, nada de política, guerras, muertes, apuestas, drogas, sexo, marcas ni famosos.\n{niche}Tono: {}. Prohibido: {}.{}{}",
                 trends.charter.tone,
                 trends.charter.banned.join("; "),
-                crate::radar::patterns_for(db, "humor"),
-                crate::radar::patterns_for(db, "info"),
-                lessons(db)
+                lessons(db),
+                crate::knowledge::owner_rules(db)
             ),
             format!(
-                "Es para el {}. En internet se habla de: {signals}\nPiensa {n} videos, uno por cada lugar:\n{}\n{fix}Ya hechos o planeados (no los repitas ni los cambies de palabras): {}.\n\
-                 titulo: de 4 a 11 palabras, concreto, sin dos puntos. idea: qué se cuenta y por qué alguien lo compartiría, en 1 o 2 frases.",
+                "Videos del {}. Piensa {n}, uno por cada lugar, cumpliendo SU formato y SU tema:\n{listing}\n{fix}Ya hechos o planeados (no los repitas ni los cambies de palabras): {}.\n\
+                 Solo si calza de forma natural en UNO de ellos, puedes usar algo de lo que hoy se habla: {signals}\n\
+                 titulo: de 4 a 11 palabras, lo que diría una persona, concreto, sin dos puntos. idea: qué pasa o qué se cuenta y cuál es la sorpresa, en 1 o 2 frases; no nombres la fórmula.",
                 spanish_day(day),
-                listing.lines().take(n).collect::<Vec<_>>().join("\n"),
                 known.iter().take(45).cloned().collect::<Vec<_>>().join("; ")
             ),
             json!({ "type": "object", "required": ["videos"], "properties": { "videos": { "type": "array", "minItems": n, "maxItems": n, "items": { "type": "object", "required": ["titulo", "idea"], "properties": {
@@ -411,20 +479,22 @@ async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
         let Some((j, _)) = r else { continue };
         let mut again = Vec::new();
         let mut now_known = known_titles(db);
-        for (s, v) in left.iter().zip(j["videos"].as_array().cloned().unwrap_or_default()) {
+        let videos = j["videos"].as_array().cloned().unwrap_or_default();
+        for (i, s) in left.iter().enumerate() {
+            let v = videos.get(i).cloned().unwrap_or_default();
             let t = tidy_line(v["titulo"].as_str().unwrap_or("")).trim_end_matches('.').to_string();
             if t.split_whitespace().count() < 3 || crate::topics::is_repeated(&t, &now_known) || crate::comedy::unfit(&t) {
                 again.push(s.clone());
                 continue;
             }
-            update(db, &s.id, "title = ?3, idea = ?4", &[&t, &tidy_line(v["idea"].as_str().unwrap_or(""))])?;
+            update(db, &s.id, "title = ?3, idea = ?4", &[&t, &clean_idea(v["idea"].as_str().unwrap_or(""))])?;
             now_known.push(t);
         }
         if again.is_empty() {
             return Ok(());
         }
         left = again;
-        fix = "Los que propusiste antes ya existen: busca temas muy distintos.\n".into();
+        fix = "Los que propusiste antes ya existen: busca otros muy distintos.\n".into();
     }
     anyhow::ensure!(crate::local_llm::ollama_up().await, "la IA local no responde");
     Ok(())
@@ -479,8 +549,8 @@ fn replace(db: &DbPool, s: &Slot, note: &str) -> Result<Slot> {
 /// Notices what was taken out somewhere else: posts cancelled in the queue or a deleted video.
 fn reconcile(db: &DbPool) -> Vec<String> {
     let mut out = Vec::new();
-    // work cut by a power failure or a restart
-    if !crate::operation::is_running() {
+    // only one thing is made at a time: whatever still says "produciendo" was cut by a restart
+    {
         let conn = db.lock().unwrap();
         let _ = conn.execute("UPDATE plan_slots SET status = 'idea' WHERE status = 'produciendo'", []);
     }
@@ -818,6 +888,18 @@ mod tests {
         let v = view(&db, Some(&day), 7);
         assert_eq!(v["days"].as_array().unwrap().iter().map(|d| d["items"].as_array().unwrap().len()).sum::<usize>(), 42);
         assert_eq!(v["removed"][0]["title"], "Tres cosas del café");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn every_place_of_a_week_has_its_own_subject() {
+        let (db, dir) = db();
+        open_week(&db, now_local(&db).date_naive() + Duration::days(1)).unwrap();
+        for comedy in [true, false] {
+            let v: Vec<&str> = query(&db, "WHERE status = 'idea' ORDER BY day, track, pos", &[]).iter().take(24).map(|s| well(s, comedy)).collect();
+            assert_eq!(v.iter().collect::<std::collections::HashSet<_>>().len(), 24);
+        }
+        assert_eq!(clean_idea("Fórmula: Choque cultural. Tema: Fútbol. Un hincha se pierde."), "Fútbol. Un hincha se pierde.");
         let _ = std::fs::remove_dir_all(dir);
     }
 

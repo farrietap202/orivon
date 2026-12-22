@@ -80,9 +80,11 @@ pub fn tech_audit(ff: &Path, video: &Path, project: &crate::production::Producti
     if blank >= 0.5 {
         faults.push(((blank * 8.0).min(40.0), format!("{blank:.1} s con el cuadro vacío")));
     }
-    let long: Vec<usize> = project.storyboard.iter().enumerate().filter(|(_, s)| s.duration_sec > 9.0).map(|(i, _)| i + 1).collect();
+    // in a wide video a shot may breathe a little more
+    let limit = if crate::production::is_wide_project(project) { 13.0 } else { 9.0 };
+    let long: Vec<usize> = project.storyboard.iter().enumerate().filter(|(_, s)| s.duration_sec > limit).map(|(i, _)| i + 1).collect();
     if !long.is_empty() {
-        faults.push((6.0, format!("Escenas de más de 9 s: {}", list(&long))));
+        faults.push((6.0, format!("Escenas de más de {limit:.0} s: {}", list(&long))));
     }
     let planned: f64 = project.storyboard.iter().map(|s| s.duration_sec).sum();
     if metrics.duration > 0.0 && (metrics.duration - planned).abs() > 0.8 {
@@ -673,6 +675,18 @@ fn intention(project: &crate::production::ProductionProject) -> String {
     )
 }
 
+/// What kind of video it is, so that each one is judged for what it is meant to be.
+fn format_of(project: &crate::production::ProductionProject) -> (&'static str, &'static str) {
+    match project.script.pointer("/skill/play/kind").and_then(|k| k.as_str()) {
+        Some("novela") => ("novela", "capítulo de novela animada, horizontal, para YouTube: melodrama con música y varios personajes"),
+        Some("episodio") => ("episodio", "episodio de comedia animada, horizontal, para YouTube: una familia y sus enredos"),
+        Some(_) => ("sketch", "sketch cómico animado, vertical"),
+        None if crate::production::is_wide_project(project) => ("largo", "video largo animado, horizontal, para YouTube"),
+        None if project.script.pointer("/skill/name").is_some() => ("reel", "reel vertical narrado"),
+        None => ("reel", "video vertical"),
+    }
+}
+
 /// Runs the four auditors on a produced episode, stores the results and updates their rules.
 pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::ProductionProject) -> Result<AuditReport> {
     let ff = crate::runtime_tools::resolve_ffmpeg(ws).ok_or_else(|| anyhow::anyhow!("FFmpeg no está instalado"))?;
@@ -721,6 +735,8 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     }
     let look = intention(project);
     let sketch = crate::skills::primary(db).map(|s| s.is_sketch()).unwrap_or(false);
+    let (format, described) = format_of(project);
+    let played = matches!(format, "novela" | "episodio" | "sketch");
     crate::local_llm::ensure_ollama().await;
 
     let mut results = Vec::new();
@@ -733,7 +749,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     }
     // 0. the skill auditor: pure measurement, runs first and in a few seconds
     let skill = crate::skills::primary(db);
-    if let Some(sk) = skill.as_ref().filter(|s| s.has_script_targets() || s.is_sketch()) {
+    if let Some(sk) = skill.as_ref().filter(|s| matches!(format, "sketch" | "reel") && (s.has_script_targets() || s.is_sketch())) {
         crate::operation::stage("Auditoría", SKILL_AUDITOR.1);
         let (ff3, v3) = (ff.clone(), video.clone());
         let colors = tokio::task::spawn_blocking(move || color_stats(&ff3, &v3)).await.ok().flatten();
@@ -755,7 +771,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
             break;
         }
         crate::operation::stage("Auditoría", name);
-        let ctx = format!("Video: «{}» ({:.0} s{})\n{look}{brief}\n", project.title, metrics.duration, if sketch { ", sketch cómico de dos personajes" } else { "" });
+        let ctx = format!("Video: «{}» ({:.0} s, {described})\n{look}{brief}\n", project.title, metrics.duration);
         let res: Result<Value> = match id {
             "audio" => {
                 let r = refavg.clone().unwrap_or_default();
@@ -767,8 +783,9 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                     metrics.pauses_per_min,
                     wps,
                     voice,
-                    if sketch { " Es un sketch: el silencio corto entre turnos y el silencio largo del final son parte del chiste, y no lleva música; no los critiques." } else { "" },
-                    narration.join("\n")
+                    if played { " Es una actuación: los silencios entre turnos, la pausa antes del remate y la risa del final son a propósito; no los critiques." } else { "" },
+                    // a ten-minute script does not fit whole: its beginning, middle and end do
+                    if narration.len() > 60 { [&narration[..22], &narration[narration.len() / 2..narration.len() / 2 + 16], &narration[narration.len() - 18..]].iter().map(|p| p.join("\n")).collect::<Vec<_>>().join("\n(…)\n") } else { narration.join("\n") }
                 );
                 let r = crate::brain::think(
                     db,

@@ -162,7 +162,7 @@ export function TestModeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m
                     <button
                       className="btn"
                       disabled={busy !== null || !n.option?.name}
-                      onClick={() => act('apply', () => apiPost('/api/v1/trends/niche/apply', n.option), tr(`Canal alineado a «${n.name}»`, `Channel set to «${n.name}»`))}
+                      onClick={() => act('apply', () => apiPost('/api/v1/niches', { name: n.name, option: n.option }), tr(`Canal alineado a «${n.name}»`, `Channel set to «${n.name}»`))}
                     >
                       {tr('Usar en el canal', 'Use for channel')}
                     </button>

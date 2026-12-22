@@ -35,27 +35,23 @@ pub struct EditorialCharter {
 impl Default for EditorialCharter {
     fn default() -> Self {
         Self {
-            channel_promise: "Revelamos la ciencia escondida detrás de lo que todos están viendo hoy: \
-                              fenómenos reales, explicados en menos de un minuto, con imágenes que no se olvidan."
-                .into(),
-            audience: "Hispanohablantes de 16 a 40 años, curiosos, que consumen Shorts/Reels/TikTok".into(),
+            channel_promise: "La vida, pero animada: lo que a todos nos pasa contado con humor, y curiosidades reales que dan ganas de mandárselas a alguien.".into(),
+            audience: "Costa Rica y toda Latinoamérica, de 13 a 50 años; español neutro con calidez tica, entendible en cualquier país".into(),
             pillars: vec![
-                "Física Invisible".into(),
-                "Patrones Ocultos".into(),
-                "Naturaleza Oculta".into(),
-                "Física Cuántica".into(),
-                "Óptica y Luz".into(),
-                "Espacio y Cosmos".into(),
-                "Tecnología Explicada".into(),
-                "Cuerpo Humano".into(),
+                "Humor de la vida diaria".into(),
+                "Familia, pareja y amigos".into(),
+                "Trabajo, estudio y plata".into(),
+                "Curiosidades que sorprenden".into(),
+                "Trucos y errores cotidianos".into(),
+                "Historias reales increíbles".into(),
             ],
-            tone: "Asombro honesto: preguntas intrigantes, datos verificables, cero sensacionalismo falso".into(),
+            tone: "Cercano, pícaro y sin groserías; datos verificables y cero sensacionalismo falso".into(),
             banned: vec![
                 "política partidista".into(),
                 "tragedias y víctimas recientes".into(),
                 "consejos médicos o financieros".into(),
                 "teorías conspirativas".into(),
-                "celebridades y chismes sin ángulo científico".into(),
+                "burlas a personas reales, marcas o grupos".into(),
             ],
         }
     }
@@ -96,7 +92,7 @@ impl Default for TrendsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            regions: vec!["MX".into(), "CO".into(), "AR".into(), "ES".into(), "US".into()],
+            regions: vec!["CR".into(), "MX".into(), "CO".into(), "AR".into(), "ES".into(), "US".into()],
             wiki_lang: "es".into(),
             use_google_trends: true,
             use_wikipedia: true,
@@ -853,6 +849,15 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
         }
     }
     options.truncate(3);
+    // small models like to decorate with **bold**
+    let plain = |s: &mut String| *s = s.replace("**", "").replace('*', "").trim().to_string();
+    for o in options.iter_mut() {
+        plain(&mut o.name);
+        plain(&mut o.promise);
+        plain(&mut o.tone);
+        o.pillars.iter_mut().for_each(plain);
+        o.sample_titles.iter_mut().for_each(plain);
+    }
     anyhow::ensure!(!options.is_empty(), "la IA no propuso nichos válidos");
     let best = options.iter().enumerate().max_by(|a, b| a.1.score.partial_cmp(&b.1.score).unwrap_or(std::cmp::Ordering::Equal)).map(|(i, _)| i).unwrap_or(0);
     let recommended = j["recommended"].as_u64().map(|r| r as usize).filter(|r| *r < options.len()).unwrap_or(best);

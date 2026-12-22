@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity, Bot, Calendar, Cpu, Brain, Layers, ShieldAlert,
-  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send, FlaskConical, BookOpen
+  Sparkles, Sliders, CheckCircle2, Film, TrendingUp, Sun, Moon, Globe, RefreshCw, Building2, Send, FlaskConical, BookOpen, Clapperboard, Library
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN, mediaUrl } from './lib/api';
@@ -17,12 +17,17 @@ import { SkillsCenter } from './components/SkillsCenter';
 import { AnalyticsCenter } from './components/AnalyticsCenter';
 import { ApprovalsCenter } from './components/ApprovalsCenter';
 import { PublishCenter } from './components/PublishCenter';
+import { CalendarCenter } from './components/studio/CalendarCenter';
+import { NovelsCenter } from './components/studio/NovelsCenter';
+import { LibraryCenter } from './components/studio/LibraryCenter';
+import { BrandCard } from './components/studio/BrandCard';
+import './components/studio/studio.css';
 import { StorageCard } from './components/StorageCard';
 import { OperationBar } from './components/OperationBar';
 import { invoke } from '@tauri-apps/api/core';
 
 type PageKey =
-  | 'office' | 'dashboard' | 'testmode' | 'skills' | 'agents' | 'studio' | 'calendar' | 'analytics'
+  | 'office' | 'dashboard' | 'testmode' | 'skills' | 'agents' | 'studio' | 'calendar' | 'novels' | 'library' | 'analytics'
   | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'publish' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
 /** States of an episode and verdicts of the quality review. */
@@ -72,7 +77,6 @@ export function App() {
   const [agents, setAgents] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [quality, setQuality] = useState<any[]>([]);
-  const [calendar, setCalendar] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [learnings, setLearnings] = useState<any[]>([]);
   const [models, setModels] = useState<any[]>([]);
@@ -83,7 +87,7 @@ export function App() {
   const [evolutions, setEvolutions] = useState<any[]>([]);
   const [qrBundle, setQrBundle] = useState<any>(null);
 
-  const [newTitle, setNewTitle] = useState('¿Por qué aparecen olas gigantes en océanos en calma?');
+  const [newTitle, setNewTitle] = useState('3 cosas que tu gato hace para mandarte en la casa');
   const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
   const [reviewStars, setReviewStars] = useState<Record<string, number>>({});
   const [budgetInput, setBudgetInput] = useState('25');
@@ -111,12 +115,6 @@ export function App() {
   const [claudeKeyInput, setClaudeKeyInput] = useState('');
   const [consultPrompt, setConsultPrompt] = useState('Sugiere un gancho científico de 1 frase sobre levitación acústica.');
   const [consultResult, setConsultResult] = useState<any>(null);
-  const [oauthPlat, setOauthPlat] = useState('youtube');
-  const [oauthClientId, setOauthClientId] = useState('');
-  const [oauthClientSecret, setOauthClientSecret] = useState('');
-  const [oauthMsg, setOauthMsg] = useState<string | null>(null);
-  const [triageInput, setTriageInput] = useState('¿Cómo amplifica la resonancia tan rápido?');
-  const [triageResult, setTriageResult] = useState<any>(null);
   const [tunnelStatus, setTunnelStatus] = useState<any>(null);
   const [tunnelUrl, setTunnelUrl] = useState('');
   const [tunnelHost, setTunnelHost] = useState('orivon-ceo.example.com');
@@ -125,7 +123,7 @@ export function App() {
   const [geminiModel, setGeminiModel] = useState('gemini-3.1-flash-lite-image');
   const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-3.1-flash-lite');
   const [geminiKey, setGeminiKey] = useState('');
-  const [geminiPrompt, setGeminiPrompt] = useState('Ilustración científica limpia y futurista de ondas de resonancia oceánica, estilo Vórtica');
+  const [geminiPrompt, setGeminiPrompt] = useState('Una familia de dibujos animados viendo la tele en la sala, colores vivos');
   const [geminiMsg, setGeminiMsg] = useState<string | null>(null);
   const [geminiPreviewNonce, setGeminiPreviewNonce] = useState<number>(0);
   const [geminiTaskKind, setGeminiTaskKind] = useState('hook_strategy');
@@ -218,7 +216,6 @@ export function App() {
           list.forEach((p) => { map[p.id] = p.storyboard || []; });
           setSceneEdits(map);
         }
-        if (target === 'calendar') setCalendar(await apiGet('/api/v1/calendar'));
         if (target === 'analytics') setAnalytics(await apiGet('/api/v1/analytics'));
         if (target === 'intelligence') setLearnings(await apiGet('/api/v1/learnings'));
         if (target === 'models') {
@@ -286,22 +283,24 @@ export function App() {
   const navItems: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
     { key: 'office', label: t.office, icon: <Building2 size={16} /> },
     { key: 'dashboard', label: t.dashboard, icon: <Activity size={16} /> },
+    { key: 'calendar', label: t.calendar, icon: <Calendar size={16} /> },
+    { key: 'novels', label: tr('Novelas', 'Novels'), icon: <Clapperboard size={16} /> },
+    { key: 'approvals', label: t.approvals, icon: <CheckCircle2 size={16} /> },
+    { key: 'publish', label: t.publish, icon: <Send size={16} /> },
+    { key: 'library', label: tr('Biblioteca', 'Library'), icon: <Library size={16} /> },
     { key: 'testmode', label: tr('Modo prueba', 'Test mode'), icon: <FlaskConical size={16} /> },
     { key: 'skills', label: tr('Skills', 'Skills'), icon: <BookOpen size={16} /> },
     { key: 'agents', label: t.agents, icon: <Bot size={16} /> },
     { key: 'studio', label: t.studio, icon: <Film size={16} /> },
-    { key: 'calendar', label: t.calendar, icon: <Calendar size={16} /> },
     { key: 'analytics', label: t.analytics, icon: <TrendingUp size={16} /> },
     { key: 'intelligence', label: t.intelligence, icon: <Brain size={16} /> },
     { key: 'trends', label: t.trends, icon: <Globe size={16} /> },
     { key: 'media', label: t.media, icon: <Film size={16} /> },
-    { key: 'publish', label: t.publish, icon: <Send size={16} /> },
     { key: 'brain', label: t.brain, icon: <Sparkles size={16} /> },
     { key: 'learning', label: t.learning, icon: <TrendingUp size={16} /> },
     { key: 'models', label: t.models, icon: <Layers size={16} /> },
     { key: 'hardware', label: t.hardware, icon: <Cpu size={16} /> },
     { key: 'claude', label: t.claude, icon: <Sliders size={16} /> },
-    { key: 'approvals', label: t.approvals, icon: <CheckCircle2 size={16} /> },
     { key: 'security', label: t.security, icon: <ShieldAlert size={16} /> },
     { key: 'evolution', label: t.evolution, icon: <Sparkles size={16} /> },
   ];
@@ -429,8 +428,8 @@ export function App() {
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>ORIVON</div>
             <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <img src="/brand/vortica-mark.svg" alt="" style={{ width: 14, height: 14, borderRadius: '50%' }} />
-              {tr('Canal: Vórtica', 'Media: Vórtica')}
+              <img src="/brand/tuanimados-avatar.svg" alt="" style={{ width: 14, height: 14, borderRadius: '50%' }} />
+              {dashboard?.media_brand || 'Tuanimados'}
             </div>
           </div>
         </div>
@@ -548,7 +547,7 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Lanzar Producción Autónoma Vórtica', 'Launch Autonomous Vórtica Production')}</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Producir un video ahora', 'Make a video now')}</h3>
               <div style={{ display: 'flex', gap: 10 }}>
                 <input
                   value={newTitle}
@@ -870,135 +869,9 @@ export function App() {
           </div>
         )}
 
-        {page === 'calendar' && calendar && (
-          <div className="grid" style={{ gap: 16 }}>
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr(`Calendario Semanal Costa Rica (${calendar.cadence.timezone})`, `Costa Rica Weekly Cadence (${calendar.cadence.timezone})`)}</h3>
-              <div>{tr('Hora actual en Costa Rica:', 'Current CR Time:')} {calendar.cadence.current_time_cr}</div>
-              <div>{tr('Fase operativa:', 'Phase:')} <strong>{calendar.cadence.operational_phase}</strong></div>
-              <div>{tr('Horizonte semanal:', 'Horizon:')} {calendar.cadence.horizon_start_wed_cr} → {calendar.cadence.horizon_end_next_wed_cr}</div>
-            </div>
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Publicaciones programadas', 'Scheduled posts')}</h3>
-              {(() => {
-                const open = (calendar.scheduled_posts || []).filter((s: any) => !/cancel|published|failed/.test(s.status)).sort((a: any, b: any) => a.scheduled_at_utc.localeCompare(b.scheduled_at_utc));
-                if (open.length === 0) return <div style={{ fontSize: 13, color: 'var(--muted)' }}>{tr('No hay nada en cola. Los videos aprobados por calidad se programan solos.', 'Nothing queued. Videos approved by quality are scheduled automatically.')}</div>;
-                return open.slice(0, 30).map((s: any) => (
-                  <div key={s.id} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
-                    <b style={{ minWidth: 150 }}>{new Date(s.scheduled_at_utc).toLocaleString(lang === 'es' ? 'es' : 'en', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>
-                    <span className="badge">{s.platform}</span>
-                    <span style={{ flex: 1 }}>{projects.find((p) => p.id === s.project_id)?.title || s.project_id}</span>
-                    <span style={{ color: 'var(--muted)' }}>{s.status === 'awaiting_approval' ? tr('espera tu aprobación', 'waiting for your approval') : s.status}</span>
-                  </div>
-                ));
-              })()}
-            </div>
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Matriz de Capacidades Sociales y Conexión OAuth2 Oficial', 'Social Capability Matrix & Official OAuth2 Connect')}</h3>
-              <div className="grid grid-2" style={{ marginBottom: 14 }}>
-                {calendar.social_capabilities.map((s: any) => (
-                  <div key={s.platform} className="card">
-                    <strong>{s.platform.toUpperCase()}</strong> ({s.handle} • {s.country})
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Estado:', 'Status:')} {s.can_publish ? tr('conectada', 'connected') : tr('sin conectar — sigue los pasos en Publicación', 'not connected — follow the steps in Publishing')}</div>
-                    <div style={{ fontSize: 12 }}>{tr('Publicar:', 'Publish:')} {s.can_publish ? tr('Sí', 'Yes') : 'No'} | {tr('Estadísticas:', 'Analytics:')} {s.can_read_analytics ? tr('Sí', 'Yes') : 'No'}</div>
-                  </div>
-                ))}
-              </div>
-              <div className="grid grid-2">
-                <div className="card">
-                  <h4 style={{ marginTop: 0 }}>{tr('Conectar OAuth2 Oficial (PKCE + Bóveda OS)', 'Connect Official OAuth2 (PKCE + OS Vault)')}</h4>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <select value={oauthPlat} onChange={(e) => setOauthPlat(e.target.value)}>
-                      <option value="youtube">YouTube (Data + Analytics)</option>
-                      <option value="tiktok">TikTok (Content Posting API)</option>
-                      <option value="facebook">Facebook Pages / Reels</option>
-                      <option value="instagram">Instagram Professional</option>
-                    </select>
-                    <input placeholder={tr('Client ID / Clave oficial OAuth', 'Official OAuth Client ID / Key')} value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
-                    <input type="password" placeholder={tr('Client Secret oficial OAuth', 'Official OAuth Client Secret')} value={oauthClientSecret} onChange={(e) => setOauthClientSecret(e.target.value)} />
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        className="btn btn-primary"
-                        disabled={isBusy('oauth_start') || isBusy('oauth_disconnect')}
-                        onClick={() => {
-                          if (!oauthClientId.trim()) {
-                            const msg = tr('Ingresa el Client ID oficial antes de autorizar OAuth2.', 'Enter the official Client ID before authorizing OAuth2.');
-                            setOauthMsg(msg);
-                            showToast('err', msg);
-                            return;
-                          }
-                          runAction('oauth_start', async () => {
-                            await apiPost(`/api/v1/oauth/${oauthPlat}/config`, { client_id: oauthClientId.trim(), client_secret: oauthClientSecret.trim() });
-                            const st = await apiPost<any>(`/api/v1/oauth/${oauthPlat}/start`, {});
-                            setOauthMsg(tr(`Autoriza aquí: ${st.auth_url}`, `Authorize here: ${st.auth_url}`));
-                          }, tr('Ventana de autorización OAuth2 abierta', 'OAuth2 authorization opened'));
-                        }}
-                      >
-                        {isBusy('oauth_start') && <span className="btn-spin" />}
-                        {isBusy('oauth_start') ? tr('Autorizando OAuth2...', 'Authorizing OAuth2...') : tr('Autorizar OAuth2 Oficial', 'Authorize Official OAuth2')}
-                      </button>
-                      <button
-                        className="btn"
-                        disabled={isBusy('oauth_disconnect') || isBusy('oauth_start')}
-                        onClick={() =>
-                          runAction(
-                            'oauth_disconnect',
-                            async () => {
-                              await apiPost(`/api/v1/oauth/${oauthPlat}/disconnect`, {});
-                              setOauthMsg(tr(`Desconectado ${oauthPlat}`, `Disconnected ${oauthPlat}`));
-                              await refreshCurrent('calendar');
-                            },
-                            tr(`Desconectado ${oauthPlat}`, `Disconnected ${oauthPlat}`)
-                          )
-                        }
-                      >
-                        {isBusy('oauth_disconnect') && <span className="btn-spin" />}
-                        {isBusy('oauth_disconnect') ? tr('Desconectando...', 'Disconnecting...') : tr('Desconectar', 'Disconnect')}
-                      </button>
-                    </div>
-                    {oauthMsg && <div style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--accent)' }}>{oauthMsg}</div>}
-                  </div>
-                </div>
-                <div className="card">
-                  <h4 style={{ marginTop: 0 }}>{tr('Incorporación Vórtica y Clasificación Comunitaria', 'Vórtica Onboarding & Community Triage')}</h4>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
-                    {tr('País:', 'Country:')} {calendar.onboarding?.country} • {tr('Usuarios sugeridos:', 'Handles:')} {calendar.onboarding?.candidate_handles?.join(', ')}
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      value={triageInput}
-                      disabled={isBusy('triage')}
-                      onChange={(e) => setTriageInput(e.target.value)}
-                    />
-                    <button
-                      className="btn"
-                      disabled={isBusy('triage') || !triageInput.trim()}
-                      onClick={() =>
-                        runAction(
-                          'triage',
-                          async () => {
-                            setTriageResult(await apiPost('/api/v1/social/triage', { comment: triageInput }));
-                          },
-                          tr('Comentario clasificado', 'Comment classified')
-                        )
-                      }
-                    >
-                      {isBusy('triage') && <span className="btn-spin" />}
-                      {isBusy('triage') ? tr('Clasificando...', 'Triaging...') : tr('Clasificar', 'Triage')}
-                    </button>
-                  </div>
-                  {triageResult && (
-                    <div style={{ fontSize: 12, marginTop: 8 }}>
-                      <span className="badge">{triageResult.category} ({triageResult.risk_level})</span>{' '}
-                      {triageResult.escalate_to_owner ? tr('ESCALAR AL PROPIETARIO', 'ESCALATE TO OWNER') : triageResult.suggested_reply}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
+        {page === 'calendar' && <CalendarCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
+        {page === 'novels' && <NovelsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
+        {page === 'library' && <LibraryCenter lang={lang} />}
         {page === 'analytics' && <AnalyticsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
         {page === 'testmode' && <TestModeCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
         {page === 'skills' && <SkillsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
@@ -1642,6 +1515,7 @@ export function App() {
         )}
 
         {page === 'media' && <MediaCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
+        {page === 'publish' && <div style={{ marginBottom: 14 }}><BrandCard lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} /></div>}
         {page === 'publish' && <PublishCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
         {page === 'trends' && <TrendsCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}

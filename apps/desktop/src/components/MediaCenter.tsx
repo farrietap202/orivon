@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost, BASE_URL, LOCAL_TOKEN } from '../lib/api';
 import { VisualsPanel } from './VisualsPanel';
 import { VoiceClonePanel } from './VoiceClonePanel';
+import { CharacterVoices } from './studio/CharacterVoices';
 
 type Config = {
   tts_engine: string;
@@ -162,6 +163,7 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
       </div>
 
       <VoiceClonePanel lang={lang} notify={notify} onChange={load} />
+      <CharacterVoices lang={lang} notify={notify} />
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>{tr('Clips reales (Pexels)', 'Real footage (Pexels)')}</h3>

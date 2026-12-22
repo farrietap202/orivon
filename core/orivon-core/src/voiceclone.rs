@@ -462,6 +462,27 @@ fn finish_characters(ws: &Path, items: &[Line]) {
     });
 }
 
+/// Where the sample of a character's voice is kept; it is made again when the recording changes.
+pub fn sample_path(ws: &Path, voice: &str) -> PathBuf {
+    let id = if CHARACTERS.iter().any(|(c, _)| *c == voice) { voice } else { "x" };
+    let stamp = std::fs::metadata(reference_path(ws)).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    ws.join("voices").join("muestras").join(format!("{id}_{stamp}.wav"))
+}
+
+/// One short line per character, so the owner can hear them all.
+pub fn make_samples(ws: &Path) -> Result<()> {
+    anyhow::ensure!(ready(ws), "Graba tu voz y activa el motor en Calidad de video para escuchar a los personajes");
+    let texts = ["Este soy yo, el de siempre.", "Y yo soy la que manda en esta casa, por si había dudas.", "¡Yo no fui! Bueno, un poquito sí.", "¿Me das otra galleta? Es para mi muñeca.",
+        "En mis tiempos esto se arreglaba con un golpe.", "Venga, mi amor, que ya está el café.", "Buenas, ¿aquí es la fiesta?", "¿Y a usted quién lo invitó?"];
+    let items: Vec<Line> = CHARACTERS
+        .iter()
+        .zip(texts)
+        .map(|((id, _), t)| Line { text: t.into(), out: sample_path(ws, id), exaggeration: 0.6, voice: id.to_string() })
+        .collect();
+    std::fs::create_dir_all(ws.join("voices").join("muestras"))?;
+    synthesize(ws, &items, "es")
+}
+
 /// Renders every line with the owner's voice in one Python run.
 pub fn synthesize(ws: &Path, items: &[Line], lang: &str) -> Result<()> {
     let r = synthesize_lines(ws, items, lang);

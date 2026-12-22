@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><clipPath id="tuBeak"><path id="tuB" d="M236 178C290 118 398 112 452 186C470 212 474 244 462 262C452 246 430 240 400 243C340 249 284 256 232 254Z"/></clipPath></defs>
+  <rect width="512" height="512" fill="#12C2B9"/>
+  <path d="M0 0H512V150C400 60 180 40 0 190Z" fill="#2ED6CC"/>
+  <g stroke="#171A3D" stroke-width="15" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M64 540C50 420 62 330 88 262C104 150 176 100 246 112C306 122 330 176 318 232C306 300 330 350 352 420C364 460 368 500 366 540Z" fill="#171A3D"/>
+    <path d="M190 262C240 252 292 268 304 314C316 356 300 406 246 412C192 416 154 372 156 326C158 290 168 268 190 262Z" fill="#FFF3D6"/>
+    <path d="M236 236C300 238 360 232 420 232C424 262 430 284 424 306C404 342 330 352 284 338C252 328 236 300 236 236Z" fill="#8E1538"/>
+    <path d="M276 334C290 306 340 298 384 322C350 344 310 346 276 334Z" fill="#FF8FA0" stroke="none"/>
+    <path d="M238 266C244 316 262 346 312 356C364 366 418 346 436 300C424 322 372 338 326 330C286 322 262 300 254 268Z" fill="#FF8A1F"/>
+    <use href="#tuB" fill="#FFB400"/>
+    <g clip-path="url(#tuBeak)" stroke="none">
+      <path d="M392 90H520V300H420C436 230 428 160 392 90Z" fill="#FF5A5F"/>
+      <path d="M230 172C300 116 380 116 440 164C370 138 300 146 232 204Z" fill="#FFDA6B"/>
+    </g>
+    <use href="#tuB" fill="none"/>
+    <circle cx="206" cy="194" r="49" fill="#FFB400" stroke="none"/>
+    <circle cx="206" cy="194" r="37" fill="#fff" stroke="none"/>
+    <path d="M182 202C188 174 224 174 230 202" fill="none" stroke-width="14"/>
+    <path d="M150 108C140 78 118 66 96 70M184 96C182 66 166 48 146 44" fill="none" stroke-width="18"/>
+  </g>
+</svg>

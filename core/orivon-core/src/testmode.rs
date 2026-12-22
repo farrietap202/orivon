@@ -190,7 +190,7 @@ async fn run_loop(db: &DbPool, ws: &Path) {
     }
 }
 
-async fn refresh_niches(db: &DbPool, ws: &Path) {
+pub async fn refresh_niches(db: &DbPool, ws: &Path) {
     load_niches(db);
     crate::operation::stage("Nicho", "Buscando nichos con potencial viral");
     match crate::trends::suggest_niche(db, ws).await {
@@ -215,6 +215,14 @@ async fn refresh_niches(db: &DbPool, ws: &Path) {
 /// Explore every niche once, then mostly exploit the best one (1 in 4 rounds explores).
 fn choose_niche(db: &DbPool, round: u32) -> Option<NicheStat> {
     let niches = status(db).niches;
+    // the owner chose one: everything is about it
+    let chosen = crate::calendar::get_config(db).niche;
+    if !chosen.is_empty() {
+        return niches.iter().find(|n| n.name == chosen).cloned().or_else(|| {
+            let c = crate::trends::get_config(db).charter;
+            Some(NicheStat { name: chosen, promise: c.channel_promise.clone(), option: crate::trends::NicheOption { pillars: c.pillars, ..Default::default() }, ..Default::default() })
+        });
+    }
     if niches.is_empty() {
         return None;
     }

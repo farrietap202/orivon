@@ -12,7 +12,7 @@ type CloneStatus = {
 };
 
 const READ_TEXT =
-  'Hola, soy la voz de Vórtica. Hoy te voy a contar algo que casi nadie sabe: cada día usamos herramientas que cambian el mundo sin darnos cuenta. ' +
+  'Hola, esta es mi voz. Hoy te voy a contar algo que casi nadie sabe: cada día usamos herramientas que cambian el mundo sin darnos cuenta. ' +
   '¿Te imaginas lo que podrías lograr si las conocieras a fondo? Quédate, porque esto te va a sorprender.';
 
 /** Record (or upload) the owner's voice and narrate the videos with a local clone of it. */

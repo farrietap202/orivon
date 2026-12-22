@@ -9,6 +9,8 @@
 // 2x and blitted every frame; per frame we only draw the sky (cached per size/hour), people,
 // monitor glows and labels. The loop runs at 20 fps and stops when the view is hidden.
 
+import { KnowledgeGraph, Library, describeNode } from './knowledgeGraph';
+
 export type Lang = 'es' | 'en';
 
 export interface OfficeAgent {
@@ -24,6 +26,7 @@ export interface OfficeSnapshot {
   agents: OfficeAgent[];
   events: { topic: string; agent: string; at: string; summary: unknown }[];
   brain: { agent: string; task: string; provider: string; ok: boolean; at: string }[];
+  library?: Library;
   knowledge: { rules: { id: string; area: string; text: string }[]; examples: { id: string; title: string; pillar: string; score: number | null }[] };
   projects: { id: string; title: string; status: string; created_at: string }[];
   publishing: { awaiting: number; queued: number; published: number };
@@ -405,8 +408,7 @@ export class IsoOffice {
   private pinch: { d: number; z: number } | null = null;
   private pointers = new Map<number, V2>();
   private ui: { chips: HTMLElement; activity: HTMLElement; graph: HTMLCanvasElement; graphPanel: HTMLElement; graphInfo: HTMLElement; activityToggle?: HTMLElement; graphToggle?: HTMLElement };
-  private graphNodes: { x: number; y: number; vx: number; vy: number; r: number; color: string; label: string; kind: string }[] = [];
-  private graphEdges: [number, number][] = [];
+  private graph?: KnowledgeGraph;
   private ro: ResizeObserver;
   private reported = false;
 
@@ -490,6 +492,7 @@ export class IsoOffice {
   }
 
   destroy() {
+    this.graph?.destroy();
     this.stop();
     this.ro.disconnect();
     this.root.innerHTML = '';
@@ -517,7 +520,7 @@ export class IsoOffice {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const compact = this.root.classList.contains('iso-compact');
     // keep the building clear of the knowledge panel on the right (wide layouts)
-    const reserved = compact ? 0 : (this.ui?.graphPanel.getBoundingClientRect().width || 0) * dpr + 20 * dpr;
+    const reserved = compact ? 0 : Math.min(300, this.ui?.graphPanel.getBoundingClientRect().width || 0) * dpr + 20 * dpr;
     // and above the live-activity panel when the whole tower is shown
     const reservedB = compact || this.focus !== 'all' ? 0 : (this.ui?.activity.getBoundingClientRect().height || 0) * dpr * 0.55;
     const w = this.canvas.width - reserved;
@@ -1202,7 +1205,24 @@ export class IsoOffice {
     const graph = document.createElement('canvas');
     graph.className = 'iso-graph-canvas';
     const graphInfo = el('div', 'iso-graph-info');
-    graphPanel.append(el('div', 'iso-panel-title'), graph, graphInfo);
+    const graphHead = el('div', 'iso-panel-title');
+    graphHead.append(el('b', ''));
+    const grow = el('button', 'iso-grow');
+    grow.textContent = '⤢';
+    grow.title = 'Ampliar / reducir';
+    grow.onclick = () => {
+      graphPanel.classList.toggle('iso-graph-big');
+      requestAnimationFrame(() => this.graph?.fit());
+    };
+    graphHead.append(grow);
+    graphPanel.append(graphHead, graph, graphInfo);
+    this.graph = new KnowledgeGraph(graph);
+    this.graph.onOpen = (n, g) => {
+      graphInfo.innerHTML = n ? `<div class="kg-detail">${describeNode(n, g)}</div>` : this.graphHint;
+      graphInfo.scrollTop = 0;
+    };
+    // the map has its own drag and zoom: the office must not move behind it
+    for (const ev of ['pointerdown', 'wheel', 'dblclick'] as const) graphPanel.addEventListener(ev, (e) => e.stopPropagation());
     this.root.append(chips, activity, graphPanel);
     // phone layout toggles
     const toggles = el('div', 'iso-toggles');
@@ -1214,13 +1234,6 @@ export class IsoOffice {
     this.root.append(toggles);
     const ui = { chips, activity, graph, graphPanel, graphInfo, activityToggle, graphToggle };
     setTimeout(() => this.renderChips(), 0);
-    let raf = 0;
-    const animate = () => {
-      raf = requestAnimationFrame(animate);
-      if (this.running && !document.hidden && this.tick % 2 === 0) this.drawGraph();
-    };
-    raf = requestAnimationFrame(animate);
-    void raf;
     return ui;
   }
 
@@ -1229,7 +1242,7 @@ export class IsoOffice {
     const c = this.ui.chips;
     c.innerHTML = '';
     const title = el('div', 'iso-title');
-    title.textContent = `${this.snap?.brand || 'Vórtica'} · ${this.t('Oficina', 'Office')}`;
+    title.textContent = `${this.snap?.brand || 'Orivon'} · ${this.t('Oficina', 'Office')}`;
     c.appendChild(title);
     const row = el('div', 'iso-chip-row');
     const opts: ['all' | number, string][] = [['all', this.t('3 pisos', '3 floors')], ...this.floors.map((f, i) => [i, f.short] as ['all' | number, string])];
@@ -1242,8 +1255,8 @@ export class IsoOffice {
     c.appendChild(row);
     if (this.ui.activityToggle) this.ui.activityToggle.textContent = this.t('⚡ Actividad', '⚡ Activity');
     if (this.ui.graphToggle) this.ui.graphToggle.textContent = this.t('📚 Conocimiento', '📚 Knowledge');
-    const gt = this.ui.graphPanel.querySelector('.iso-panel-title');
-    if (gt) gt.textContent = this.t('Biblioteca · conocimiento', 'Library · knowledge');
+    const gt = this.ui.graphPanel.querySelector('.iso-panel-title b');
+    if (gt) gt.textContent = this.t('Biblioteca de conocimiento', 'Knowledge library');
   }
 
   private renderActivity() {
@@ -1292,120 +1305,16 @@ export class IsoOffice {
 
   // ---- knowledge graph -------------------------------------------------------------------------
 
-  private buildGraph() {
-    if (!this.snap) return;
-    const k = this.snap.knowledge || { rules: [], examples: [] };
-    const nodes: IsoOffice['graphNodes'] = [];
-    const edges: [number, number][] = [];
-    const r = rng(9);
-    nodes.push({ x: 0, y: 0, vx: 0, vy: 0, r: 6, color: '#22c55e', label: this.t('Biblioteca Vórtica', 'Vórtica library'), kind: 'hub' });
-    const areas = new Map<string, number>();
-    for (const rule of k.rules.slice(0, 24)) {
-      const area = rule.area.replace('playbook:', '') || 'general';
-      if (!areas.has(area)) {
-        nodes.push({ x: r() * 2 - 1, y: r() * 2 - 1, vx: 0, vy: 0, r: 4.5, color: '#e5e7eb', label: area, kind: 'area' });
-        areas.set(area, nodes.length - 1);
-        edges.push([0, nodes.length - 1]);
-      }
-      nodes.push({ x: r() * 2 - 1, y: r() * 2 - 1, vx: 0, vy: 0, r: 3, color: '#4ade80', label: rule.text, kind: 'rule' });
-      edges.push([areas.get(area)!, nodes.length - 1]);
-    }
-    for (const ex of k.examples.slice(0, 18)) {
-      nodes.push({ x: r() * 2 - 1, y: r() * 2 - 1, vx: 0, vy: 0, r: 2.6, color: (ex.score ?? 0) >= 75 ? '#ffffff' : '#94a3b8', label: ex.title, kind: 'example' });
-      edges.push([0, nodes.length - 1]);
-    }
-    if (nodes.length === 1) {
-      // empty company: show agents as a seed so the panel is never blank
-      for (const s of this.sim.slice(0, 14)) {
-        nodes.push({ x: r() * 2 - 1, y: r() * 2 - 1, vx: 0, vy: 0, r: 2.6, color: DEPT_COLORS[s.a.department] || '#94a3b8', label: s.a.name, kind: 'agent' });
-        edges.push([0, nodes.length - 1]);
-      }
-    }
-    this.graphNodes = nodes;
-    this.graphEdges = edges;
-    this.ui.graphInfo.innerHTML = `<b>${this.t('Biblioteca de conocimiento', 'Knowledge library')}</b><br>${k.rules.length} ${this.t('reglas del playbook', 'playbook rules')} · ${k.examples.length} ${this.t('episodios de ejemplo', 'example episodes')}`;
-  }
+  private graphHint = '';
 
-  private drawGraph() {
-    const cv = this.ui.graph;
-    const r = cv.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (cv.width !== Math.round(r.width * dpr)) {
-      cv.width = Math.round(r.width * dpr);
-      cv.height = Math.round(r.height * dpr);
-    }
-    const g = cv.getContext('2d')!;
-    const n = this.graphNodes;
-    // tiny force layout: repulsion + springs + centering
-    for (let it = 0; it < 2; it++) {
-      for (let i = 0; i < n.length; i++)
-        for (let j = i + 1; j < n.length; j++) {
-          const dx = n[j].x - n[i].x;
-          const dy = n[j].y - n[i].y;
-          const d2 = dx * dx + dy * dy + 0.01;
-          const f = 0.0016 / d2;
-          n[i].vx -= dx * f;
-          n[i].vy -= dy * f;
-          n[j].vx += dx * f;
-          n[j].vy += dy * f;
-        }
-      for (const [a, b] of this.graphEdges) {
-        const dx = n[b].x - n[a].x;
-        const dy = n[b].y - n[a].y;
-        const d = Math.hypot(dx, dy) || 0.001;
-        const f = (d - 0.32) * 0.02;
-        n[a].vx += (dx / d) * f;
-        n[a].vy += (dy / d) * f;
-        n[b].vx -= (dx / d) * f;
-        n[b].vy -= (dy / d) * f;
-      }
-      for (const p of n) {
-        if (p.kind === 'hub') {
-          p.x = 0;
-          p.y = 0;
-          continue;
-        }
-        p.vx -= p.x * 0.002;
-        p.vy -= p.y * 0.002;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.85;
-        p.vy *= 0.85;
-      }
-    }
-    const W = cv.width;
-    const H = cv.height;
-    const s = Math.min(W, H) * 0.42;
-    const P = (p: { x: number; y: number }) => ({ x: W / 2 + p.x * s, y: H / 2 + p.y * s });
-    g.clearRect(0, 0, W, H);
-    g.strokeStyle = 'rgba(148,163,184,0.25)';
-    g.lineWidth = dpr;
-    for (const [a, b] of this.graphEdges) {
-      const pa = P(n[a]);
-      const pb = P(n[b]);
-      g.beginPath();
-      g.moveTo(pa.x, pa.y);
-      g.lineTo(pb.x, pb.y);
-      g.stroke();
-    }
-    for (const p of n) {
-      const q = P(p);
-      g.fillStyle = p.color;
-      g.beginPath();
-      g.arc(q.x, q.y, p.r * dpr, 0, Math.PI * 2);
-      g.fill();
-      if (p.kind === 'hub') {
-        g.strokeStyle = '#86efac';
-        g.beginPath();
-        g.arc(q.x, q.y, (p.r + 3) * dpr, 0, Math.PI * 2);
-        g.stroke();
-        g.fillStyle = '#d1d5db';
-        g.font = `${9 * dpr}px Inter, sans-serif`;
-        g.textAlign = 'center';
-        g.fillText(p.label, q.x, q.y - 12 * dpr);
-      }
-    }
+  private buildGraph() {
+    const lib = this.snap?.library;
+    if (!lib) return;
+    this.graph?.setData(lib);
+    const count = (g: string) => lib.nodes.filter((n) => n.group === g).length;
+    const hint = `<b>${lib.nodes.length} ${this.t('cosas aprendidas', 'things learned')}</b><br>${count('reglas')} ${this.t('reglas', 'rules')} · ${count('episodios')} ${this.t('episodios', 'episodes')} · ${count('virales')} ${this.t('fórmulas virales', 'viral formulas')}<br><i>${this.t('Arrastra los puntos; pasa el mouse o toca uno para ver qué es.', 'Drag the points; hover or tap one to see what it is.')}</i>`;
+    if (!this.ui.graphInfo.querySelector('.kg-detail')) this.ui.graphInfo.innerHTML = hint;
+    this.graphHint = hint;
   }
 }
 
@@ -1445,9 +1354,13 @@ function injectStyles() {
 .iso-log{padding:6px 10px 10px;color:#cbd5e1;font-size:11px;display:flex;flex-direction:column;gap:2px}
 .iso-log-line span{color:#64748b}
 .iso-log-line b{color:#38bdf8;font-weight:600}
-.iso-graph{right:10px;top:10px;bottom:10px;width:min(250px,22%);display:flex;flex-direction:column}
+.iso-graph{right:10px;top:10px;bottom:10px;width:min(300px,26%);display:flex;flex-direction:column}
 .iso-graph-canvas{flex:1;width:100%;min-height:120px}
-.iso-graph-info{padding:8px 10px;color:#94a3b8;font-size:11px;border-top:1px solid rgba(255,255,255,.08)}
+.iso-graph-info{padding:8px 10px;color:#94a3b8;font-size:11px;border-top:1px solid rgba(255,255,255,.08);max-height:42%;overflow:auto;flex:none}
+.iso-graph .iso-panel-title{display:flex;justify-content:space-between;align-items:center}
+.iso-grow{background:#1e293b;color:#e5e7eb;border:1px solid #334155;border-radius:7px;width:28px;height:24px;cursor:pointer;font-size:14px;line-height:1}
+.iso-graph.iso-graph-big{left:10px;width:auto;z-index:5;background:rgba(9,12,24,.97)}
+.iso-compact.iso-show-graph .iso-graph.iso-graph-big{top:8px;height:auto}
 .iso-graph-info b{color:#e5e7eb}
 .iso-toggles{display:none;position:absolute;right:10px;top:10px;gap:6px;flex-direction:column}
 .iso-toggle{background:rgba(15,18,30,.9);color:#e5e7eb;border:1px solid #334155;border-radius:8px;padding:6px 10px;font-size:12px}

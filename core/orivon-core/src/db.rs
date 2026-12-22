@@ -715,6 +715,18 @@ fn run_migrations(conn: &Connection) -> Result<()> {
             }
         }
         let _ = conn.execute("UPDATE company_state SET publish_config_json = ?1 WHERE id = 1", [j.to_string()]);
+        // The first editorial line (visible science) gives way to the new one, unless the owner
+        // wrote his own; and the news of Costa Rica come first.
+        let raw: String = conn.query_row("SELECT trends_config_json FROM company_state WHERE id = 1", [], |r| r.get(0)).unwrap_or_else(|_| "{}".into());
+        if let Ok(mut j) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if j["charter"]["channel_promise"].as_str().map(|p| p.starts_with("Revelamos la ciencia escondida")).unwrap_or(false) {
+                j["charter"] = serde_json::to_value(crate::trends::EditorialCharter::default()).unwrap_or_default();
+            }
+            if let Some(r) = j["regions"].as_array_mut().filter(|r| !r.iter().any(|x| x == "CR")) {
+                r.insert(0, "CR".into());
+            }
+            let _ = conn.execute("UPDATE company_state SET trends_config_json = ?1 WHERE id = 1", [j.to_string()]);
+        }
         // A new name: handles that were never connected follow it.
         let _ = conn.execute("UPDATE company_state SET media_brand = ?1 WHERE id = 1", [crate::brand::DEFAULT_NAME]);
         let _ = conn.execute(

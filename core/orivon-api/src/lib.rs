@@ -1,3 +1,5 @@
+mod studio;
+
 use axum::{
     body::Body,
     extract::{Path as AxumPath, Query, State},
@@ -56,7 +58,7 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
         "platform": "Orivon",
-        "media_brand": "Vórtica",
+        "media_brand": orivon_core::brand::name(),
         "version": updater::APP_VERSION,
         "lan_endpoint": format!("http://{lan_ip}:47821")
     }))
@@ -76,7 +78,7 @@ pub fn spawn_lan_discovery_beacon() {
                     let lan_ip = security::detect_local_lan_ip();
                     let reply = serde_json::json!({
                         "service": "orivon",
-                        "brand": "Vórtica",
+                        "brand": orivon_core::brand::name(),
                         "version": updater::APP_VERSION,
                         "endpoint": format!("http://{lan_ip}:47821"),
                         "update_repo": updater::DEFAULT_UPDATE_REPO
@@ -116,7 +118,7 @@ async fn get_dashboard(
 
     Ok(Json(serde_json::json!({
         "platform_brand": "Orivon",
-        "media_brand": "Vórtica",
+        "media_brand": orivon_core::brand::name(),
         "niche": trends::get_config(&st.db).charter.channel_promise,
         "emergency_stop": emergency_stop,
         "agents_total": agents_list.len(),
@@ -567,6 +569,8 @@ async fn stream_project_media_ep(
     let (path_opt, content_type) = match kind.as_str() {
         "video_16_9" => (proj.video_16_9_path, "video/mp4"),
         "video_9_16" => (proj.video_9_16_path, "video/mp4"),
+        // whatever its shape is
+        "video" => (proj.video_9_16_path.or(proj.video_16_9_path), "video/mp4"),
         "thumbnail" => (proj.thumbnail_path, "image/png"),
         "audio" => (proj.audio_path, "audio/wav"),
         "subtitles" => (proj.subtitle_path, "text/plain; charset=utf-8"),
@@ -603,7 +607,9 @@ async fn rerender_ep(
     check_auth(&st, &headers, true)?;
     let existing = production::list_projects(&st.db).map_err(bad)?.into_iter().find(|p| p.id == id).ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Episodio no encontrado"))?;
     let turn = take_turn(&format!("Rehaciendo: {}", existing.title))?;
-    let proj = if existing.script.pointer("/skill/sketch").is_some() {
+    let proj = if existing.script.pointer("/skill/play").is_some() {
+        orivon_core::play::rerender(&st.db, &st.workspace_dir, &existing, &body.scenes).await.map_err(bad)?
+    } else if existing.script.pointer("/skill/sketch").is_some() {
         orivon_core::sketch::rerender(&st.db, &st.workspace_dir, &existing, &body.scenes).await.map_err(bad)?
     } else {
         let (db, ws, id2) = (st.db.clone(), st.workspace_dir.clone(), id.clone());
@@ -896,7 +902,7 @@ async fn publish_action_ep(
     check_auth(&st, &headers, true)?;
     match action.as_str() {
         "approve" => publisher::approve(&st.db, &id).map_err(bad)?,
-        "cancel" => publisher::cancel(&st.db, &id).map_err(bad)?,
+        "cancel" => publisher::withdraw(&st.db, &st.workspace_dir, &id).await.map_err(bad)?,
         "retry" => publisher::retry(&st.db, &id).map_err(bad)?,
         "now" => {
             publisher::publish_now(&st.db, &id).map_err(bad)?;
@@ -2129,6 +2135,7 @@ async fn office_snapshot_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
                 "rules": rules.iter().take(30).map(|r| serde_json::json!({ "id": r.id, "area": r.area, "text": r.rule })).collect::<Vec<_>>(),
                 "examples": examples.iter().map(|e| serde_json::json!({ "id": e.id, "title": e.title, "pillar": e.pillar, "score": e.critic_score })).collect::<Vec<_>>(),
             },
+            "library": studio::library_of(&db),
             "projects": projects,
             "publishing": { "awaiting": count("awaiting_approval"), "queued": count("queued"), "published": count("published") },
             "emergency": security::is_emergency_stop(&db).unwrap_or(false),
@@ -2213,6 +2220,11 @@ async fn operation_run_ep(
                     Err(e) => Err(format!("{e:#}")),
                 }
             }
+            None if orivon_core::calendar::get_config(&db).enabled => match orivon_core::calendar::step(&db, &ws).await {
+                Ok(Some(m)) => Ok(m),
+                Ok(None) => Ok(orivon_core::calendar::waiting_reason(&db).unwrap_or_else(|| "El calendario está al día".into())),
+                Err(e) => Err(format!("{e:#}")),
+            },
             None => match autonomous_loop::run_autonomous_tick(&db, &ws, true).await {
                 Ok(r) if r.executed => Ok(format!("Ciclo completo: QA {:.0}/100 {}", r.quality_score.unwrap_or(0.0), r.verdict.unwrap_or_default())),
                 Ok(r) => Ok(r.reason),
@@ -2395,6 +2407,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                 .delete(voiceclone_reference_delete_ep)
                 .layer(axum::extract::DefaultBodyLimit::max(40 * 1024 * 1024)),
         )
+        .merge(studio::routes())
         .layer(cors)
         .with_state(state)
 }
