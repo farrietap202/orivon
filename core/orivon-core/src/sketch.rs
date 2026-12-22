@@ -203,17 +203,17 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
     let listing: String = pool
         .iter()
         .enumerate()
-        .map(|(i, (l, _, _))| format!("CHISTE {i}\n{}\n\n", l.iter().map(|x| format!("{}: {}", if x.who == 0 { "A" } else { "B" }, x.text)).collect::<Vec<_>>().join("\n")))
+        .map(|(i, (l, _, _))| format!("CHISTE {}\n{}\n\n", i + 1, l.iter().map(|x| format!("{}: {}", if x.who == 0 { "A" } else { "B" }, x.text)).collect::<Vec<_>>().join("\n")))
         .collect();
-    let item = json!({ "type": "object", "required": ["n", "que_se_entiende", "claridad", "sorpresa", "gracia", "titulo"], "properties": {
-        "n": { "type": "integer" }, "que_se_entiende": { "type": "string", "maxLength": 160 }, "claridad": { "type": "integer" }, "sorpresa": { "type": "integer" }, "gracia": { "type": "integer" }, "titulo": { "type": "string", "maxLength": 60 } } });
+    let item = json!({ "type": "object", "required": ["n", "ultima_linea", "que_se_entiende", "claridad", "sorpresa", "gracia", "titulo"], "properties": {
+        "n": { "type": "integer" }, "ultima_linea": { "type": "string", "maxLength": 95 }, "que_se_entiende": { "type": "string", "maxLength": 160 }, "claridad": { "type": "integer" }, "sorpresa": { "type": "integer" }, "gracia": { "type": "integer" }, "titulo": { "type": "string", "maxLength": 60 } } });
     let r = crate::brain::think(
         db,
         ws,
         BrainRequest {
             agent_id: "av_evaluator".into(),
             task: TaskKind::Critic,
-            system: "Eres un público difícil y buen crítico de comedia. Lees chistes en forma de diálogo. Para cada uno explica primero en «que_se_entiende» cuál es el giro \
+            system: "Eres un público difícil y buen crítico de comedia. Lees chistes en forma de diálogo. Para cada uno copia su última línea en «ultima_linea», explica después en «que_se_entiende» cuál es el giro \
                      (si no hay giro o no tiene lógica, dilo) y después puntúa de 0 a 10: claridad (se entiende a la primera), sorpresa (la última línea cambia el sentido) y gracia. \
                      Un diálogo normal sin giro no pasa de 3 en sorpresa. Usa toda la escala; un 9 es excepcional. En «titulo» pon el título del video: de 3 a 7 palabras, en español natural, que nombre la situación y dé curiosidad SIN contar el final. Responde SOLO JSON {\"chistes\":[…]}."
                 .into(),
@@ -227,7 +227,8 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
     let mut name = String::new();
     if let Some(j) = r.ok.then(|| crate::brain::extract_json(&r.content)).flatten() {
         for (k, c) in j["chistes"].as_array().cloned().unwrap_or_default().iter().enumerate() {
-            let n = c["n"].as_u64().unwrap_or(k as u64) as usize;
+            // found by its own words: models number from 0, from 1 or skip one, and the wrong joke was filmed
+            let Some(n) = which_joke(&pool, c["ultima_linea"].as_str().unwrap_or(""), c["n"].as_u64().unwrap_or(k as u64 + 1) as usize) else { continue };
             let g = |f: &str| c[f].as_f64().unwrap_or(0.0).clamp(0.0, 10.0);
             let total = 0.35 * g("claridad") + 0.30 * g("sorpresa") + 0.35 * g("gracia");
             if n < pool.len() && total > best.1 {
@@ -251,6 +252,18 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
     let spoils = name.to_lowercase().split_whitespace().any(|w| w.chars().count() > 4 && ending.contains(w.trim_matches(|c: char| !c.is_alphanumeric())));
     let name = (!spoils && (2..=9).contains(&name.split_whitespace().count())).then(|| crate::skill_check::stray_capitals(&name));
     Ok(Written { name, lines, mechanism, writer, critic_by: best.2.is_some().then(|| format!("{}:{}", r.provider, r.model)), critic: best.2, tried })
+}
+
+/// Joke the critic is talking about: the one whose last line it copied, or else its number (from 1).
+fn which_joke(pool: &[(Vec<Line>, String, String)], last: &str, n: usize) -> Option<usize> {
+    let said: Vec<String> = plain(last).split_whitespace().map(String::from).collect();
+    let score = |l: &[Line]| -> f64 {
+        let end: Vec<String> = l.last().map(|x| plain(&x.text).split_whitespace().map(String::from).collect()).unwrap_or_default();
+        let hit = end.iter().filter(|w| said.contains(w)).count() as f64;
+        hit / end.len().max(said.len()).max(1) as f64
+    };
+    let best = pool.iter().enumerate().map(|(i, p)| (i, score(&p.0))).fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    if best.1 >= 0.6 { Some(best.0) } else { (1..=pool.len()).contains(&n).then(|| n - 1) }
 }
 
 fn listing_debug(pool: &[(Vec<Line>, String, String)]) -> String {
@@ -326,7 +339,7 @@ async fn stage(db: &DbPool, ws: &Path, title: &str, w: &Written, seed: u64) -> S
                      - lugar_a y lugar_b: EN INGLÉS, un lugar cotidiano concreto CON tres muebles u objetos (\"a family kitchen with a fridge, blue cupboards and a window\"). El MISMO texto si están juntos; distinto si hablan por teléfono o están en sitios diferentes.\n\
                      - juntos: true si están en el mismo sitio.\n\
                      - cara: la emoción de quien habla en esa línea. gesto: telefono si habla por teléfono; cara = se tapa la cara con la mano; senala = apunta; abiertos = brazos abiertos.\n\
-                     - objeto: EN INGLÉS y solo si la línea nombra un objeto clave que da risa ver solo (\"a burnt pizza\"); vacío en las demás. Máximo 1 en todo el sketch.\n\
+                     - objeto: EN INGLÉS y solo si ESA línea dice un objeto concreto que da risa ver solo: es la cosa nombrada, traducida, nunca otra (\"a burnt pizza\"); vacío en las demás. Máximo 1 en todo el sketch.\n\
                      - victima: quién queda con la cara incómoda al final (A o B). rie: true si el otro se ríe de él.\n\
                      Responde SOLO JSON."
                 .into(),
@@ -948,6 +961,15 @@ mod tests {
                 assert!(v[0].1 != v[1].1 || v[0].2 != v[1].2 || (v[0].0 / v[1].0 - 1.0).abs() >= 0.16, "{a} {b} {v:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_critic_and_the_studio_talk_about_the_same_joke() {
+        let j = |t: &str| (vec![l(0, "Hola, ¿qué tal todo?"), l(1, t)], String::new(), String::new());
+        let pool = vec![j("A bañar a los perros."), j("En la cuenta de mi ex."), j("Las mentiras.")];
+        assert_eq!(which_joke(&pool, "En la cuenta de mi ex", 1), Some(1), "its words win over a wrong number");
+        assert_eq!(which_joke(&pool, "", 3), Some(2));
+        assert_eq!(which_joke(&pool, "otra cosa distinta", 9), None);
     }
 
     #[test]
