@@ -110,6 +110,22 @@ fn parse_lines(v: &Value) -> Vec<Line> {
 }
 
 /// Last lines of the latest sketches, so the writer does not repeat a joke.
+/// Mechanism and couple of the latest sketches (newest first): the next one uses others.
+fn lately(db: &DbPool) -> Vec<(String, String)> {
+    let conn = db.lock().unwrap();
+    conn.prepare("SELECT COALESCE(json_extract(script_json, '$.skill.sketch.mechanism'), ''), COALESCE(json_extract(script_json, '$.look.hero'), '') FROM projects WHERE json_extract(script_json, '$.skill.id') = ?1 ORDER BY created_at DESC LIMIT 3")
+        .and_then(|mut st| st.query_map([crate::skills::SKETCH_ID], |r| Ok((r.get(0)?, r.get(1)?))).map(|it| it.flatten().collect()))
+        .unwrap_or_default()
+}
+
+/// A new joke that opens like one already told ("Jefe, para mí un minuto…") sounds like the same video.
+fn opens_the_same(a: &str, b: &str) -> bool {
+    let first = |s: &str| plain(s.split(" / ").next().unwrap_or(""));
+    let (x, y) = (first(a), first(b));
+    let head = |s: &str| s.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+    (head(&x) == head(&y) && x.split_whitespace().count() > 2) || crate::knowledge::same_rule(&x, &y)
+}
+
 fn told(db: &DbPool) -> Vec<String> {
     let conn = db.lock().unwrap();
     conn.prepare("SELECT script_json FROM projects WHERE json_extract(script_json, '$.skill.id') = ?1 ORDER BY created_at DESC LIMIT 14")
@@ -138,6 +154,11 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
     let one = json!({ "type": "object", "required": ["quienes", "malentendido", "lineas"], "properties": {
         "quienes": { "type": "string", "maxLength": 80 }, "malentendido": { "type": "string", "maxLength": 160 }, "lineas": { "type": "array", "minItems": 3, "maxItems": 7, "items": line } } });
     let before = told(db);
+    let last = lately(db);
+    // the mechanisms of the last three sketches rest
+    let fresh: Vec<&(&str, &str)> = MECHANISMS.iter().filter(|m| !last.iter().any(|l| l.0 == m.0)).collect();
+    let couples: Vec<&str> = last.iter().map(|l| l.1.as_str()).filter(|c| !c.is_empty()).collect();
+    let mut reserve: Vec<(Vec<Line>, String, String)> = Vec::new();
     let mut pool: Vec<(Vec<Line>, String, String)> = Vec::new();
     let mut writer = String::new();
     for round in 0..3usize {
@@ -145,7 +166,7 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
             break;
         }
         crate::operation::stage("Guion", &format!("Guionista de comedia: {} chistes escritos", pool.len()));
-        let picks: Vec<&(&str, &str)> = (0..3).map(|k| &MECHANISMS[(seed as usize + round * 3 + k) % 6]).collect();
+        let picks: Vec<&(&str, &str)> = (0..3).map(|k| fresh[(seed as usize + round * 3 + k) % fresh.len()]).collect();
         // only what helps to be funny: the rules of the skill and what the owner liked or disliked
         let system = format!(
             "Eres el mejor guionista de comedia corta en español latino: escribes como en una charla real, con mala leche inocente. Sketches de 12 segundos entre DOS personajes.\n\
@@ -166,9 +187,10 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
         );
         let prompt = format!(
             "El video de hoy va de «{title}» ({pillar}): toma de ahí solo el mundo o los objetos (playa, sueldo, sueño, comida…), nunca la explicación. \
-             Escribe 3 sketches DISTINTOS, cada uno con personajes y situación diferentes, uno por mecanismo:\n{}\n{}\
+             Escribe 3 sketches DISTINTOS, cada uno con personajes y situación diferentes, uno por mecanismo:\n{}\n{}{}\
              Devuelve SOLO JSON {{\"sketches\":[{{\"quienes\":\"quiénes son A y B\",\"malentendido\":\"...\",\"lineas\":[{{\"quien\":\"A\",\"texto\":\"...\"}}]}}]}}",
             picks.iter().enumerate().map(|(i, (n, h))| format!("{}. {n}: {h}", i + 1)).collect::<Vec<_>>().join("\n"),
+            if couples.is_empty() { String::new() } else { format!("Estas parejas ya salieron hace poco, usa otras: {}.\n", couples.join("; ")) },
             notes.filter(|n| !n.trim().is_empty()).map(|n| format!("Notas del director (úsalas solo si ayudan):\n{}\n", n.chars().take(700).collect::<String>())).unwrap_or_default()
         );
         let r = crate::brain::think(
@@ -193,9 +215,13 @@ async fn write(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<
             let lines = parse_lines(&s["lineas"]);
             let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" / ");
             if problems(&lines).is_empty() && !before.iter().any(|b| crate::knowledge::same_rule(b, &text)) {
-                pool.push((lines, picks.get(i).map(|p| p.0).unwrap_or("").to_string(), s["malentendido"].as_str().unwrap_or("").to_string()));
+                let list = if before.iter().any(|b| opens_the_same(b, &text)) { &mut reserve } else { &mut pool };
+                list.push((lines, picks.get(i).map(|p| p.0).unwrap_or("").to_string(), s["malentendido"].as_str().unwrap_or("").to_string()));
             }
         }
+    }
+    if pool.is_empty() {
+        pool = reserve;
     }
     anyhow::ensure!(!pool.is_empty(), "el guionista no entregó ningún sketch utilizable");
     // the critic reads them as the public does: without the explanation
@@ -985,6 +1011,8 @@ mod tests {
         assert_eq!(which_joke(&pool, "En la cuenta de mi ex", 1), Some(1), "its words win over a wrong number");
         assert_eq!(which_joke(&pool, "", 3), Some(2));
         assert_eq!(which_joke(&pool, "otra cosa distinta", 9), None);
+        assert!(opens_the_same("Jefe, para mí un minuto de su tiempo es oro. / Me encanta.", "Jefe, para mí un descanso vale una cena. / Bien."));
+        assert!(!opens_the_same("Doctor, ¿es grave? / Siéntese.", "Mi amor, este mes ahorré. / ¡Qué orgullo!"));
     }
 
     #[test]
