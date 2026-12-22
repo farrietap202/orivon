@@ -222,16 +222,16 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
                 system(db),
                 format!(
                     "{}\nCAPÍTULOS YA PLANEADOS:\n{}\n\n{act}\nPlanea esos 5 capítulos. Cada uno: algo cambia de verdad (nadie queda igual), y termina con un gancho distinto: una puerta que se abre, una frase, alguien que escucha, un objeto. \
-                     que_pasa: 2 o 3 frases con quién hace qué y dónde. gancho: la última imagen o frase. titulo: de 2 a 6 palabras.",
+                     que_pasa: 2 o 3 frases con quién hace qué y dónde. gancho: lo ÚLTIMO que se ve o se oye, con quién y qué objeto o qué frase; nunca el nombre de una fórmula ni el efecto que busca. titulo: de 2 a 6 palabras.",
                     bible_text(&title, &bible),
                     bible.outline.iter().enumerate().map(|(i, o)| format!("{}. {}: {} Gancho: {}", i + 1, o.title, o.what, o.hook)).collect::<Vec<_>>().join("\n")
                 ),
                 json!({ "type": "object", "required": ["capitulos"], "properties": { "capitulos": { "type": "array", "minItems": 5, "maxItems": 5, "items": { "type": "object", "required": ["titulo", "que_pasa", "gancho"], "properties": {
-                    "titulo": { "type": "string", "maxLength": 48 }, "que_pasa": { "type": "string", "minLength": 60, "maxLength": 420 }, "gancho": { "type": "string", "maxLength": 200 } } } } } }),
+                    "titulo": { "type": "string", "maxLength": 48 }, "que_pasa": { "type": "string", "minLength": 60, "maxLength": 420 }, "gancho": { "type": "string", "minLength": 30, "maxLength": 200 } } } } } }),
             )
             .await;
             if let Some((j, _)) = r {
-                got = j["capitulos"].as_array().cloned().unwrap_or_default().iter().map(|x| Outline { title: crate::skill_check::whole_label(&s(&x["titulo"]), 48), what: s(&x["que_pasa"]), hook: s(&x["gancho"]) }).filter(|o| o.what.len() > 30).collect();
+                got = j["capitulos"].as_array().cloned().unwrap_or_default().iter().map(|x| Outline { title: crate::skill_check::whole_label(&s(&x["titulo"]), 48), hook: seen_hook(&s(&x["gancho"]), &s(&x["que_pasa"])), what: s(&x["que_pasa"]) }).filter(|o| o.what.len() > 30).collect();
                 // a chapter already planned, told again, is not a chapter
                 let mut titles: Vec<String> = bible.outline.iter().map(|o| crate::comedy::plain(&o.title)).collect();
                 got.retain(|o| {
@@ -261,6 +261,31 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
     }
     crate::security::record_audit(db, "scriptwriter", "novel_created", &id, true, &title)?;
     get(db, &id).ok_or_else(|| anyhow::anyhow!("la novela no se guardó"))
+}
+
+/// The end of a chapter as something that can be filmed. Writers sometimes note the technique
+/// instead ("La fórmula de 'Confrontación Directa'"): then the last thing that happens is the end.
+fn seen_hook(hook: &str, what: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for x in crate::skill_check::sentences(hook) {
+        let p = crate::comedy::plain(&x);
+        if p.contains("formula") || p.contains("alta carga") {
+            continue;
+        }
+        let note = ["cambio de estado", "el capitulo", "gancho", "capitulo", "el publico", "todo parece perdido", "el villano aprieta"].iter().any(|n| p.starts_with(n));
+        let x = match x.split_once(':') {
+            Some((_, rest)) if note => rest.trim().to_string(),
+            None if note => continue,
+            _ => x,
+        };
+        if x.split_whitespace().count() >= 4 {
+            out.push(x);
+        }
+    }
+    if out.is_empty() {
+        out.extend(crate::skill_check::sentences(what).pop());
+    }
+    out.join(" ")
 }
 
 /// What keeps a concept from being a novel (empty = it can be told).
@@ -332,7 +357,9 @@ fn act_line(l: &Said, who: usize) -> Line {
 pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -> Result<ProductionProject> {
     let nov = get(db, novel_id).ok_or_else(|| anyhow::anyhow!("La novela no existe"))?;
     let b = &nov.bible;
-    let o = b.outline.get(n - 1).ok_or_else(|| anyhow::anyhow!("Ese capítulo no existe"))?;
+    let mut o = b.outline.get(n - 1).cloned().ok_or_else(|| anyhow::anyhow!("Ese capítulo no existe"))?;
+    o.hook = seen_hook(&o.hook, &o.what);
+    let o = &o;
     let _wide = crate::canvas::Wide::start(true);
     if crate::visuals::get_config(db).local_ai_enabled {
         crate::visuals::ensure_image_engine(ws).await;
@@ -505,6 +532,15 @@ pub fn reopen(db: &DbPool, novel_id: &str, n: i64) {
 #[cfg(test)]
 mod concept_tests {
     use super::*;
+
+    #[test]
+    fn a_chapter_ends_in_something_seen() {
+        let what = "Elena observa desde la colina. Ella se quita el velo y entra a La Casa Grande como una extraña.";
+        assert_eq!(seen_hook("La fórmula de 'Ruptura Definitiva' .", what), "Ella se quita el velo y entra a La Casa Grande como una extraña.");
+        assert_eq!(seen_hook("Cambio de estado: Traición/Descubrimiento.", what), "Ella se quita el velo y entra a La Casa Grande como una extraña.");
+        assert_eq!(seen_hook("Cambio de estado: El héroe se sacrifica. Don Rodrigo le entrega a Elena una llave pequeña.", what), "El héroe se sacrifica. Don Rodrigo le entrega a Elena una llave pequeña.");
+        assert_eq!(seen_hook("Una puerta se abre: es Julián.", what), "Una puerta se abre: es Julián.");
+    }
 
     #[test]
     fn a_novel_has_one_hero_and_nobody_twice() {

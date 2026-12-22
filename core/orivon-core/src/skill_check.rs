@@ -238,10 +238,12 @@ pub fn whole_label(raw: &str, max: usize) -> String {
 /// ("la insomnio", "la problema", "el mano"). A closed list, so nothing correct is touched.
 pub fn fix_articles(voz: &str) -> String {
     const MASC: [&str; 16] = ["insomnio", "problema", "sistema", "tema", "programa", "día", "mapa", "planeta", "idioma", "clima", "síntoma", "dilema", "truco", "sueño", "cerebro", "descanso"];
-    const FEM: [&str; 24] = [
+    const FEM: [&str; 29] = [
         "mano", "foto", "moto", "noche", "leche", "llave", "clave", "mente", "siesta", "casa", "cosa", "mesa", "persona", "silla", "puerta", "cama", "comida", "pila", "pregunta", "respuesta",
-        "vez", "tarde", "gente", "calle",
+        "vez", "tarde", "gente", "calle", "caída", "llegada", "partida", "despedida", "herida",
     ];
+    // "traición", "verdad", "actitud": no masculine word ends like these
+    let fem = |w: &str| FEM.contains(&w) || (w.chars().count() > 4 && ["ción", "sión", "dad", "tad", "tud"].iter().any(|e| w.ends_with(e)));
     let core = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
     let toks: Vec<&str> = voz.split(' ').collect();
     let mut out: Vec<String> = toks.iter().map(|w| w.to_string()).collect();
@@ -252,10 +254,10 @@ pub fn fix_articles(voz: &str) -> String {
             "La" if MASC.contains(&next.as_str()) => "El",
             "una" if MASC.contains(&next.as_str()) => "un",
             "Una" if MASC.contains(&next.as_str()) => "Un",
-            "el" if FEM.contains(&next.as_str()) => "la",
-            "El" if FEM.contains(&next.as_str()) => "La",
-            "un" if FEM.contains(&next.as_str()) => "una",
-            "Un" if FEM.contains(&next.as_str()) => "Una",
+            "el" if fem(&next) => "la",
+            "El" if fem(&next) => "La",
+            "un" if fem(&next) => "una",
+            "Un" if fem(&next) => "Una",
             _ => continue,
         };
         out[i] = to.into();
