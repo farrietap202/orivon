@@ -54,6 +54,12 @@ fn typeface(id: &str) -> Option<(&'static [u8], &'static str, f32)> {
     })
 }
 
+/// Width in pixels of a caption with one of the bundled typefaces.
+pub fn caption_width(id: &str, size: f32, text: &str) -> Option<f32> {
+    let (bytes, _, _) = typeface(id)?;
+    FontRef::try_from_slice(bytes).ok().map(|f| text_width(&f, size, text))
+}
+
 /// (family name, size factor) for the burned-in captions.
 pub fn font_family(id: &str) -> Option<(&'static str, f32)> {
     typeface(id).map(|(_, n, k)| (n, k))
@@ -235,6 +241,10 @@ impl CardScene {
     /// Removes the on-screen text that only repeats the subtitles, which is what made two texts
     /// fight for the eye. `level`: 0 nothing but diagrams, 1 only what adds something, 2 everything.
     pub fn declutter(&mut self, narration: &str, level: f64) {
+        // a big number nobody says is made up ("100", "2 datos")
+        if matches!(self.layout.as_str(), "counter" | "stat") && !says_number(narration, self.number) {
+            self.layout = "title".into();
+        }
         if level >= 1.5 {
             return;
         }
@@ -600,6 +610,15 @@ fn blend(pix: &mut Pixmap, x: i32, y: i32, c: Rgb, a: f32) {
     if let Some(p) = PremultipliedColorU8::from_rgba(r.min(al), g.min(al), b.min(al), al) {
         px[idx] = p;
     }
+}
+
+/// The sentence contains the number, in figures or in words.
+fn says_number(narration: &str, n: f64) -> bool {
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let said = format!(" {} ", words(narration));
+    let digits: String = narration.chars().filter(|c| !matches!(c, '.' | ',' | ' ')).collect();
+    let whole = n.abs().round() as u64;
+    said.contains(&format!(" {} ", words(&crate::speech::number_words(whole)))) || (whole >= 2 && digits.contains(&whole.to_string()))
 }
 
 fn text_width(font: &FontRef, size: f32, s: &str) -> f32 {

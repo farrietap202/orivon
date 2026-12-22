@@ -468,11 +468,11 @@ pub fn clean_ai_prompt(p: &str) -> String {
 }
 
 pub const AI_STYLE: &str = "cinematic, highly detailed, dramatic volumetric lighting, rich deep colors, sharp focus, \
-     award-winning science documentary still, no text, no letters, no watermark, no logo";
+     award-winning science documentary still";
 
 /// Generates one 9:16 image with Z-Image-Turbo.
 pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
-    let full = format!("Wordless photograph. {}. {AI_STYLE}. The image contains no writing of any kind.", clean_ai_prompt(prompt));
+    let full = format!("Wordless photograph. {}. {AI_STYLE}. Surfaces and screens are blank.", clean_ai_prompt(prompt));
     run_sd(ws, &full, out, seed, steps, vram_mb).await
 }
 

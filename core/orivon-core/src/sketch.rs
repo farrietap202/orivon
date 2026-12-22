@@ -495,7 +495,7 @@ async fn draw_art(db: &DbPool, ws: &Path, sk: &Sketch, dir: &Path, notes: &mut V
         return art;
     }
     let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
-    const LOOK: &str = "Background painting of a 2D animated TV comedy, thick clean dark outlines, flat colours with simple two-tone shading, bright friendly palette, simple shapes";
+    const LOOK: &str = "2D animated TV comedy style, thick clean dark outlines, flat colours with simple two-tone shading, bright friendly palette, simple shapes";
     for k in 0..2 {
         if k == 1 && sk.places[1] == sk.places[0] {
             art.rooms[1] = art.rooms[0].clone();
@@ -507,7 +507,7 @@ async fn draw_art(db: &DbPool, ws: &Path, sk: &Sketch, dir: &Path, notes: &mut V
             art.rooms[k] = Some(out); // a re-render keeps its sets
             continue;
         }
-        let p = format!("{LOOK}. The scene is {}, seen from inside at eye level: wall with its furniture and decoration, and the floor below. The drawing fills the whole vertical picture from edge to edge. Nobody there: no people, no characters, no animals, no faces. No frame, no border, no rounded corners. No text, no letters, no signs, no logos.", sk.places[k]);
+        let p = format!("{} view of {}, eye level, wide angle, furniture along the back, floor in the foreground, an empty quiet place. {LOOK}.", if outside(&sk.places[k]) { "Street" } else { "Interior" }, sk.places[k]);
         match crate::visuals::run_sd(ws, &p, &out, sk.seed % 900_000 + k as u64 * 17, cfg.ai_steps, vram).await {
             Ok(()) => art.rooms[k] = Some(out),
             Err(e) => notes.push(format!("sketch: el decorado {} falló ({e})", k + 1)),
@@ -523,7 +523,7 @@ async fn draw_art(db: &DbPool, ws: &Path, sk: &Sketch, dir: &Path, notes: &mut V
             art.objects[i] = Some(out);
             continue;
         }
-        let p = format!("Flat 2D cartoon illustration of {}, single object, thick clean black outlines, flat bright colours with two-tone shading, centred with generous empty margin on a plain pure white background, nothing else in the picture. No text, no letters, no logos.", l.object);
+        let p = format!("Flat 2D cartoon illustration of {}, single object, thick clean black outlines, flat bright colours with two-tone shading, centred with generous empty margin on a plain pure white background. Its surfaces are blank.", l.object);
         if crate::visuals::run_sd(ws, &p, &out, sk.seed % 900_000 + 300 + i as u64, cfg.ai_steps, vram).await.is_ok() {
             art.objects[i] = Some(out);
         }
@@ -591,6 +591,10 @@ fn unframed(img: Pixmap) -> Pixmap {
         return img;
     }
     crop(&img, l, t, r - l, b - t).unwrap_or(img)
+}
+
+fn outside(place: &str) -> bool {
+    ["street", "park", "beach", "garden", "yard", "sidewalk", "bus stop", "outdoor", "road", "playground", "terrace", "patio", "market stall", "football", "soccer"].iter().any(|w| place.to_lowercase().contains(w))
 }
 
 /// The object without the empty paper around it, so it is always centred under the subtitles.

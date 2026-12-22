@@ -457,11 +457,16 @@ fn ass_escape(s: &str) -> String {
 
 /// Splits narration into short caption chunks (max 3 words, breaking after punctuation).
 pub fn caption_chunks(text: &str) -> Vec<String> {
+    // about what fits in one line with an average typeface
+    caption_chunks_that(text, |s| s.chars().count() <= 22)
+}
+
+/// Groups of up to three words that fit in one line; a second line would fall on the picture.
+fn caption_chunks_that(text: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur: Vec<&str> = Vec::new();
     for w in text.split_whitespace() {
-        // longer than this wraps to a second line, which falls on the picture
-        if !cur.is_empty() && cur.iter().map(|x| x.chars().count() + 1).sum::<usize>() + w.chars().count() > 22 {
+        if !cur.is_empty() && !fits(&format!("{} {w}", cur.join(" "))) {
             out.push(cur.join(" "));
             cur.clear();
         }
@@ -578,7 +583,12 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
             }
             continue;
         }
-        let chunks = caption_chunks(text);
+        // measured with the real typeface: some are twice as wide as others
+        let room = (width as f32 - 120.0 - 2.0 * outline_w as f32) / 1.05;
+        let chunks = caption_chunks_that(text, |s| {
+            let shown = if style == "marker" { s.to_string() } else { s.to_uppercase() };
+            crate::motion2d::caption_width(&th.font, font_size as f32, &shown).map(|w| w <= room).unwrap_or(s.chars().count() <= 22)
+        });
         let total: usize = chunks.iter().map(|c| c.chars().count().max(1)).sum();
         let span = (end - start).max(0.3);
         let mut t = *start;

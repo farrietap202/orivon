@@ -30,12 +30,12 @@ pub struct Style {
 }
 
 pub const STYLES: &[Style] = &[
-    Style { id: "paper", label: "Papel recortado", prompt: "Cut-paper collage illustration, layered textured cardstock, visible paper grain, soft drop shadows between layers, handmade look", palettes: &["noche_violeta", "telon", "celeste", "bosque"], fonts: &["titan", "poppins"], surfaces: &["paper", "sticker"], compositions: &["full", "split"], captions: &["outline", "box"], motion: "boil" },
+    Style { id: "paper", label: "Papel recortado", prompt: "Cut-paper illustration, layered textured cardstock, visible paper grain, soft drop shadows between layers, handmade look", palettes: &["noche_violeta", "telon", "celeste", "bosque"], fonts: &["titan", "poppins"], surfaces: &["paper", "sticker"], compositions: &["full", "split"], captions: &["outline", "box"], motion: "boil" },
     Style { id: "flat", label: "Vector plano tecnológico", prompt: "Flat 2D vector illustration, clean geometric shapes, crisp edges, subtle glow accents, modern tech explainer style", palettes: &["azul_noche", "petroleo", "tinta"], fonts: &["poppins", "archivo"], surfaces: &["neon", "flat"], compositions: &["poster", "split"], captions: &["pill", "outline"], motion: "still" },
     Style { id: "doodle", label: "Caricatura a tinta", prompt: "Simple hand-drawn internet comic cartoon, characters with plain white round heads, thick wobbly black ink outlines, flat colours, very expressive funny faces, minimal background", palettes: &["blanco", "crema"], fonts: &["patrick"], surfaces: &["comic", "none"], compositions: &["poster", "frame"], captions: &["marker"], motion: "boil" },
     Style { id: "clay", label: "Plastilina", prompt: "Claymation stop-motion scene, handmade plasticine characters with fingerprints, miniature set, soft studio lighting, shallow depth of field", palettes: &["mandarina", "menta", "telon"], fonts: &["titan"], surfaces: &["sticker", "paper"], compositions: &["full", "frame"], captions: &["outline", "box"], motion: "boil" },
     Style { id: "cartoon3d", label: "Animación 3D", prompt: "Stylised 3D animated film still, big expressive eyes, soft global illumination, rich materials, cinematic colour", palettes: &["azul_noche", "mandarina", "noche_violeta"], fonts: &["poppins", "titan"], surfaces: &["flat", "sticker"], compositions: &["full", "split"], captions: &["outline", "pill"], motion: "still" },
-    Style { id: "comic", label: "Cómic retro", prompt: "Vintage comic book panel, bold black inks, halftone dots, dramatic action angles, saturated primary colours, aged print texture", palettes: &["pop", "tinta"], fonts: &["bangers"], surfaces: &["comic"], compositions: &["frame", "full"], captions: &["outline", "box"], motion: "still" },
+    Style { id: "comic", label: "Cómic retro", prompt: "Vintage comic book illustration, bold black inks, halftone dots, dramatic action angles, saturated primary colours, aged print texture", palettes: &["pop", "tinta"], fonts: &["bangers"], surfaces: &["comic"], compositions: &["frame", "full"], captions: &["outline", "box"], motion: "still" },
     Style { id: "iso", label: "Miniatura isométrica", prompt: "Isometric 3D miniature diorama, tiny detailed objects and people, tilt-shift, soft pastel lighting, plain backdrop", palettes: &["menta", "lavanda", "petroleo"], fonts: &["archivo", "poppins"], surfaces: &["flat", "bar"], compositions: &["frame", "poster"], captions: &["pill", "box"], motion: "still" },
     Style { id: "watercolor", label: "Acuarela", prompt: "Loose watercolour and ink storybook illustration, visible brush strokes, paint blooms on cold-press paper, delicate linework", palettes: &["crema", "celeste"], fonts: &["patrick", "alfa"], surfaces: &["paper", "none"], compositions: &["frame", "poster"], captions: &["marker", "outline"], motion: "boil" },
     Style { id: "anime", label: "Anime clásico", prompt: "1990s hand-painted anime film frame, detailed painted background, cel-shaded characters, dramatic sky and light, emotional mood", palettes: &["atardecer", "noche_violeta", "celeste"], fonts: &["anton"], surfaces: &["none", "bar"], compositions: &["full", "split"], captions: &["outline"], motion: "still" },
@@ -415,16 +415,24 @@ pub fn illustration_prompt(look: &Look, scene: &str, index: usize, second_shot: 
     let mut what = crate::visuals::clean_ai_prompt(scene);
     let has_hero = what.contains("HERO");
     if has_hero {
-        what = what.replacen("HERO", &look.hero_prompt, 1).replace("HERO", "the same character");
+        what = what.replacen("HERO", &look.hero_prompt, 1).replace("HERO", "the character");
     }
     let shot = if second_shot { SHOTS[(index * 3 + 3) % SHOTS.len()] } else { SHOTS[(look.seed as usize % SHOTS.len() + index * 5) % SHOTS.len()] };
-    let place = match look.composition.as_str() {
-        "split" => "main subject centred in the upper two thirds",
-        "poster" => "main subject centred, some empty space at the very top",
-        _ => "main subject centred, simple uncluttered top area",
+    let near = shot.to_lowercase().contains("close");
+    let (alone, who, seen) = match (has_hero, near) {
+        (true, true) => (", one lone character", "The character", "with its whole head visible"),
+        (true, false) => (", one lone character", "The character", "with its whole body visible"),
+        _ => ("", "The subject", "clearly visible"),
     };
-    let same = if has_hero { " The character looks exactly the same in every picture of the series: same head, same hair, same clothes in the same colours. It appears only once in the picture, never two copies of it." } else { "" };
-    format!("{}. {shot}: {what}.{same} Setting: {}. Colours of the scenery: {colours}. Vertical 9:16 frame, {place}. Full-bleed artwork filling the whole frame edge to edge, no border, no margin, no frame. One single continuous scene: not a comic page, no panels, no split screen, no grid. Wordless picture without any writing, no text, no letters, no logos, no watermark.", st.prompt, look.world)
+    let place = match look.composition.as_str() {
+        "split" => format!("{who} is in the upper two thirds, {seen}"),
+        "poster" => format!("{who} is in the middle, {seen}, and the background continues above"),
+        _ => format!("{who} is in the lower half, {seen}, and the background continues high above"),
+    };
+    // The generator runs without guidance: it draws every word it reads, also after a "no". "No panels"
+    // came out as comic panels, "no frame", "picture" and "edge to edge" as a black frame, and "the same
+    // in every picture" as three copies. Compared on 30 drawings: only this wording was clean in all.
+    format!("{}. {shot}{alone}: {what}. Setting: {}. Colours of the scenery: {colours}. {place}.", st.prompt, look.world)
 }
 
 #[cfg(test)]
@@ -522,6 +530,8 @@ mod tests {
         l.hero_prompt = "a rusty robot".into();
         l.world = "a kitchen".into();
         let p = illustration_prompt(&l, "HERO drops a stack of bills while HERO screams", 2, false);
-        assert!(p.contains("a rusty robot drops") && p.contains("the same character screams") && p.contains("Claymation") && !p.contains("HERO"));
+        assert!(p.contains("a rusty robot drops") && p.contains("the character screams") && p.contains("Claymation") && !p.contains("HERO"));
+        // the generator draws whatever it reads, also after a "no"
+        assert!(![" no ", " not ", "never", "panel", "series", "without", "frame", "edge", "border"].iter().any(|w| p.to_lowercase().contains(w)), "{p}");
     }
 }
