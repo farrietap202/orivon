@@ -21,6 +21,11 @@ on:
       tag:
         description: "Existing tag to (re)build, e.g. v0.2.3"
         required: true
+      mac_runner:
+        description: "Mac machine pool (use the Intel one when GitHub has no arm64 Macs free)"
+        type: choice
+        options: [macos-latest, macos-15-intel, macos-15, macos-14]
+        default: macos-latest
 
 permissions:
   contents: read
@@ -101,7 +106,7 @@ jobs:
     # jobs often waited 15 min for a runner and were cancelled). Intel is cross-compiled.
     name: macOS (Apple Silicon + Intel)
     needs: version
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.mac_runner || 'macos-latest' }}
     timeout-minutes: 90
     env:
       V: ${{ needs.version.outputs.version }}
