@@ -760,12 +760,11 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
             "audio" => {
                 let r = refavg.clone().unwrap_or_default();
                 let prompt = format!(
-                    "{ctx}MEDICIONES DEL EPISODIO: volumen {} LUFS (referencia {}; objetivo de redes -14), {:.1} pausas/min (referencia {:.1}), \
+                    "{ctx}MEDICIONES DEL EPISODIO: volumen {} LUFS (referencia {}; objetivo de redes -14), {:.1} pausas/min entre frases (natural en una narración: 8–20), \
                      velocidad {:.2} palabras/s (natural en reels: 2.3–3.0), motor de voz: {}.{}\nTexto que se oye:\n{}\n{fmt}",
                     metrics.lufs.map(|l| format!("{l:.1}")).unwrap_or("—".into()),
                     r.lufs.map(|l| format!("{l:.1}")).unwrap_or("—".into()),
                     metrics.pauses_per_min,
-                    r.pauses_per_min,
                     wps,
                     voice,
                     if sketch { " Es un sketch: el silencio corto entre turnos y el silencio largo del final son parte del chiste, y no lleva música; no los critiques." } else { "" },

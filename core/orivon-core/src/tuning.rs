@@ -291,7 +291,8 @@ pub fn request(db: &DbPool, id: &str, up: bool, auditor: &str, reason: &str, pro
     if id == "pauses" {
         let r = reason.to_lowercase();
         let lacks = ["sin pausas", "falta", "no tiene pausas", "0.0 pausas", "más pausas", "micro-pausas", "no permite"].iter().any(|w| r.contains(w));
-        if lacks && !up {
+        let too_many = ["exces", "demasiad", "muchas pausas", "muy alta"].iter().any(|w| r.contains(w));
+        if (lacks && !up) || (too_many && up) {
             return None;
         }
     }
