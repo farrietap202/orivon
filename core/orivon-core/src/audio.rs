@@ -534,7 +534,7 @@ pub fn synthesize_lines(
     const SR: u32 = 24000;
     let mut track: Vec<f32> = vec![0.0; (SR as f64 * lead) as usize];
     let mut windows = Vec::new();
-    let mut engine = String::new();
+    let mut engines: Vec<String> = Vec::new();
     let mut failed = 0;
     for (i, text) in spoken.iter().enumerate() {
         let l = &lines[i];
@@ -587,8 +587,9 @@ pub fn synthesize_lines(
             track.extend(std::iter::repeat(0.0).take((SR as f64 * (0.5 + l.gap_after)) as usize));
             continue;
         };
-        if engine.is_empty() {
-            engine = ok_engine.unwrap_or_default();
+        let used = ok_engine.unwrap_or_default();
+        if !engines.contains(&used) {
+            engines.push(used);
         }
         let pcm = resample(&trim_silence(&pcm, sr), sr, SR);
         // every line at the same level: engines render short lines louder or softer
@@ -602,6 +603,9 @@ pub fn synthesize_lines(
     for f in cloned.iter().flatten() {
         let _ = std::fs::remove_file(f);
     }
+    // a dialogue has two voices; the owner's one is named first
+    engines.sort_by_key(|e| !e.starts_with("clone"));
+    let engine = engines.join(" + ");
     // Normalize the voice to ~0.78 peak.
     let peak = track.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
     if peak > 0.05 {
