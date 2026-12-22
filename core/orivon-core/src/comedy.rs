@@ -781,11 +781,21 @@ pub(crate) struct SceneBrief<'a> {
 
 /// A line that tells what happens ("Leo intenta comprar un mouse…") or a note for the network,
 /// where a character should be talking.
-fn is_direction(line: &str, what: &str, ends: &str) -> bool {
+fn is_direction(line: &str, what: &str, ends: &str, names: &[String]) -> bool {
     let set = |t: &str| plain(t).split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(String::from).collect::<Vec<_>>();
     let l = plain(line);
     if l.starts_with("palabra clave") || l.contains("parte 2") || l.contains("escena ") && l.contains(':') {
         return true;
+    }
+    // a narrator talks about somebody ("Leo intenta…", "Ella abre…"); a line of the plan without a
+    // subject is what the character says ("El pasado ya no tiene dueño.")
+    let told = line.split_whitespace().take(3).any(|w| {
+        let bare = w.trim_matches(|c: char| !c.is_alphanumeric());
+        let called = w.ends_with([',', '!', '?', ':', '…']); // "Leo, ven" calls him
+        !called && (["él", "ella", "ellos", "ellas", "todos", "ambos"].contains(&bare.to_lowercase().as_str()) || names.iter().any(|n| n.split_whitespace().any(|p| plain(p) == plain(bare) && !["don", "dona"].contains(&plain(p).as_str()))))
+    });
+    if !told {
+        return false;
     }
     let mine = set(line);
     // what somebody says between quotes in the plan is dialogue and may be used as it is
@@ -798,7 +808,8 @@ fn is_direction(line: &str, what: &str, ends: &str) -> bool {
 
 /// Dialogue of one scene; `who` counts within `here`. With `best`, two versions compete.
 pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best: bool) -> Vec<Said> {
-    let turns = (b.words.0 / 9, b.words.1 / 6);
+    // people speak in lines of six or seven words
+    let turns = (b.words.0 / 7, b.words.1 / 6);
     let mut pool: Vec<Vec<Said>> = Vec::new();
     let mut spare: Vec<Said> = Vec::new();
     let mut fix = String::new();
@@ -848,7 +859,7 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         let total: usize = lines.iter().map(|l| words(&l.texto)).sum();
         let speakers: std::collections::HashSet<usize> = lines.iter().map(|l| l.quien).collect();
         let mut bad = Vec::new();
-        if let Some(l) = lines.iter().find(|l| is_direction(&l.texto, &b.what, &b.ends)) {
+        if let Some(l) = lines.iter().find(|l| is_direction(&l.texto, &b.what, &b.ends, b.here)) {
             bad.push(format!("«{}» cuenta lo que pasa en vez de ser algo que alguien dice; cámbiala por lo que diría el personaje", l.texto));
         }
         if total < b.words.0 * 3 / 4 {
@@ -879,7 +890,7 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
             pool.swap_remove(i)
         }
     };
-    out.retain(|l| !is_direction(&l.texto, &b.what, &b.ends));
+    out.retain(|l| !is_direction(&l.texto, &b.what, &b.ends, b.here));
     if let Some(l) = out.last_mut() {
         l.golpe = true;
     }
@@ -905,11 +916,13 @@ mod tests {
     #[test]
     fn the_plan_is_not_read_aloud() {
         let ends = "Leo intenta comprar un mouse con luz LED pero el botón brilla tanto que lo ciega.";
-        assert!(is_direction("Leo intenta comprar un mouse con luz LED pero el botón brilla tanto que lo ciega.", "", ends));
-        assert!(is_direction("Palabra clave: bancarrota. Parte 2.", "", ends));
-        assert!(!is_direction("¡No le des clic a nada que parpadee!", "", ends));
-        assert!(!is_direction("Es que este mouse tiene luz LED propia.", "", ends));
-        assert!(!is_direction("Si el botón es brillante, es una trampa de los hackers.", "Beto explica: 'si el botón es brillante, es una trampa de los hackers'.", ends));
+        let who = ["Leo".to_string(), "Papá Beto".to_string()];
+        assert!(is_direction("Leo intenta comprar un mouse con luz LED pero el botón brilla tanto que lo ciega.", "", ends, &who));
+        assert!(is_direction("Palabra clave: bancarrota. Parte 2.", "", ends, &who));
+        assert!(!is_direction("Si sigues así, las arrugas te van a ganar la guerra.", "", "Si sigues así, las arrugas te van a ganar la guerra", &who));
+        assert!(!is_direction("¡No le des clic a nada que parpadee!", "", ends, &who));
+        assert!(!is_direction("Es que este mouse tiene luz LED propia.", "", ends, &who));
+        assert!(!is_direction("Si el botón es brillante, es una trampa de los hackers.", "Beto explica: 'si el botón es brillante, es una trampa de los hackers'.", ends, &who));
     }
 
     #[test]
