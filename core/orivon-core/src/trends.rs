@@ -145,10 +145,24 @@ pub fn set_config(db: &DbPool, cfg: &TrendsConfig, actor: &str) -> Result<Trends
     Ok(c)
 }
 
+/// Topics about what harms or cures the body. A local AI has no medical source, the platforms
+/// punish the mistakes and people may believe them: they are only told when the owner chooses it.
+pub fn is_health_claim(text: &str) -> bool {
+    const SIGNS: [&str; 26] = [
+        "colorante", "toxic", "veneno", "cancer", "hormon", "microbiota", "inflam", "cortisol", "detox", "suplement", "vacuna", "medicament", "pastilla", "ayuno", "diabet", "colesterol", "depresion", "ansiedad", "longevidad",
+        "biohack", "adelgaz", "bajar de peso", "le hace a tu cuerpo", "le hacen a tu cuerpo", "enferma", " cura ",
+    ];
+    let t = crate::comedy::plain(text);
+    SIGNS.iter().any(|s| t.contains(s))
+}
+
+/// Goes in every script.
+const HONESTY: &str = "\nSALUD, CIENCIA Y PLATA: cuenta lo que se sabe, sin alarmas («hackea tu cerebro», «veneno», «te está matando»). Nunca digas que algo enferma, cura o cambia las hormonas o las emociones, ni des consejos médicos o de inversión. Lo que todavía se estudia, dilo así.\n";
+
 /// Editorial charter text for agent prompts (empty when trends are disabled is NOT desired:
 /// the charter defines the channel, so it is always returned).
 pub fn charter_text(db: &DbPool) -> String {
-    get_config(db).charter.as_text()
+    format!("{}{HONESTY}", get_config(db).charter.as_text())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -881,4 +895,18 @@ pub fn apply_niche(db: &DbPool, opt: &NicheOption, actor: &str) -> Result<Trends
     let saved = set_config(db, &cfg, actor)?;
     crate::security::record_audit(db, actor, "set_channel_niche", "trends", true, &opt.name)?;
     Ok(saved)
+}
+
+#[cfg(test)]
+mod honesty_tests {
+    use super::is_health_claim;
+
+    #[test]
+    fn scares_about_the_body_are_told_apart() {
+        assert!(is_health_claim("Lo que los colorantes de tu comida le hacen a tu cuerpo"));
+        assert!(is_health_claim("Biohacking y Longevidad para la Generación Z"));
+        assert!(!is_health_claim("Por qué la noche es oscura y no blanca"));
+        assert!(!is_health_claim("El secreto de la mente colectiva de las hormigas"));
+        assert!(!is_health_claim("Por qué se te olvida lo que acabas de leer"));
+    }
 }

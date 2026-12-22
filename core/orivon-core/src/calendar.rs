@@ -520,11 +520,12 @@ async fn think_places(db: &DbPool, ws: &Path, day: &str, mut left: Vec<Slot>, co
         for (i, s) in left.iter().enumerate() {
             let v = videos.get(i).cloned().unwrap_or_default();
             let t = tidy_line(v["titulo"].as_str().unwrap_or("")).trim_end_matches('.').to_string();
-            if t.split_whitespace().count() < 3 || crate::topics::is_repeated(&t, &now_known) || crate::comedy::unfit(&t) {
+            let idea = if comedy { comedy_idea(&v) } else { clean_idea(v["idea"].as_str().unwrap_or("")) };
+            let scares = !comedy && !crate::trends::is_health_claim(&c.niche) && crate::trends::is_health_claim(&format!("{t}. {idea}"));
+            if t.split_whitespace().count() < 3 || crate::topics::is_repeated(&t, &now_known) || crate::comedy::unfit(&t) || scares {
                 again.push(s.clone());
                 continue;
             }
-            let idea = if comedy { comedy_idea(&v) } else { clean_idea(v["idea"].as_str().unwrap_or("")) };
             update(db, &s.id, "title = ?3, idea = ?4", &[&t, &idea])?;
             now_known.push(t);
         }
@@ -532,7 +533,7 @@ async fn think_places(db: &DbPool, ws: &Path, day: &str, mut left: Vec<Slot>, co
             return Ok(());
         }
         left = again;
-        fix = "Los que propusiste antes ya existen: busca otros muy distintos.\n".into();
+        fix = "Los que propusiste antes ya existen o hablan de lo que daña o cura el cuerpo (prohibido): busca otros muy distintos.\n".into();
     }
     anyhow::ensure!(crate::local_llm::ollama_up().await, "la IA local no responde");
     Ok(())

@@ -63,7 +63,9 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
     crate::operation::checkpoint()?;
 
     let minutes = crate::calendar::get_config(db).youtube_minutes;
-    let n = ((minutes - 0.8) / 1.0).round().clamp(3.0, 10.0) as usize;
+    // a little over a minute each with the hook and the closing: half a minute more, to be sure the
+    // eight that allow ads in the middle are passed
+    let n = (minutes - 0.3).round().clamp(3.0, 11.0) as usize;
     let charter = crate::trends::charter_text(db);
     let sys = format!(
         "Eres el guionista de los videos largos de un canal animado en español latino con millones de vistas. Explicas como quien le cuenta algo increíble a un amigo: preguntas, comparaciones con cosas de la casa, humor ligero y sorpresa. \
@@ -128,7 +130,7 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
                 sys.clone(),
                 format!(
                     "VIDEO: {title}\nCAPÍTULOS:\n{outline}\nLO ÚLTIMO QUE SE DIJO:\n{}\n\nEscribe SOLO la narración del capítulo {}: {}. Trata de: {}\nTermina dejando esta pregunta en el aire, con tus palabras: {}\n{fix}\
-                     De 10 a 14 frases, entre 130 y 165 palabras. Incluye una comparación con algo cotidiano y un detalle que casi nadie sabe. No repitas nada de los otros capítulos ni anuncies el número de capítulo.",
+                     De 10 a 14 frases, entre 130 y 165 palabras. Incluye una comparación con algo cotidiano y un detalle que sorprenda (cuéntalo directo, sin anunciarlo con «casi nadie sabe» ni «imagina que»). No pidas comentarios ni anuncies otra parte. No repitas nada de los otros capítulos ni anuncies el número de capítulo.",
                     crate::comedy::tail(&said.join("\n"), 900),
                     i + 1,
                     s(&p["titulo"]),
@@ -139,7 +141,8 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
             )
             .await;
             let Some((j, _)) = r else { continue };
-            let text = j["frases"].as_array().map(|a| a.iter().map(s).filter(|x| !x.is_empty()).map(|x| if x.ends_with(['.', '!', '?', '…']) { x } else { format!("{x}.") }).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            let text: String = j["frases"].as_array().map(|a| a.iter().map(s).filter(|x| !x.is_empty()).map(|x| if x.ends_with(['.', '!', '?', '…']) { x } else { format!("{x}.") }).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            let text = clean_part(&text, said.iter().any(|x| crate::comedy::plain(x).contains("casi nadie")));
             // sentences already said in another part are taken out
             let b: Vec<String> = beats(&text).into_iter().filter(|b| !said.iter().any(|o| crate::skill_check::same_sentence(o, b)) && !crate::comedy::unfit(b)).collect();
             let total: usize = b.iter().map(|x| words(x)).sum();
@@ -237,6 +240,32 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
 }
 
 /// Every claim is looked at again; the doubtful ones are said without the doubt or taken out.
+/// What does not belong in the middle of a long video: asking for comments, announcing a second
+/// part, or opening every fact with the same words.
+fn clean_part(text: &str, already_said: bool) -> String {
+    let mut used = already_said;
+    let mut out: Vec<String> = Vec::new();
+    for s in crate::skill_check::sentences(text) {
+        let p = crate::comedy::plain(&s);
+        let p = p.trim_start_matches(|c: char| !c.is_alphanumeric());
+        if ["comenta ", "comentame", "suscribete", "siguenos", "sigueme", "dale like"].iter().any(|x| p.starts_with(x)) || p.contains("parte 2") || p.contains("segunda parte") {
+            continue;
+        }
+        let tic = ["Casi nadie sabe que ", "Lo que casi nadie sabe es que ", "Pocos saben que "].iter().find_map(|t| s.strip_prefix(t));
+        match tic {
+            Some(rest) if used => {
+                let mut c = rest.chars();
+                out.push(c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default());
+            }
+            _ => {
+                used |= tic.is_some();
+                out.push(s);
+            }
+        }
+    }
+    out.join(" ")
+}
+
 async fn fact_check(db: &DbPool, ws: &Path, title: &str, scenes: &mut Vec<SceneSpec>) {
     crate::operation::stage("Guion", "Verificador de datos: revisa cada afirmación");
     let idx: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.role == "other").map(|(i, _)| i).collect();
@@ -251,7 +280,8 @@ async fn fact_check(db: &DbPool, ws: &Path, title: &str, scenes: &mut Vec<SceneS
             "fact_checker",
             TaskKind::Light,
             "Eres verificador de datos de un canal en español. De cada frase decide si lo que afirma es correcto según el conocimiento general. Las preguntas, bromas, comparaciones y opiniones son correctas. \
-             Devuelve SOLO las que sean falsas, dudosas o traigan una cifra inventada: n = número de la frase, motivo = qué está mal, corregida = una frase verdadera que ocupe su lugar, de largo parecido. Si no se puede arreglar, corregida vacía."
+             Devuelve SOLO las que sean falsas, dudosas o traigan una cifra inventada: n = número de la frase, motivo = qué está mal, corregida = una frase verdadera que ocupe su lugar, de largo parecido. Si no se puede arreglar, corregida vacía. \
+             También es mala toda frase que diga que un alimento, un producto o una costumbre enferma, cura, altera las hormonas o cambia las emociones, si no es algo que cualquier médico confirmaría: corrígela con lo que sí se sabe, sin alarma."
                 .into(),
             format!("Tema: {title}\n{}", group.iter().enumerate().map(|(k, i)| format!("{}. {}", k + 1, scenes[*i].narration)).collect::<Vec<_>>().join("\n")),
             json!({ "type": "object", "required": ["malas"], "properties": { "malas": { "type": "array", "maxItems": 6, "items": { "type": "object", "required": ["n", "motivo", "corregida"], "properties": {
@@ -281,6 +311,13 @@ async fn fact_check(db: &DbPool, ws: &Path, title: &str, scenes: &mut Vec<SceneS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_video_does_not_ask_for_comments_halfway() {
+        let t = "Casi nadie sabe que el pulpo tiene tres corazones. Comenta pulpo y te cuento más en la parte 2. Casi nadie sabe que su sangre es azul.";
+        assert_eq!(clean_part(t, false), "Casi nadie sabe que el pulpo tiene tres corazones. Su sangre es azul.");
+        assert!(clean_part(t, true).starts_with("El pulpo tiene"));
+    }
 
     #[test]
     fn short_sentences_share_a_picture() {
