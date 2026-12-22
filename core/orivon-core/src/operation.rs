@@ -64,7 +64,31 @@ pub fn finish(result: &str) {
         s.detail.clear();
         s.last_result = result.chars().take(300).collect();
         s.last_finished_at = chrono::Utc::now().to_rfc3339();
+        // the order to stop was for this operation: it must not refuse the next one
+        CANCEL.store(false, Ordering::SeqCst);
     });
+}
+
+/// An operation that ends by itself when it goes out of scope, also on errors.
+pub struct Running {
+    result: String,
+}
+
+impl Running {
+    /// None when the team is already busy with another episode.
+    pub fn start(title: &str) -> Option<Running> {
+        begin(title).then(|| Running { result: "Terminado con error o detenido".into() })
+    }
+
+    pub fn done(mut self, result: String) {
+        self.result = result;
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        finish(&self.result);
+    }
 }
 
 /// Ends an operation that did nothing (e.g. a daemon tick skipped by the daily quota)
@@ -127,7 +151,13 @@ mod tests {
         finish("cancelado");
         let s = snapshot();
         assert!(!s.running && s.cancelled);
-        clear_cancel();
-        assert!(checkpoint().is_ok());
+        assert!(checkpoint().is_ok(), "a stop does not refuse the next episode");
+        // one that breaks half way frees the team by itself
+        let r = Running::start("Episodio 2").unwrap();
+        assert!(Running::start("otro").is_none());
+        drop(r);
+        assert!(!is_running());
+        Running::start("Episodio 3").unwrap().done("listo".into());
+        assert_eq!(snapshot().last_result, "listo");
     }
 }

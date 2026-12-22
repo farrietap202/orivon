@@ -178,6 +178,7 @@ async fn produce_ep(
     }
     let lang = body.language.as_deref().unwrap_or("es");
     let pillar = body.pillar.as_deref().unwrap_or("Física Invisible");
+    let turn = take_turn(&body.title)?;
     let proj = production::run_full_production(&st.db, &st.workspace_dir, &body.title, pillar, lang, None)
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -185,7 +186,13 @@ async fn produce_ep(
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .qa;
+    turn.done(format!("Episodio listo: «{}» (QA {:.0}/100)", proj.title, qa.total_score));
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
+}
+
+/// One production at a time; the bar at the top shows it and "Detener todo" can stop it.
+fn take_turn(title: &str) -> Result<orivon_core::operation::Running, (StatusCode, Json<ApiError>)> {
+    orivon_core::operation::Running::start(title).ok_or_else(|| err_resp(StatusCode::CONFLICT, "Ya está operando: espera a que termine o pulsa Detener"))
 }
 
 async fn list_projects_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<production::ProductionProject>>, (StatusCode, Json<ApiError>)> {
@@ -592,6 +599,7 @@ async fn rerender_ep(
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
     let existing = production::list_projects(&st.db).map_err(bad)?.into_iter().find(|p| p.id == id).ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Episodio no encontrado"))?;
+    let turn = take_turn(&format!("Rehaciendo: {}", existing.title))?;
     let proj = if existing.script.pointer("/skill/sketch").is_some() {
         orivon_core::sketch::rerender(&st.db, &st.workspace_dir, &existing, &body.scenes).await.map_err(bad)?
     } else {
@@ -601,6 +609,7 @@ async fn rerender_ep(
     let _ = orivon_core::auditors::audit_project(&st.db, &st.workspace_dir, &proj).await;
     let qa = quality::evaluate_project(&st.db, &proj, true, quality::threshold(&st.db))
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    turn.done(format!("Episodio rehecho: «{}» (QA {:.0}/100)", proj.title, qa.total_score));
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
 
@@ -1380,6 +1389,7 @@ async fn produce_trend_ep(
         .into_iter()
         .find(|p| p.id == body.id)
         .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Proposal not found"))?;
+    let turn = take_turn(&p.title)?;
     trends::set_proposal_status(&st.db, &p.id, "used").map_err(ie)?;
     let notes = format!("Tendencia que lo hace oportuno: {}\nÁngulo propuesto: {}\nGancho propuesto: {}", p.why_now, p.angle, p.hook);
     let proj = production::run_full_production(&st.db, &st.workspace_dir, &p.title, &p.pillar, "es", Some(&notes))
@@ -1387,6 +1397,7 @@ async fn produce_trend_ep(
         .map_err(ie)?;
     let _ = vector_store::index_document(&st.db, "scripts", &proj.id, &format!("{} — {}", proj.title, proj.script));
     let qa = orivon_core::pipeline::review_and_learn(&st.db, &st.workspace_dir, &proj, false).await.map_err(ie)?.qa;
+    turn.done(format!("Episodio listo: «{}» (QA {:.0}/100)", proj.title, qa.total_score));
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
 
