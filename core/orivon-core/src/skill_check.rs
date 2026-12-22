@@ -245,6 +245,8 @@ pub fn fix_articles(voz: &str) -> String {
 /// Drops the tics that add nothing ("…hoy mismo", "permanentemente hoy") when the sentence stays whole.
 pub fn remove_tics(voz: &str) -> String {
     const TICS: [&str; 8] = [" hoy mismo", " ahora mismo", " en este momento", " de forma inmediata", " hoy en día", " sin duda alguna", " en todo momento", " ahora ya"];
+    // "una sesión de hoy mismo" would be left hanging on "de"
+    let hangs = |t: &str| words(t).last().map(|w| TAIL_STOP.contains(&w.to_lowercase().as_str())).unwrap_or(true);
     let mut out: Vec<String> = Vec::new();
     for s in sentences(voz) {
         let mut t = s.clone();
@@ -257,14 +259,17 @@ pub fn remove_tics(voz: &str) -> String {
             if let Some(i) = low.find(tic) {
                 let after = low[i + tic.len()..].chars().next();
                 let cut = format!("{}{}", &t[..i], &t[i + tic.len()..]);
-                if after.map(|c| !c.is_alphanumeric()).unwrap_or(true) && words(&cut).len() >= 4 {
+                if after.map(|c| !c.is_alphanumeric()).unwrap_or(true) && words(&cut).len() >= 4 && !hangs(&cut) {
                     t = cut;
                 }
             }
         }
         for (a, b) in [("mente hoy.", "mente."), ("mente ahora.", "mente."), (" hoy.", ".")] {
             if t.ends_with(a) && (a != " hoy." || words(&t).len() >= 10) {
-                t = format!("{}{b}", &t[..t.len() - a.len()]);
+                let cut = format!("{}{b}", &t[..t.len() - a.len()]);
+                if !hangs(&cut) {
+                    t = cut;
+                }
             }
         }
         out.push(t);
@@ -400,8 +405,8 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
             let mut ws: Vec<String> = h.voz.split(' ').map(String::from).collect();
             for i in 1..ws.len() {
                 let before = ws[i - 1].to_lowercase();
-                let n = ORD.iter().skip(1).position(|o| *o == ws[i].to_lowercase()).map(|p| p + 2);
-                if matches!(before.as_str(), "estas" | "estos" | "las" | "los" | "hay" | "tus") && n.map(|n| n != items).unwrap_or(false) {
+                let n = ORD.iter().skip(1).position(|o| *o == ws[i].to_lowercase()).map(|p| p + 2).or_else(|| ws[i].parse().ok().filter(|n| (2..=9).contains(n)));
+                if matches!(before.as_str(), "estas" | "estos" | "las" | "los" | "hay" | "tus" | "tienes" | "van" | "son" | "con" | "sin") && n.map(|n| n != items).unwrap_or(false) {
                     ws[i] = ORD[items - 1].to_string();
                     break;
                 }
@@ -415,6 +420,22 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
     // the same word for every item, counted in order ("Paso tres" cannot open item 1)
     let mut same: Option<String> = noun.map(String::from);
     let mut item = 0;
+    let numbered = |v: &str| {
+        let mut w = v.split_whitespace();
+        let known = w.next().map(|a| a == "Número" || NOUNS.iter().any(|(_, s)| *s == a)).unwrap_or(false);
+        known && w.next().map(|n| ORD.contains(&n.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str())).unwrap_or(false)
+    };
+    // when the others are counted aloud, the one without a number sounds like it does not count
+    let counted: Vec<String> = script.blocks.iter().filter(|b| kind_of(&b.name) == "item" && numbered(&b.voz)).map(|b| b.voz.clone()).collect();
+    if counted.len() >= 2 && counted.len() < items {
+        let word = counted[0].split_whitespace().next().unwrap_or("Número").to_string();
+        for b in script.blocks.iter_mut().filter(|b| kind_of(&b.name) == "item" && !numbered(&b.voz) && !b.voz.trim().is_empty()) {
+            let v = b.voz.trim();
+            let open = v.starts_with(|c: char| !c.is_alphanumeric());
+            let low: String = if open { v.to_string() } else { v.chars().take(1).flat_map(|c| c.to_lowercase()).chain(v.chars().skip(1)).collect() };
+            b.voz = format!("{word} uno: {low}");
+        }
+    }
     for b in &mut script.blocks {
         item += usize::from(kind_of(&b.name) == "item");
         let mut it = b.voz.splitn(3, ' ');
@@ -980,6 +1001,11 @@ mod tests {
         let mut r = ParsedScript { blocks: vec![step("GANCHO", "Aquí tienes 2 razones para dormir."), step("ÍTEM 1", "Paso uno: descansas."), step("ÍTEM 2", "Paso dos: piensas.")], ..Default::default() };
         align_items("Por qué dormir", &mut r);
         assert_eq!(r.blocks[2].voz, "Razón dos: piensas.");
+        let mut q = ParsedScript { blocks: vec![step("GANCHO", "Aquí tienes tres trucos."), step("ÍTEM 1", "Truco uno: lees."), step("ÍTEM 2", "Truco dos: anotas."), step("ÍTEM 3", "Truco tres: repasas."), step("ÍTEM 4", "La clave es practicar.")], ..Default::default() };
+        align_items("Por qué se te olvida lo que lees", &mut q);
+        assert_eq!(q.blocks[0].voz, "Aquí tienes cuatro trucos.");
+        assert_eq!(q.blocks[4].voz, "Truco cuatro: la clave es practicar.");
+        assert_eq!(remove_tics("No leas sin un objetivo claro para tu sesión de hoy mismo."), "No leas sin un objetivo claro para tu sesión de hoy mismo.");
         let named = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ..Default::default() };
         let mut h = ParsedScript { blocks: vec![named("GANCHO", "Nunca pidas vacaciones sin saber estas tres cosas."), named("ÍTEM 1", "a"), named("ÍTEM 2", "b"), named("ÍTEM 3", "c"), named("ÍTEM 4", "d")], ..Default::default() };
         align_items("Lo que tu jefe piensa", &mut h);

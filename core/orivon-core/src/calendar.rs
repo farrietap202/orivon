@@ -380,6 +380,16 @@ fn lessons(db: &DbPool) -> String {
     if j["cambios"].is_null() { String::new() } else { format!("\nLO QUE APRENDIMOS LA SEMANA PASADA (cúmplelo):\n{}\nFuncionó:\n{}\n", list("cambios"), list("aciertos")) }
 }
 
+/// What the owner took out and why: the next ideas have to be different from that.
+fn refused(db: &DbPool) -> String {
+    let conn = db.lock().unwrap();
+    let list: Vec<String> = conn
+        .prepare("SELECT title, note FROM plan_slots WHERE status = 'quitado' AND title <> '' AND note NOT IN ('Menos videos por día','') ORDER BY updated_at DESC LIMIT 8")
+        .and_then(|mut s| s.query_map([], |r| Ok(format!("«{}» ({})", r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|i| i.flatten().collect()))
+        .unwrap_or_default();
+    if list.is_empty() { String::new() } else { format!("\nEL DUEÑO QUITÓ ESTOS VIDEOS (no propongas nada parecido y atiende el motivo): {}.\n", list.join("; ")) }
+}
+
 /// Where the ideas of comedy and of curiosities come from. Each place of the week gets one: left
 /// alone, a local model writes about the news of the day ten times.
 const COMEDY_WELLS: [&str; 24] = [
@@ -473,10 +483,11 @@ async fn think_places(db: &DbPool, ws: &Path, day: &str, mut left: Vec<Slot>, co
                 "Eres el director de contenido de un canal animado de Costa Rica que publica para toda Latinoamérica y quiere vivir de esto. Piensas videos que la gente termina y manda a un amigo. \
                  Lo que retiene: curiosidad inmediata, una situación propia («eso me pasó»), una promesa que se cumple. Lo concreto gana a lo general: un objeto, una persona, un lugar. \
                  Las plataformas no pagan contenido repetido, genérico o copiado: cada idea es distinta y aporta algo. \
-                 Para poder ganar con anuncios, nada de política, guerras, muertes, apuestas, drogas, sexo, marcas ni famosos.\n{niche}Tono: {}. Prohibido: {}.{}{}",
+                 Para poder ganar con anuncios, nada de política, guerras, muertes, apuestas, drogas, sexo, marcas ni famosos.\n{niche}Tono: {}. Prohibido: {}.{}{}{}",
                 trends.charter.tone,
                 trends.charter.banned.join("; "),
                 lessons(db),
+                refused(db),
                 crate::knowledge::owner_rules(db)
             ),
             format!(

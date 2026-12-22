@@ -33,9 +33,9 @@ adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://1
 sleep 15
 node scripts/android-smoke/tap.mjs "La historia secreta" || { adb exec-out screencap -p > shots/tap_fail.png; exit 1; }
 sleep 2
-node scripts/android-smoke/tap.mjs "Quitar del calendario" || { adb exec-out screencap -p > shots/tap_fail.png; exit 1; }
+node scripts/android-smoke/tap.mjs "Quitar del calendario" 256 1088 || { adb exec-out screencap -p > shots/tap_fail.png; exit 1; }
 sleep 1
-node scripts/android-smoke/tap.mjs "Sí, quitar" || { adb exec-out screencap -p > shots/tap_fail.png; exit 1; }
+node scripts/android-smoke/tap.mjs "Sí, quitar" 195 1423 || { adb exec-out screencap -p > shots/tap_fail.png; exit 1; }
 sleep 3
 adb exec-out screencap -p > shots/removed.png
 n=$(grep -c "POST /api/v1/plan/slot/.*/remove" shots/fake-pc.log || true)
