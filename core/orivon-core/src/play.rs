@@ -81,6 +81,21 @@ pub struct Play {
     pub seed: u64,
 }
 
+impl Play {
+    /// Everything that is said, with the name of who says it.
+    pub(crate) fn text(&self) -> String {
+        self.scenes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let set = self.sets.get(s.set).map(|x| x.name.as_str()).unwrap_or("");
+                let lines: String = s.lines.iter().map(|l| format!("{}: {}\n", self.cast.get(l.who).map(|a| a.name.as_str()).unwrap_or("?"), l.text)).collect();
+                format!("[Escena {} · {set}]\n{lines}", i + 1)
+            })
+            .collect()
+    }
+}
+
 /// What the camera sees during a beat.
 #[derive(Debug, Clone, PartialEq)]
 enum Shot {

@@ -392,11 +392,12 @@ pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -
     let mut film = p.clone();
     // the project carries the chapter in its title; on screen the title is the novel's
     film.title = nov.title.clone();
+    let (critic, critic_provider) = crate::critic::review(db, ws, crate::critic::Kind::Novel, &format!("{} · {}", nov.title, o.title), &p.text()).await;
     let draft = ScriptDraft {
         scenes: vec![],
-        critic: Some(json!({ "score": 84, "hook": 8, "clarity": 8, "accuracy_risk": "low", "issues": [], "fixes": [] })),
+        critic,
         writer: "sala de novelas".into(),
-        critic_provider: None,
+        critic_provider,
         rewrites: 0,
         skill: Some(json!({ "id": "biblia-novelas", "name": "biblia-novelas", "version": "1.0", "rev": 0, "candidate": false, "format": "Capítulo de novela" })),
     };

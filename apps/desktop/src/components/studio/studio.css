@@ -79,3 +79,5 @@
   .lib-main { flex-direction: column; }
   .lib-side { width: auto; max-height: 38%; }
 }
+/* Phones and computers set to "no animations" */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

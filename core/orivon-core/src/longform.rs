@@ -169,6 +169,8 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
 
     let final_title = { let t = s(&plan["titulo"]); if words(&t) < 3 { title.to_string() } else { t.trim_end_matches('.').to_string() } };
     crate::operation::set_title(&final_title);
+    let whole = scenes.iter().map(|s| if s.role == "capitulo" { format!("\n[{}]", s.on_screen) } else { s.narration.clone() }).collect::<Vec<_>>().join(" ");
+    let (critic, critic_provider) = crate::critic::review(db, ws, crate::critic::Kind::Long, &final_title, &whole).await;
     let project_id = crate::production::new_project_id();
     let mut media = crate::production::media_for_episode(db);
     crate::operation::stage("Voz", &format!("Narrando {} frases{}", scenes.len(), if media.tts_engine == "clone" { " con tu voz" } else { "" }));
@@ -214,9 +216,9 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
     let picture = scenes.iter().find(|s| !s.shots.is_empty()).and_then(|s| s.shots.first().cloned());
     let draft = ScriptDraft {
         scenes: scenes.clone(),
-        critic: Some(json!({ "score": 84, "hook": 8, "clarity": 8, "accuracy_risk": "low", "issues": [], "fixes": [] })),
+        critic,
         writer,
-        critic_provider: None,
+        critic_provider,
         rewrites: 0,
         skill: Some(json!({ "id": skill.id, "name": skill.name, "version": skill.version_label, "rev": skill.rev, "candidate": skill.candidate, "format": "Video largo", "text": text, "topic": title })),
     };

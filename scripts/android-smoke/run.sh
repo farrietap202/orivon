@@ -25,6 +25,8 @@ node scripts/android-smoke/check-office.mjs shots/tab_3.png
 grep -q "GET /api/v1/plan" shots/fake-pc.log || { echo "The calendar never asked for the week"; exit 1; }
 node scripts/android-smoke/check-office.mjs shots/tab_5.png 12 0.95
 node scripts/android-smoke/check-office.mjs shots/tab_6.png 12 0.95
+# Without moving icons the screen can be read by the test
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
 # The owner takes a video out of the calendar from the phone: the order must reach the PC, once.
 adb shell am force-stop com.orivon.remote
 adb shell am start -W -n com.orivon.remote/.SmokeActivity --es endpoint http://127.0.0.1:47821 --es token smoke --ei tab 5

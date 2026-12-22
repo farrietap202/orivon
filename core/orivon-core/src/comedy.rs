@@ -499,11 +499,15 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
         p.title = title.to_string();
     }
     crate::operation::set_title(&p.title);
+    let (mut critic, critic_provider) = crate::critic::review(db, ws, crate::critic::Kind::Comedy, &p.title, &p.text()).await;
+    if let Some(v) = critic.as_mut() {
+        v["wins"] = json!(c.wins);
+    }
     let draft = ScriptDraft {
         scenes: vec![],
-        critic: Some(json!({ "score": (78 + c.wins * 3).clamp(70, 96), "hook": 8, "clarity": 8, "humor": 7 + c.wins.min(3), "accuracy_risk": "low", "issues": [], "fixes": [], "method": "comparación por parejas" })),
+        critic,
         writer: c.writer.clone(),
-        critic_provider: Some("comparación por parejas".into()),
+        critic_provider,
         rewrites: 0,
         skill: Some(skill_json(skill, "Sketch largo")),
     };
@@ -671,11 +675,12 @@ async fn episode(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, tit
         ..Default::default()
     };
     crate::operation::set_title(&p.title);
+    let (critic, critic_provider) = crate::critic::review(db, ws, crate::critic::Kind::Comedy, &p.title, &p.text()).await;
     let draft = ScriptDraft {
         scenes: vec![],
-        critic: Some(json!({ "score": 84, "hook": 8, "clarity": 8, "accuracy_risk": "low", "issues": [], "fixes": [] })),
+        critic,
         writer,
-        critic_provider: Some("comparación por parejas".into()),
+        critic_provider,
         rewrites: 0,
         skill: Some(skill_json(skill, "Episodio de la familia Tuanis")),
     };

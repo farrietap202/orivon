@@ -26,3 +26,17 @@
 - [x] Opciones sin efecto retiradas o corregidas (nodos de cómputo, filtro legal fijo, presupuesto semanal de la clave API)
 - [ ] Kling desde nuestro dibujo (imagen a video): probar con saldo real
 - [ ] Firma y notarización de Mac
+
+## 0.5.0 (2026-12-22)
+
+- [x] Calendario semanal (3 verticales y 3 horizontales al día), quitar un video lo reemplaza solo, revisión de la semana antes de planear la siguiente
+- [x] Publicación automática y programación en el calendario propio de YouTube y Facebook
+- [x] YouTube en 16:9 de verdad: videos largos con capítulos y episodios de la familia Tuanis
+- [x] Novelas de 15 capítulos con interruptor
+- [x] Sketches de más de un minuto, elegidos por comparación, y radar de videos virales
+- [x] Voces de mujer, niño y niña a partir de la grabación del dueño
+- [x] Elegir un nicho o cualquiera; biblioteca de conocimiento interactiva
+- [x] Todas las pantallas en el celular, con prueba automática de quitar un video
+- [x] Canal Tuanimados y logos nuevos
+- [x] El crítico de sketches, novelas y videos largos responde nueve preguntas; antes la nota era fija
+- [ ] Publicar con cuentas reales conectadas

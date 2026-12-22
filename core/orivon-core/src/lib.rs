@@ -9,6 +9,7 @@ pub mod calendar;
 pub mod canvas;
 pub mod claude;
 pub mod comedy;
+pub(crate) mod critic;
 pub mod db;
 pub mod evolution;
 pub mod gemini_images;
