@@ -460,6 +460,9 @@ async fn run_evolution_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -
     if orivon_core::operation::is_running() {
         return Err(err_resp(StatusCode::CONFLICT, "El equipo está trabajando: se evalúa solo al terminar el video"));
     }
+    if security::is_emergency_stop(&st.db).unwrap_or(false) {
+        return Err(err_resp(StatusCode::CONFLICT, "La empresa está detenida: pulsa Reanudar y leerá tus comentarios"));
+    }
     let notes = orivon_core::pipeline::learn(&st.db, &st.workspace_dir).await;
     Ok(Json(serde_json::json!({ "ok": true, "notes": notes })))
 }
@@ -2240,6 +2243,8 @@ async fn operation_resume_ep(State(st): State<Arc<AppState>>, headers: HeaderMap
     check_auth(&st, &headers, true)?;
     orivon_core::operation::clear_cancel();
     security::set_emergency_stop(&st.db, false, "owner").map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // comments written while it was stopped are read now
+    learn_when_free(&st);
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 

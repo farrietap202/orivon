@@ -62,16 +62,16 @@ pub const KNOBS: &[Knob] = &[
         more: &["letra pequeña", "letra mas grande", "subtitulos pequeños", "subtitulos mas grandes", "no se lee", "no se leen", "texto pequeño", "letras pequeñas"],
         less: &["letra muy grande", "subtitulos muy grandes", "subtitulos mas pequeños", "letra mas pequeña", "texto muy grande"] },
     Knob { id: "screen_text", label: "Texto en pantalla además de los subtítulos", min: 0.0, max: 2.0, step: 1.0, auditor: "text",
-        more: &["mas texto", "mas titulos", "faltan titulos"],
+        more: &["mas texto", "mas cosas en pantalla", "mas titulos", "faltan titulos"],
         less: &["doble subtitulo", "subtitulos doble", "salen doble", "subtitulo doble", "texto repetido", "se repite el texto", "mucho texto", "menos texto", "demasiado texto", "texto encima", "doble texto", "dos subtitulos"] },
     Knob { id: "shot_seconds", label: "Duración de cada toma", min: 2.0, max: 6.5, step: 0.8, auditor: "visual",
         more: &["cambia muy rapido", "cambian muy rapido", "muy rapidas las imagenes", "imagenes muy rapidas", "marea", "muchos cortes"],
-        less: &["mas dinamico", "muy estatico", "mas cambios", "aburrido", "la misma imagen", "imagen fija"] },
+        less: &["mas dinamico", "muy estatico", "mas cambios", "aburrido", "la misma imagen", "imagen fija", "congelamiento", "congelado", "congelada", "se congela"] },
     Knob { id: "transition", label: "Suavidad de las transiciones", min: 0.0, max: 0.9, step: 0.2, auditor: "visual",
-        more: &["transicion brusca", "transiciones bruscas", "transicion rara", "transiciones raras", "brusco", "brusca", "bruscos", "transicion fea"],
+        more: &["transicion brusca", "transiciones bruscas", "transicion rara", "transiciones raras", "brusco", "brusca", "bruscos", "transicion fea", "mas fluidez", "mas fluido", "mas fluida", "poco fluido"],
         less: &["transicion lenta", "transiciones lentas", "cortes directos"] },
     Knob { id: "motion", label: "Movimiento de cámara", min: 0.0, max: 1.0, step: 0.25, auditor: "visual",
-        more: &["mas movimiento", "falta movimiento", "sin movimiento", "mas animacion"],
+        more: &["mas movimiento", "falta movimiento", "sin movimiento", "mas animacion", "mejor animacion"],
         less: &["movimiento brusco", "movimiento de imagenes brusco", "se mueve mucho", "mucho movimiento", "menos movimiento", "tiembla", "vibra"] },
     Knob { id: "pauses", label: "Pausas entre frases", min: 0.5, max: 2.0, step: 0.3, auditor: "audio",
         more: &["sin pausas", "no respira", "mas pausas", "frases pegadas", "todo seguido"],
@@ -398,7 +398,7 @@ fn grounded(note: &str, quote: &str) -> bool {
 
 /// Turns one comment of the owner into changes and a rule. The words are read first; the local AI
 /// (or Claude in hybrid mode) adds what the words did not catch.
-pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title: &str, stars: i64, note: &str) -> Vec<String> {
+pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title: &str, stars: i64, note: &str, moved: &mut Vec<&'static str>) -> Option<Vec<String>> {
     let mut done = Vec::new();
     let mut wanted = read_comment(note);
     let mut rule = String::new();
@@ -415,7 +415,7 @@ pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title:
                 "El dueño de un canal comenta un video. Traduce su comentario a cambios concretos de producción.\nAJUSTES DISPONIBLES:\n{menu}\
                  En \"cambios\" pon SOLO los ajustes que el comentario pide de forma clara (puede quedar vacío); direccion «mas» o «menos» de ese ajuste, y en «frase» las palabras exactas del comentario que lo piden. \
                  En \"regla\" escribe una sola frase imperativa y concreta para el equipo (guion, dibujos, ritmo o tema) que evite que vuelva a pasar, o que repita lo que le gustó; \
-                 vacía si los ajustes ya lo resuelven todo. No inventes nada que el dueño no diga. \"area\": hook, structure, language, visual, accuracy, pacing, topic, audio o text."
+                 vacía si los ajustes ya lo resuelven todo. Los fallos (voz e imagen desfasadas, video congelado, texto que no sale) no son ajustes: no los pongas en «cambios». No inventes nada que el dueño no diga. \"area\": hook, structure, language, visual, accuracy, pacing, topic, audio o text."
             ),
             prompt: format!("Video «{title}», {stars} de 5 estrellas.\nComentario del dueño: {note}"),
             want_json: true,
@@ -425,6 +425,15 @@ pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title:
         },
     )
     .await;
+    // nobody read it (company stopped, Ollama off) and its words say nothing by themselves: it waits
+    if !r.ok && wanted.is_empty() {
+        return None;
+    }
+    {
+        // marked before applying: a failure later on must not repeat the same change on every try
+        let conn = db.lock().unwrap();
+        let _ = conn.execute("UPDATE script_examples SET note_learned = 1 WHERE project_id = ?1", [project_id]);
+    }
     if let Some(j) = r.ok.then(|| crate::brain::extract_json(&r.content)).flatten() {
         for c in j["cambios"].as_array().cloned().unwrap_or_default() {
             let (Some(k), Some(d)) = (c["ajuste"].as_str().and_then(knob), c["direccion"].as_str()) else { continue };
@@ -443,6 +452,11 @@ pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title:
         area = j["area"].as_str().unwrap_or("general").trim().to_lowercase();
     }
     for (id, up) in wanted {
+        // the same complaint in several comments is one step, not four
+        if moved.contains(&id) {
+            continue;
+        }
+        moved.push(id);
         if let Some(c) = apply(db, id, up, "owner", note, project_id) {
             done.push(format!("{}: {} → {}", c.label, c.from, c.to));
         }
@@ -450,25 +464,29 @@ pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title:
     if rule.chars().count() > 14 && crate::knowledge::usable_rule(&rule) && crate::knowledge::add_learned_owner_rule(db, &area, &rule, title, note) {
         done.push(format!("Regla nueva: {rule}"));
     }
-    done
+    Some(done)
 }
 
 /// Learns every comment that has not been processed yet. Safe to call often.
 pub async fn learn_pending(db: &DbPool, ws: &Path) -> Vec<String> {
+    // with "Detener todo" pressed the AI does not think: the comments wait for "Reanudar"
+    if crate::security::is_emergency_stop(db).unwrap_or(false) {
+        return Vec::new();
+    }
     let rows: Vec<(String, String, i64, String)> = {
         let conn = db.lock().unwrap();
-        conn.prepare("SELECT project_id, title, COALESCE(owner_stars, 3), owner_note FROM script_examples WHERE note_learned = 0 AND TRIM(owner_note) != '' ORDER BY created_at LIMIT 6")
+        conn.prepare("SELECT project_id, title, COALESCE(owner_stars, 3), owner_note FROM script_examples WHERE note_learned = 0 AND TRIM(owner_note) != '' ORDER BY created_at DESC LIMIT 12")
             .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|it| it.flatten().collect()))
             .unwrap_or_default()
     };
     let mut out = Vec::new();
+    // newest first: on each setting the latest opinion is the one that counts
+    let mut moved = Vec::new();
     for (pid, title, stars, note) in rows {
-        // marked first: a failure must not repeat the same change on every try
-        {
-            let conn = db.lock().unwrap();
-            let _ = conn.execute("UPDATE script_examples SET note_learned = 1 WHERE project_id = ?1", [&pid]);
+        match learn_from_comment(db, ws, &pid, &title, stars, &note, &mut moved).await {
+            Some(done) => out.extend(done),
+            None => break,
         }
-        out.extend(learn_from_comment(db, ws, &pid, &title, stars, &note).await);
     }
     out
 }
@@ -485,6 +503,8 @@ mod tests {
         let b = read_comment("Doble subtitulo el cual hace ilegible la letra. movimiento de imagenes brusco");
         assert!(b.contains(&("screen_text", false)) && b.contains(&("motion", false)) && b.contains(&("transition", true)), "{b:?}");
         assert!(read_comment("me encantó, sigue así").is_empty());
+        let c = read_comment("Mejorar congelamiento de video, mas fluidez, mas cosas en pantalla durante la voz");
+        assert!(c.contains(&("shot_seconds", false)) && c.contains(&("transition", true)) && c.contains(&("screen_text", true)), "{c:?}");
         assert!(grounded("la voz va muy rápido", "voz va muy rapido") && !grounded("la voz va muy rápido", "letra más pequeña") && !grounded("ok", ""));
         assert_eq!(read_comment("la música muy alta tapa la voz"), vec![("music", false)]);
     }
