@@ -417,7 +417,22 @@ fn clean_idea(t: &str) -> String {
 
 /// Thinks the ideas of the places of a day that do not have one.
 async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
-    let mut left: Vec<Slot> = query(db, "WHERE day = ?1 AND status = 'idea' AND kind = 'video' AND title = '' ORDER BY time", &[&day]);
+    let left: Vec<Slot> = query(db, "WHERE day = ?1 AND status = 'idea' AND kind = 'video' AND title = '' ORDER BY time", &[&day]);
+    // humor and curiosities are thought apart: together, the sketches came out as lectures
+    let (funny, curious): (Vec<Slot>, Vec<Slot>) = left.into_iter().partition(|s| is_comedy(db, &s.skill));
+    for (places, comedy) in [(funny, true), (curious, false)] {
+        think_places(db, ws, day, places, comedy).await?;
+    }
+    Ok(())
+}
+
+/// What happens in a comedy, put together from what the model had to decide.
+fn comedy_idea(v: &Value) -> String {
+    let f = |k: &str| { let t = clean_idea(v[k].as_str().unwrap_or("")); if t.is_empty() || t.ends_with(['.', '!', '?']) { t } else { format!("{t}.") } };
+    [f("quienes"), f("situacion"), f("se_enreda"), f("final")].join(" ").trim().to_string()
+}
+
+async fn think_places(db: &DbPool, ws: &Path, day: &str, mut left: Vec<Slot>, comedy: bool) -> Result<()> {
     if left.is_empty() {
         return Ok(());
     }
@@ -436,7 +451,6 @@ async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let comedy = is_comedy(db, &s.skill);
                 let format = match (s.track.as_str(), comedy) {
                     ("youtube", true) => "EPISODIO DE COMEDIA para YouTube: a la familia Tuanis (papá Beto, mamá Karla, Sofi, Leo y la abuela Flor) se le enreda algo en la casa",
                     ("youtube", false) => "VIDEO LARGO para YouTube: una pregunta o historia real fascinante que da para ocho capítulos",
@@ -468,12 +482,24 @@ async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
             format!(
                 "Videos del {}. Piensa {n}, uno por cada lugar, cumpliendo SU formato y SU tema:\n{listing}\n{fix}Ya hechos o planeados (no los repitas ni los cambies de palabras): {}.\n\
                  Solo si calza de forma natural en UNO de ellos, puedes usar algo de lo que hoy se habla: {signals}\n\
-                 titulo: de 4 a 11 palabras, lo que diría una persona, concreto, sin dos puntos. idea: qué pasa o qué se cuenta y cuál es la sorpresa, en 1 o 2 frases; no nombres la fórmula.",
+                 titulo: de 4 a 11 palabras, lo que diría una persona, concreto, sin dos puntos. {}",
                 spanish_day(day),
-                known.iter().take(45).cloned().collect::<Vec<_>>().join("; ")
+                known.iter().take(45).cloned().collect::<Vec<_>>().join("; "),
+                if comedy {
+                    "Es una ESCENA con gente hablando, no una explicación: quienes (los personajes y qué son entre sí), situacion (qué quiere uno y por qué el otro no lo deja), \
+                     se_enreda (cómo se pone cada vez peor), final (lo último que nadie esperaba y que da risa). El titulo dice la situación, nunca «la verdad sobre» ni «por qué»."
+                } else {
+                    "idea: qué se cuenta y cuál es la sorpresa, en 1 o 2 frases; no nombres la fórmula."
+                }
             ),
-            json!({ "type": "object", "required": ["videos"], "properties": { "videos": { "type": "array", "minItems": n, "maxItems": n, "items": { "type": "object", "required": ["titulo", "idea"], "properties": {
-                "titulo": { "type": "string", "minLength": 12, "maxLength": 90 }, "idea": { "type": "string", "minLength": 20, "maxLength": 320 } } } } } }),
+            json!({ "type": "object", "required": ["videos"], "properties": { "videos": { "type": "array", "minItems": n, "maxItems": n, "items": if comedy {
+                json!({ "type": "object", "required": ["quienes", "situacion", "se_enreda", "final", "titulo"], "properties": {
+                    "quienes": { "type": "string", "minLength": 8, "maxLength": 90 }, "situacion": { "type": "string", "minLength": 20, "maxLength": 180 },
+                    "se_enreda": { "type": "string", "minLength": 20, "maxLength": 180 }, "final": { "type": "string", "minLength": 15, "maxLength": 160 }, "titulo": { "type": "string", "minLength": 12, "maxLength": 90 } } })
+            } else {
+                json!({ "type": "object", "required": ["titulo", "idea"], "properties": {
+                    "titulo": { "type": "string", "minLength": 12, "maxLength": 90 }, "idea": { "type": "string", "minLength": 20, "maxLength": 320 } } })
+            } } } }),
         )
         .await;
         let Some((j, _)) = r else { continue };
@@ -487,7 +513,8 @@ async fn think_day(db: &DbPool, ws: &Path, day: &str) -> Result<()> {
                 again.push(s.clone());
                 continue;
             }
-            update(db, &s.id, "title = ?3, idea = ?4", &[&t, &clean_idea(v["idea"].as_str().unwrap_or(""))])?;
+            let idea = if comedy { comedy_idea(&v) } else { clean_idea(v["idea"].as_str().unwrap_or("")) };
+            update(db, &s.id, "title = ?3, idea = ?4", &[&t, &idea])?;
             now_known.push(t);
         }
         if again.is_empty() {
