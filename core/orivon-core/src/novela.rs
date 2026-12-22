@@ -386,13 +386,14 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
             format!(
                 "{base}\n\nLO QUE YA PASÓ:\n{}\nCAPÍTULO {n} DE {CHAPTERS}: «{}». {}\nGancho final: {}\n{next}\n\n\
                  Divide el capítulo en {count} escenas. Alterna lugares y tonos (tensión, ternura, un respiro de humor). Cada escena tiene de 2 a 3 personajes con deseos que chocan. \
-                 La última termina exactamente en el gancho. resumen_anterior: 2 frases para quien no vio el capítulo pasado (vacío si es el primero). miniatura: de 2 a 4 palabras con tensión.",
+                 La última termina exactamente en el gancho. resumen_anterior: 2 o 3 frases del narrador, con nombres y hechos, {}. miniatura: de 2 a 4 palabras con tensión.",
                 if recaps.is_empty() { "Nada: es el primer capítulo.\n".to_string() } else { recaps.clone() },
                 o.title,
                 o.what,
-                o.hook
+                o.hook,
+                if n == 1 { "que presentan la historia: quién es el protagonista, qué le quitaron o qué busca, y qué esconde" } else { "para quien no vio el capítulo pasado" }
             ),
-            json!({ "type": "object", "required": ["resumen_anterior", "escenas", "miniatura"], "properties": { "resumen_anterior": { "type": "string", "maxLength": 260 }, "miniatura": { "type": "string", "maxLength": 34 },
+            json!({ "type": "object", "required": ["resumen_anterior", "escenas", "miniatura"], "properties": { "resumen_anterior": { "type": "string", "minLength": 60, "maxLength": 300 }, "miniatura": { "type": "string", "maxLength": 34 },
                 "escenas": { "type": "array", "minItems": count, "maxItems": count, "items": { "type": "object", "required": ["lugar", "momento", "personajes", "que_pasa", "termina", "musica"], "properties": {
                     "lugar": { "type": "string", "enum": places }, "momento": { "type": "string", "maxLength": 32 }, "personajes": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "enum": names } },
                     "que_pasa": { "type": "string", "maxLength": 300 }, "termina": { "type": "string", "maxLength": 180 }, "musica": { "type": "string", "enum": ["drama", "romance", "suspenso", "triste", "alegre"] } } } } } }),
@@ -430,7 +431,17 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
                 so_far: &so_far,
                 number: i + 1,
                 total: escenas.len(),
-                what: format!("en {} ({}). {}", e["lugar"].as_str().unwrap_or(""), e["momento"].as_str().unwrap_or(""), e["que_pasa"].as_str().unwrap_or("")),
+                what: format!(
+                    "en {} ({}). {}{}",
+                    e["lugar"].as_str().unwrap_or(""),
+                    e["momento"].as_str().unwrap_or(""),
+                    e["que_pasa"].as_str().unwrap_or(""),
+                    // the viewer has to be in on the secret from the start: that is what makes them wait
+                    match b.characters.iter().find(|c| c.role == "protagonista") {
+                        Some(h) if n == 1 && i == 0 => format!(" En esta escena el público se entera, por algo que se dice o se lee en voz alta, de quién es {} de verdad ({}) y de qué viene a hacer ({}).", h.name, h.secret, h.wants),
+                        _ => String::new(),
+                    }
+                ),
                 ends: if i + 1 == escenas.len() { o.hook.clone() } else { e["termina"].as_str().unwrap_or("").into() },
                 here: &here,
                 rule: "Es drama: marca \"golpe\": true solo en las 2 o 3 frases que cambian la escena. Alguien quiere algo concreto de otro y se lo pide, se lo niega o se lo quita. Al terminar la escena, algo cambió y el público puede contarlo en una frase. Cosas y hechos, no reflexiones. No revelen la verdad completa antes de tiempo, pero sí una pista clara.",
@@ -470,7 +481,7 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
         sets,
         scenes,
         title_after: Some(0),
-        title_voice: if n > 1 && recap_before.split_whitespace().count() > 5 { format!("Anteriormente, en {}. {recap_before}", nov.title) } else { format!("{}. {}", nov.title, b.logline) },
+        title_voice: if recap_before.split_whitespace().count() > 5 { if n > 1 { format!("Anteriormente, en {}. {recap_before}", nov.title) } else { format!("{}. {recap_before}", nov.title) } } else { format!("{}. {}", nov.title, b.logline) },
         closing: if n == CHAPTERS { "Fin".into() } else { "Continuará…".into() },
         closing_voice: if n == CHAPTERS { "Fin. Gracias por acompañarnos hasta aquí. ¿Qué historia quieres que contemos ahora?".into() } else { format!("No te pierdas el capítulo {} de {}.", n + 1, nov.title) },
         victim,
@@ -561,7 +572,7 @@ mod concept_tests {
         crate::local_llm::refresh_writer(false).await;
         let nov = current(&db).unwrap();
         let (p, _, o) = write_chapter(&db, &ws, &nov, 1).await.unwrap();
-        println!("{} · {} >> {}\n{}", nov.title, o.title, o.hook, p.text());
+        println!("{} · {} >> {}\nNARRADOR: {}\n{}", nov.title, o.title, o.hook, p.title_voice, p.text());
     }
 
     #[test]

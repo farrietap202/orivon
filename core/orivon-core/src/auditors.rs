@@ -752,6 +752,11 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     let sketch = crate::skills::primary(db).map(|s| s.is_sketch()).unwrap_or(false);
     let (format, described) = format_of(project);
     let played = matches!(format, "novela" | "episodio" | "sketch");
+    let look = if played {
+        format!("{look}Los personajes son muñecos de dibujo simple A PROPÓSITO: cabeza grande, contorno negro, ojos redondos y manos redondas sin dedos. Eso no es una deformación ni un defecto.\n")
+    } else {
+        look
+    };
     crate::local_llm::ensure_ollama().await;
 
     let mut results = Vec::new();

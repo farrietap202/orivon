@@ -878,8 +878,13 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         // what was already said is not said again; the rest of the scene is good
         let said_before = plain(b.so_far);
         let mut again: Vec<String> = Vec::new();
+        let mut here: Vec<String> = Vec::new();
         lines.retain(|l| {
-            let old = words(&l.texto) > 4 && said_before.contains(&plain(&l.texto));
+            let p = plain(&l.texto);
+            let old = words(&l.texto) > 4 && (said_before.contains(&p) || here.iter().any(|h| h.contains(&p) || p.contains(h.as_str())));
+            if words(&l.texto) > 4 {
+                here.push(p);
+            }
             if old {
                 again.push(l.texto.clone());
             }

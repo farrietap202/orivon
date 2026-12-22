@@ -19,19 +19,17 @@ CÓMO HABLAN
 - Los nombres se dicen la primera vez que alguien aparece y cuando pesan.
 - Español latino natural, sin groserías. Nada de discursos.
 
-ASÍ SÍ:
-Inés: ¿Quién la contrató?
-Julián: Yo. Necesitábamos manos para la cosecha.
-Inés: Pídale los papeles. Hoy.
-Elena: Los traigo mañana, señora. Se me quedaron en el bus.
-Inés: ¿Apellido?
-Elena: …Rojas.
-Inés: Qué curioso. Conozco a todos los Rojas de este pueblo.
+ASÍ SÍ (solo es el tono: nunca copies estas frases):
+A: ¿Quién la contrató?
+B: Yo. Necesitábamos manos para la cosecha.
+A: Pídale los papeles. Hoy.
+C: Los traigo mañana, señora. Se me quedaron en el bus.
+A: ¿Y su apellido también se le quedó en el bus?
 
 ASÍ NO:
-Inés: El pasado siempre vuelve.
-Elena: A veces el silencio pesa más.
-Inés: Todo tiene un precio.
+A: El pasado siempre vuelve.
+C: A veces el silencio pesa más.
+A: Todo tiene un precio.
 
 LÍMITES
 - Para todo público: sin sexo, sin sangre, sin suicidio, sin drogas. La violencia se sugiere.
