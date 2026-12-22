@@ -393,6 +393,19 @@ pub fn set_rule_active(db: &DbPool, id: &str, active: bool) -> Result<()> {
     Ok(())
 }
 
+/// Rules of older versions that the writer no longer receives stop being shown as active.
+pub fn retire_unusable(db: &DbPool) {
+    let conn = db.lock().unwrap();
+    let rows: Vec<(String, String)> = conn
+        .prepare("SELECT id, rule_text FROM learnings WHERE active = 1 AND category LIKE 'playbook:%' AND origin NOT LIKE 'owner%'")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|it| it.flatten().collect()))
+        .unwrap_or_default();
+    for (id, rule) in rows.iter().filter(|(_, r)| !usable_rule(r)) {
+        let _ = conn.execute("UPDATE learnings SET active = 0 WHERE id = ?1", [id]);
+        tracing::info!("regla retirada: {rule}");
+    }
+}
+
 /// A rule the team can follow: not a colour, mascot or signature (each episode has its own), not an
 /// effect the renderer already applies by itself, not a number the skill already measures.
 pub fn usable_rule(r: &str) -> bool {

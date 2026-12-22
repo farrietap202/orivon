@@ -58,6 +58,7 @@ pub fn bootstrap_enterprise(db_path: &Path) -> Result<DbPool> {
     let pool = db::open_database(db_path)?;
     agents::seed_37_agents(&pool)?;
     models::seed_default_models(&pool)?;
+    knowledge::retire_unusable(&pool);
     production::seed_vektorlab_brand_memory(&pool)?;
     social::seed_social_matrix(&pool)?;
     let _ = orchestrator::recover_interrupted_tasks(&pool)?;
