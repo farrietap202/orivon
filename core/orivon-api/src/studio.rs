@@ -68,9 +68,8 @@ async fn novels(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Answer {
 
 async fn novel_cancel(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Answer {
     check_auth(&st, &headers, true)?;
-    novela::cancel(&st.db, &id).map_err(bad)?;
-    calendar::novel_changed(&st.db).map_err(bad)?;
-    Ok(Json(json!({ "ok": true })))
+    let removed = calendar::drop_novel(&st.db, &st.workspace_dir, &id).await.map_err(bad)?;
+    Ok(Json(json!({ "ok": true, "removed": removed })))
 }
 
 async fn niches(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Answer {

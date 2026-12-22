@@ -150,6 +150,21 @@ pub fn edit(db: &DbPool, id: &str, title: &str, idea: &str) -> Result<Slot> {
 }
 
 /// After cancelling a novel its places wait for the next one.
+/// The owner does not want this novel any more: its chapters not published yet leave the calendar
+/// and their places are filled again.
+pub async fn drop_novel(db: &DbPool, ws: &Path, id: &str) -> Result<usize> {
+    crate::novela::cancel(db, id)?;
+    let mut out = 0;
+    let made = query(db, "WHERE kind = 'novela' AND novel_id = ?1 AND status IN ('listo','produciendo','fallido')", &[&id]);
+    for s in made {
+        // what is already in the network stays there
+        out += remove(db, ws, &s.id, "Novela cancelada", "owner").await.is_ok() as usize;
+    }
+    novel_changed(db)?;
+    assign_novels(db, &get_config(db))?;
+    Ok(out)
+}
+
 pub fn novel_changed(db: &DbPool) -> Result<()> {
     let conn = db.lock().unwrap();
     conn.execute("UPDATE plan_slots SET novel_id = '', chapter = 0, title = 'Capítulo de una novela nueva', idea = '' WHERE kind = 'novela' AND status = 'idea'", [])?;
@@ -953,6 +968,21 @@ mod tests {
         c.novels = false;
         set_config(&db, &c, "owner").unwrap();
         assert_eq!(count(&db, "kind = 'novela'"), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_novel_leaves_the_calendar() {
+        let (db, dir) = db();
+        let day = now_local(&db).date_naive() + Duration::days(1);
+        set_config(&db, &CalendarConfig { novels: true, ..Default::default() }, "owner").unwrap();
+        open_week(&db, day).unwrap();
+        db.lock().unwrap().execute("INSERT INTO novels (id, title, genre, status, bible_json, created_at) VALUES ('n1','Una','drama','en_produccion','{}','2026-01-01')", []).unwrap();
+        let s = query(&db, "WHERE kind = 'novela' ORDER BY day LIMIT 1", &[]).remove(0);
+        update(&db, &s.id, "novel_id = 'n1', chapter = 1, status = 'listo', project_id = 'p1', title = 'Una | Capítulo 1'", &[]).unwrap();
+        assert_eq!(drop_novel(&db, &dir, "n1").await.unwrap(), 1);
+        assert_eq!(count(&db, "novel_id = 'n1' AND status <> 'quitado'"), 0);
+        assert_eq!(count(&db, "kind = 'novela' AND status = 'idea'"), 7);
         let _ = std::fs::remove_dir_all(dir);
     }
 
