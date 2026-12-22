@@ -35,6 +35,9 @@ pub struct MediaConfig {
     pub caption_top: bool,
     /// Small brand name in the top corner of the burned-in captions layer.
     pub brand_watermark: bool,
+    /// Music composed for this episode, used instead of a track of the owner's folder.
+    #[serde(skip)]
+    pub music_file: Option<PathBuf>,
 }
 
 impl Default for MediaConfig {
@@ -52,6 +55,7 @@ impl Default for MediaConfig {
             thumbnail_text: true,
             caption_top: true,
             brand_watermark: true,
+            music_file: None,
         }
     }
 }
@@ -483,6 +487,36 @@ fn caption_chunks_that(text: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
     out
 }
 
+/// Subtitles of a wide video: phrases of up to `max` letters that end where the sentence breathes.
+pub fn phrase_chunks(text: &str, max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in text.split_whitespace() {
+        if !cur.is_empty() && cur.chars().count() + 1 + w.chars().count() > max {
+            out.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(w);
+        let stop = w.ends_with(['.', '?', '!', '…', ':', ';']) || (w.ends_with(',') && cur.chars().count() > max / 2);
+        if stop {
+            out.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        // a lone last word joins the line before
+        match out.last_mut() {
+            Some(l) if cur.split_whitespace().count() == 1 && l.chars().count() + cur.chars().count() < max + 8 && !l.ends_with(['.', '?', '!']) => {
+                l.push(' ');
+                l.push_str(&cur);
+            }
+            _ => out.push(cur),
+        }
+    }
+    out
+}
+
 /// Captions of a sketch: one or two words, first letter in capitals, no loose punctuation.
 pub fn sketch_chunks(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -535,14 +569,16 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
     let th = crate::motion2d::theme();
     let (family, k) = crate::motion2d::font_family(&th.font).unwrap_or(("Poppins ExtraBold", 1.0));
     let style = th.caption_style.as_str();
-    let font_size = (if vertical { height as f64 * 0.050 } else { height as f64 * 0.075 } * k as f64 * crate::tuning::current().caption_scale).round();
+    let font_size = (if vertical { height as f64 * 0.050 } else { height as f64 * 0.058 } * k as f64 * crate::tuning::current().caption_scale).round();
     // the composition of the episode decides where the captions live, so they never cover the subject
     let (align, margin_v) = match th.composition.as_str() {
         "poster" if vertical => (2, (height as f64 * 0.185).round()),
         "split" if vertical => (2, (height as f64 * 0.372).round()),
         "frame" if vertical => (8, (height as f64 * 0.115).round()),
-        _ if top => (8, (height as f64 * if vertical { 0.12 } else { 0.08 }).round()),
-        _ => (2, (height as f64 * if vertical { 0.30 } else { 0.12 }).round()),
+        // on a wide screen they always go at the bottom, clear of the picture
+        _ if !vertical => (2, (height as f64 * 0.065).round()),
+        _ if top => (8, (height as f64 * 0.12).round()),
+        _ => (2, (height as f64 * 0.30).round()),
     };
     let bgr = |c: [u8; 3]| format!("&H00{:02X}{:02X}{:02X}", c[2], c[1], c[0]);
     let over = |c: [u8; 3]| if crate::motion2d::luma(c) > 140.0 { [0x15, 0x15, 0x1A] } else { [0xFA, 0xF8, 0xF3] };
@@ -573,7 +609,7 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
     for (start, end, text) in scene_windows.iter().filter(|w| !w.2.trim().is_empty()) {
         if sketch {
             // comedy: one or two words, as written, without highlighting any of them
-            let chunks = sketch_chunks(text);
+            let chunks = if vertical { sketch_chunks(text) } else { phrase_chunks(text, 42) };
             let total: usize = chunks.iter().map(|c| c.chars().count() + 1).sum();
             let mut t = *start;
             for c in &chunks {
@@ -585,10 +621,11 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
         }
         // measured with the real typeface: some are twice as wide as others
         let room = (width as f32 - 120.0 - 2.0 * outline_w as f32) / 1.05;
-        let chunks = caption_chunks_that(text, |s| {
+        let fits = |s: &str| {
             let shown = if style == "marker" { s.to_string() } else { s.to_uppercase() };
             crate::motion2d::caption_width(&th.font, font_size as f32, &shown).map(|w| w <= room).unwrap_or(s.chars().count() <= 22)
-        });
+        };
+        let chunks = if vertical { caption_chunks_that(text, fits) } else { phrase_chunks(text, 40) };
         let total: usize = chunks.iter().map(|c| c.chars().count().max(1)).sum();
         let span = (end - start).max(0.3);
         let mut t = *start;

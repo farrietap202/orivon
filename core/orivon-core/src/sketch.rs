@@ -559,7 +559,7 @@ async fn draw_art(db: &DbPool, ws: &Path, sk: &Sketch, dir: &Path, notes: &mut V
 
 /// Mouth at a moment of a line: the letter being said, held for three frames like real animation,
 /// and closed when the voice is quiet.
-fn mouth_at(text: &str, t: f64, start: f64, end: f64, level: f32) -> Option<Mouth> {
+pub(crate) fn mouth_at(text: &str, t: f64, start: f64, end: f64, level: f32) -> Option<Mouth> {
     if t < start - 0.02 || t > end + 0.04 {
         return None;
     }
@@ -591,14 +591,14 @@ struct Stage<'a> {
     objects: Vec<Option<Pixmap>>,
 }
 
-fn level(env: &[f32], t: f64) -> f32 {
+pub(crate) fn level(env: &[f32], t: f64) -> f32 {
     let i = (t * crate::audio::ENVELOPE_HZ as f64) as usize;
     let peak = 0.16;
     (env.get(i).copied().unwrap_or(0.0) / peak).min(1.0)
 }
 
 /// The image generator sometimes draws the room inside a black frame: only its inside is kept.
-fn unframed(img: Pixmap) -> Pixmap {
+pub(crate) fn unframed(img: Pixmap) -> Pixmap {
     let (w, h) = (img.width() as usize, img.height() as usize);
     let px = img.pixels();
     let dark = |x: usize, y: usize| {
@@ -619,12 +619,12 @@ fn unframed(img: Pixmap) -> Pixmap {
     crop(&img, l, t, r - l, b - t).unwrap_or(img)
 }
 
-fn outside(place: &str) -> bool {
+pub(crate) fn outside(place: &str) -> bool {
     ["street", "park", "beach", "garden", "yard", "sidewalk", "bus stop", "outdoor", "road", "playground", "terrace", "patio", "market stall", "football", "soccer"].iter().any(|w| place.to_lowercase().contains(w))
 }
 
 /// The object without the empty paper around it, so it is always centred under the subtitles.
-fn trimmed(img: Pixmap) -> Pixmap {
+pub(crate) fn trimmed(img: Pixmap) -> Pixmap {
     let (w, h) = (img.width() as usize, img.height() as usize);
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
     for (i, p) in img.pixels().iter().enumerate() {
@@ -844,7 +844,7 @@ async fn animate(ws: &Path, sk: &Sketch, take: &VoiceTake, rooms: &[Option<PathB
 }
 
 /// Captions, signature and colours of a sketch.
-fn theme(seed: u64) -> crate::motion2d::Theme {
+pub(crate) fn theme(seed: u64) -> crate::motion2d::Theme {
     crate::motion2d::Theme {
         composition: "full".into(),
         caption_style: "sketch".into(),
@@ -852,7 +852,7 @@ fn theme(seed: u64) -> crate::motion2d::Theme {
         caption_text: [255, 255, 255],
         caption_outline: [18, 16, 20],
         muted: [245, 243, 238],
-        signature: format!("@{}", crate::brand::HANDLE),
+        signature: format!("@{}", crate::brand::handle()),
         slow_zoom: false,
         from_skill: true,
         ..Default::default()
@@ -937,7 +937,7 @@ pub async fn rerender(db: &DbPool, ws: &Path, project: &ProductionProject, edite
     let (scenes, take) = perform(db, ws, &sk, &project.id, &media, &mut Vec::new()).await?;
     crate::motion2d::set_theme(Some(theme(sk.seed)));
     let (db2, ws2, id) = (db.clone(), ws.to_path_buf(), project.id.clone());
-    tokio::task::spawn_blocking(move || crate::production::rerender_with(&db2, &ws2, &id, scenes, Some(take))).await?
+    tokio::task::spawn_blocking(move || crate::production::rerender_with(&db2, &ws2, &id, scenes, Some(take), None)).await?
 }
 
 /// Measures a rendered sketch against the numbers of its skill.

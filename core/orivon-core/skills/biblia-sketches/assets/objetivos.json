@@ -1,28 +1,104 @@
 {
-  "_fuente": "Biblia de sketches: 7 videos medidos a 24 cuadros por segundo (2026-12-21). objetivo = mediana; rango = mínimo–máximo observado (en turnos y palabras) o rango útil.",
-  "formato": {"tipo": "sketch", "relacion": "9:16", "resolucion_min": [720, 1280], "resolucion_recomendada": [1080, 1920], "fps": 30},
-  "duracion_s": {"objetivo": 12, "min": 10, "max": 27},
-  "audio": {"lufs_integrado": -14, "pico_real_dbfs_max": -1, "musica": false},
+  "_fuente": "Biblia de sketches 2.0: dibujo, ritmo y color medidos en 7 videos a 24 cuadros por segundo; duración, turnos y golpes ampliados (2026-12-22) para superar el minuto que exigen los programas de pago.",
+  "formato": {
+    "tipo": "sketch",
+    "relacion": "9:16",
+    "resolucion_min": [
+      720,
+      1280
+    ],
+    "resolucion_recomendada": [
+      1080,
+      1920
+    ],
+    "fps": 30
+  },
+  "duracion_s": {
+    "objetivo": 72,
+    "min": 61,
+    "max": 110
+  },
+  "audio": {
+    "lufs_integrado": -14,
+    "pico_real_dbfs_max": -1,
+    "musica": true
+  },
   "sketch": {
-    "turnos": {"objetivo": 4, "min": 2, "max": 9},
-    "palabras": {"objetivo": 25, "min": 16, "max": 65},
-    "palabras_por_turno": {"objetivo": 7, "min": 4, "max": 13.5},
-    "palabras_turno_max": {"objetivo": 13, "min": 5, "max": 27},
-    "remate_palabras": {"objetivo": 6, "min": 1, "max": 13},
-    "ppm_habla": {"objetivo": 215, "min": 144, "max": 294},
-    "pausa_entre_turnos_s": {"objetivo": 0.38, "min": 0, "max": 0.75},
-    "primera_palabra_s": {"objetivo": 0.1, "min": 0, "max": 0.4},
-    "silencio_final_s": {"objetivo": 3.9, "min": 2.5, "max": 8.5},
-    "silencio_final_pct": {"objetivo": 34, "min": 10, "max": 53}
+    "turnos": {
+      "objetivo": 22,
+      "min": 16,
+      "max": 32
+    },
+    "palabras": {
+      "objetivo": 150,
+      "min": 110,
+      "max": 215
+    },
+    "palabras_por_turno": {
+      "objetivo": 7,
+      "min": 3,
+      "max": 10
+    },
+    "palabras_turno_max": {
+      "objetivo": 15,
+      "min": 8,
+      "max": 22
+    },
+    "remate_palabras": {
+      "objetivo": 6,
+      "min": 1,
+      "max": 13
+    },
+    "ppm_habla": {
+      "objetivo": 185,
+      "min": 120,
+      "max": 260
+    },
+    "pausa_entre_turnos_s": {
+      "objetivo": 0.9,
+      "min": 0,
+      "max": 1.9
+    },
+    "primera_palabra_s": {
+      "objetivo": 0.1,
+      "min": 0,
+      "max": 0.4
+    },
+    "silencio_final_s": {
+      "objetivo": 4,
+      "min": 1.8,
+      "max": 8.5
+    },
+    "silencio_final_pct": {
+      "objetivo": 6,
+      "min": 2,
+      "max": 14
+    }
   },
   "visual": {
-    "tomas": {"objetivo": 5, "min": 3, "max": 13},
-    "toma_mediana_s": {"objetivo": 3, "min": 1, "max": 6.5},
+    "tomas": {
+      "objetivo": 26,
+      "min": 16,
+      "max": 48
+    },
+    "toma_mediana_s": {
+      "objetivo": 3,
+      "min": 1,
+      "max": 6.5
+    },
     "subtitulos": "1-2 palabras, blancas con borde negro, 10-14 % del alto, sin resaltar",
     "camara": "fija; acercamientos a saltos en el remate"
   },
   "color": {
-    "luma_media": {"objetivo": 143, "min": 118, "max": 210},
-    "saturacion_pct": {"objetivo": 31, "min": 17, "max": 48}
+    "luma_media": {
+      "objetivo": 143,
+      "min": 118,
+      "max": 210
+    },
+    "saturacion_pct": {
+      "objetivo": 31,
+      "min": 17,
+      "max": 48
+    }
   }
 }

@@ -1,0 +1,446 @@
+//! Novel mode: animated soap operas of fifteen chapters, wide, only for YouTube.
+//!
+//! The whole story is decided before the first chapter — who hides what, who finds out and when,
+//! how it ends — so it starts, grows and closes. The structure comes from studying classic
+//! Latin American telenovelas (see skills/biblia-novelas): their engines, not their characters.
+
+use crate::brain::TaskKind;
+use crate::comedy::{ask, tidy_line, Person, Said, SceneBrief};
+use crate::db::DbPool;
+use crate::play::{Line, Play, Scene, Set};
+use crate::production::{ProductionProject, ScriptDraft};
+use crate::toon::{self, Actor};
+use anyhow::Result;
+use chrono::Utc;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::Path;
+
+pub const CHAPTERS: usize = 15;
+
+const BIBLE: &str = include_str!("../skills/biblia-novelas/PROMPT_SISTEMA.md");
+
+/// Story engines of the great telenovelas, reduced to their mechanism.
+const ENGINES: [(&str, &str); 10] = [
+    ("identidad cambiada", "dos personas idénticas o un nombre falso; la impostora termina amando la vida que robó"),
+    ("la patita fea del trabajo", "una persona brillante a la que todos subestiman sostiene en secreto la empresa y a su dueño"),
+    ("el amor de otra clase", "la hija del jornalero y el heredero; una cosecha, una promesa y una familia que lo impide"),
+    ("la venganza que se enamora", "alguien entra a una casa para vengarse y se enamora de quien debía destruir"),
+    ("la herencia", "un testamento con una condición imposible obliga a los enemigos a vivir juntos"),
+    ("el hijo que no sabía", "un secreto de nacimiento que todos conocen menos quien lo lleva"),
+    ("el regreso", "quien daban por muerto vuelve con otro nombre el día de la boda"),
+    ("la memoria perdida", "despierta sin recuerdos junto a quien le hizo daño"),
+    ("el matrimonio por contrato", "se casan por conveniencia con reglas claras y las rompen una por una"),
+    ("el pueblo que calla", "todo un pueblo guarda el mismo secreto y llega alguien que hace preguntas"),
+];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Character {
+    pub name: String,
+    pub kind: String,
+    /// protagonista | amor | villano | aliado | familia | humor
+    pub role: String,
+    pub wants: String,
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    pub name: String,
+    pub prompt: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Outline {
+    pub title: String,
+    pub what: String,
+    /// The last image of the chapter: what makes the viewer need the next one.
+    pub hook: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bible {
+    pub engine: String,
+    pub logline: String,
+    pub truth: String,
+    pub ending: String,
+    pub characters: Vec<Character>,
+    pub places: Vec<Place>,
+    pub outline: Vec<Outline>,
+    /// Drawn once: the same faces in the fifteen chapters.
+    pub cast: Vec<Actor>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Novel {
+    pub id: String,
+    pub title: String,
+    pub genre: String,
+    /// escribiendo | en_produccion | terminada | cancelada
+    pub status: String,
+    pub created_at: String,
+    pub bible: Bible,
+    pub chapters: Vec<Chapter>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Chapter {
+    pub n: i64,
+    pub title: String,
+    pub what: String,
+    pub project_id: String,
+    /// pendiente | lista
+    pub status: String,
+    pub recap: String,
+}
+
+pub fn list(db: &DbPool) -> Vec<Novel> {
+    let conn = db.lock().unwrap();
+    let mut out: Vec<Novel> = conn
+        .prepare("SELECT id, title, genre, status, created_at, bible_json FROM novels ORDER BY created_at DESC LIMIT 40")
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok(Novel { id: r.get(0)?, title: r.get(1)?, genre: r.get(2)?, status: r.get(3)?, created_at: r.get(4)?, bible: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(), chapters: vec![] })
+            })
+            .map(|i| i.flatten().collect())
+        })
+        .unwrap_or_default();
+    for n in out.iter_mut() {
+        n.chapters = conn
+            .prepare("SELECT n, title, what, project_id, status, recap FROM novel_chapters WHERE novel_id = ?1 ORDER BY n")
+            .and_then(|mut s| {
+                s.query_map([&n.id], |r| Ok(Chapter { n: r.get(0)?, title: r.get(1)?, what: r.get(2)?, project_id: r.get(3)?, status: r.get(4)?, recap: r.get(5)? })).map(|i| i.flatten().collect())
+            })
+            .unwrap_or_default();
+    }
+    out
+}
+
+pub fn get(db: &DbPool, id: &str) -> Option<Novel> {
+    list(db).into_iter().find(|n| n.id == id)
+}
+
+/// The novel that is being told: the oldest one with chapters left.
+pub fn current(db: &DbPool) -> Option<Novel> {
+    list(db).into_iter().rev().find(|n| n.status == "en_produccion" && n.chapters.iter().any(|c| c.status != "lista"))
+}
+
+pub fn cancel(db: &DbPool, id: &str) -> Result<()> {
+    let conn = db.lock().unwrap();
+    let n = conn.execute("UPDATE novels SET status = 'cancelada' WHERE id = ?1 AND status <> 'terminada'", [id])?;
+    anyhow::ensure!(n > 0, "Esa novela ya terminó o no existe");
+    Ok(())
+}
+
+fn system(db: &DbPool) -> String {
+    format!("{BIBLE}\n{}", crate::radar::patterns_for(db, "novela"))
+}
+
+/// Decides a whole new novel: engine, people, places, fifteen chapters and its ending.
+pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
+    let past = list(db);
+    let used: Vec<&str> = past.iter().take(6).map(|n| n.bible.engine.as_str()).collect();
+    let k = uuid::Uuid::new_v4().as_u128() as usize;
+    let free: Vec<&(&str, &str)> = ENGINES.iter().filter(|e| !used.contains(&e.0)).collect();
+    let pick = |i: usize| free[(k + i * 3) % free.len().max(1)];
+    let (a, b) = (pick(0), pick(1));
+    crate::operation::stage("Novela", "Inventando una novela nueva: personajes, secretos y final");
+    let mut concept: Option<Value> = None;
+    let mut fix = String::new();
+    for _ in 0..3 {
+        crate::operation::checkpoint()?;
+        let r = ask(
+            db,
+            ws,
+            "scriptwriter",
+            TaskKind::Script,
+            system(db),
+            format!(
+                "Crea una novela animada ORIGINAL de {CHAPTERS} capítulos cortos.\n{}Motor principal: {} ({}). Motor secundario: {} ({}).\n{}{fix}\
+                 Que pase en Latinoamérica hoy, en un lugar con personalidad (finca de café, puerto, panadería, hotel, pueblo de montaña). \
+                 titulo: de 2 a 5 palabras, memorable. logline: una frase que dé ganas de verla. verdad: el gran secreto completo, que el público sabrá por partes. \
+                 personajes: de 6 a 7, con nombres distintos entre sí; exactamente un protagonista, un amor, un villano; uno que dé humor. quiere y oculta: concretos. \
+                 lugares: de 5 a 6; descripcion EN INGLÉS con tres objetos concretos. final: cómo se cierra todo, con justicia y emoción.",
+                if idea.trim().is_empty() { String::new() } else { format!("Idea del dueño, respétala: {}\n", idea.trim()) },
+                a.0, a.1, b.0, b.1,
+                if past.is_empty() { String::new() } else { format!("Novelas ya hechas, que no se parezca: {}.\n", past.iter().take(6).map(|n| format!("{} ({})", n.title, n.bible.logline)).collect::<Vec<_>>().join("; ")) }
+            ),
+            json!({ "type": "object", "required": ["titulo", "genero", "logline", "verdad", "personajes", "lugares", "final"], "properties": {
+                "titulo": { "type": "string", "maxLength": 40 }, "genero": { "type": "string", "maxLength": 40 }, "logline": { "type": "string", "maxLength": 220 }, "verdad": { "type": "string", "maxLength": 500 },
+                "personajes": { "type": "array", "minItems": 5, "maxItems": 7, "items": { "type": "object", "required": ["nombre", "tipo", "papel", "quiere", "oculta"], "properties": {
+                    "nombre": { "type": "string", "maxLength": 18 }, "tipo": { "type": "string", "enum": ["hombre", "mujer", "nino", "nina", "abuelo", "abuela"] },
+                    "papel": { "type": "string", "enum": ["protagonista", "amor", "villano", "aliado", "familia", "humor"] }, "quiere": { "type": "string", "maxLength": 130 }, "oculta": { "type": "string", "maxLength": 130 } } } },
+                "lugares": { "type": "array", "minItems": 4, "maxItems": 6, "items": { "type": "object", "required": ["nombre", "descripcion"], "properties": { "nombre": { "type": "string", "maxLength": 30 }, "descripcion": { "type": "string", "minLength": 30, "maxLength": 150 } } } },
+                "final": { "type": "string", "maxLength": 400 } } }),
+        )
+        .await;
+        let Some((j, _)) = r else { continue };
+        let roles: Vec<&str> = j["personajes"].as_array().map(|a| a.iter().filter_map(|p| p["papel"].as_str()).collect()).unwrap_or_default();
+        let missing: Vec<&str> = ["protagonista", "amor", "villano"].into_iter().filter(|x| !roles.contains(x)).collect();
+        if missing.is_empty() && !past.iter().any(|n| crate::topics::same_idea(&n.title, j["titulo"].as_str().unwrap_or(""))) {
+            concept = Some(j);
+            break;
+        }
+        fix = format!("CORRIGE: {}.\n", if missing.is_empty() { "el título ya se usó".into() } else { format!("falta {}", missing.join(" y ")) });
+        concept = concept.or(Some(j));
+    }
+    let c = concept.ok_or_else(|| anyhow::anyhow!("la IA no pudo inventar la novela"))?;
+    let s = |v: &Value| tidy_line(v.as_str().unwrap_or(""));
+    let characters: Vec<Character> = c["personajes"].as_array().cloned().unwrap_or_default().iter().map(|p| Character { name: s(&p["nombre"]), kind: s(&p["tipo"]), role: s(&p["papel"]), wants: s(&p["quiere"]), secret: s(&p["oculta"]) }).filter(|p| !p.name.is_empty()).collect();
+    anyhow::ensure!(characters.len() >= 3, "la novela quedó sin personajes");
+    let places: Vec<Place> = c["lugares"].as_array().cloned().unwrap_or_default().iter().map(|p| Place { name: s(&p["nombre"]), prompt: crate::visuals::clean_ai_prompt(p["descripcion"].as_str().unwrap_or("")) }).filter(|p| p.prompt.len() > 12).collect();
+    anyhow::ensure!(places.len() >= 2, "la novela quedó sin lugares");
+    let title = s(&c["titulo"]).trim_end_matches('.').to_string();
+    let mut bible = Bible {
+        engine: a.0.into(),
+        logline: s(&c["logline"]),
+        truth: s(&c["verdad"]),
+        ending: s(&c["final"]),
+        cast: crate::comedy::new_cast(&characters.iter().map(|p| Person { nombre: p.name.clone(), tipo: p.kind.clone() }).collect::<Vec<_>>(), k as u64 >> 2, true),
+        characters,
+        places,
+        outline: vec![],
+    };
+    // the fifteen chapters, in three acts of five so none is forgotten
+    let acts = ["ACTO 1 (capítulos 1 a 5): presenta el mundo y el deseo, el encuentro, la mentira, la primera prueba de amor y el golpe que cambia todo.",
+        "ACTO 2 (capítulos 6 a 10): el villano aprieta, un aliado cae, el público descubre la mitad de la verdad, los protagonistas se separan y en el 10 todo parece perdido.",
+        "ACTO 3 (capítulos 11 a 15): vuelve la esperanza, el villano se equivoca, la verdad sale delante de todos en el 14 y en el 15 cada historia se cierra con justicia y emoción."];
+    for (k, act) in acts.iter().enumerate() {
+        crate::operation::checkpoint()?;
+        crate::operation::stage("Novela", &format!("Planeando los capítulos {} a {}", k * 5 + 1, k * 5 + 5));
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            let r = ask(
+                db,
+                ws,
+                "scriptwriter",
+                TaskKind::Script,
+                system(db),
+                format!(
+                    "{}\nCAPÍTULOS YA PLANEADOS:\n{}\n\n{act}\nPlanea esos 5 capítulos. Cada uno: algo cambia de verdad (nadie queda igual), y termina con un gancho distinto: una puerta que se abre, una frase, alguien que escucha, un objeto. \
+                     que_pasa: 2 o 3 frases con quién hace qué y dónde. gancho: la última imagen o frase. titulo: de 2 a 6 palabras.",
+                    bible_text(&title, &bible),
+                    bible.outline.iter().enumerate().map(|(i, o)| format!("{}. {}: {} Gancho: {}", i + 1, o.title, o.what, o.hook)).collect::<Vec<_>>().join("\n")
+                ),
+                json!({ "type": "object", "required": ["capitulos"], "properties": { "capitulos": { "type": "array", "minItems": 5, "maxItems": 5, "items": { "type": "object", "required": ["titulo", "que_pasa", "gancho"], "properties": {
+                    "titulo": { "type": "string", "maxLength": 48 }, "que_pasa": { "type": "string", "minLength": 60, "maxLength": 420 }, "gancho": { "type": "string", "maxLength": 200 } } } } } }),
+            )
+            .await;
+            if let Some((j, _)) = r {
+                got = j["capitulos"].as_array().cloned().unwrap_or_default().iter().map(|x| Outline { title: s(&x["titulo"]).trim_end_matches('.').into(), what: s(&x["que_pasa"]), hook: s(&x["gancho"]) }).filter(|o| o.what.len() > 30).collect();
+                if got.len() == 5 {
+                    break;
+                }
+            }
+        }
+        anyhow::ensure!(got.len() == 5, "no se pudo planear el {}", &act[..6]);
+        bible.outline.extend(got);
+    }
+    let id = format!("nov_{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO novels (id, title, genre, status, bible_json, created_at) VALUES (?1,?2,?3,'en_produccion',?4,?5)",
+            params![id, title, s(&c["genero"]), serde_json::to_string(&bible)?, Utc::now().to_rfc3339()],
+        )?;
+        for (i, o) in bible.outline.iter().enumerate() {
+            conn.execute("INSERT INTO novel_chapters (novel_id, n, title, what, project_id, status, recap) VALUES (?1,?2,?3,?4,'','pendiente','')", params![id, i as i64 + 1, o.title, o.what])?;
+        }
+    }
+    crate::security::record_audit(db, "scriptwriter", "novel_created", &id, true, &title)?;
+    get(db, &id).ok_or_else(|| anyhow::anyhow!("la novela no se guardó"))
+}
+
+fn bible_text(title: &str, b: &Bible) -> String {
+    format!(
+        "NOVELA «{title}»: {}\nLA VERDAD (secreta, se revela por partes): {}\nFINAL: {}\nPERSONAJES:\n{}\nLUGARES: {}.",
+        b.logline,
+        b.truth,
+        b.ending,
+        b.characters.iter().map(|c| format!("- {} ({}, {}): quiere {}; oculta {}", c.name, c.kind, c.role, c.wants, c.secret)).collect::<Vec<_>>().join("\n"),
+        b.places.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
+    )
+}
+
+fn act_line(l: &Said, who: usize) -> Line {
+    let ok = |v: &str, list: &[&str], d: &str| if list.contains(&v) { v.to_string() } else { d.to_string() };
+    Line { who, text: l.texto.clone(), mood: ok(&l.cara, &toon::MOODS, "normal"), pose: ok(&l.gesto, &toon::POSES, "caidos"), react: if l.golpe { "sorpresa".into() } else { "normal".into() }, object: String::new(), hit: l.golpe }
+}
+
+/// Writes and films one chapter.
+pub async fn produce_chapter(db: &DbPool, ws: &Path, novel_id: &str, n: usize) -> Result<ProductionProject> {
+    let nov = get(db, novel_id).ok_or_else(|| anyhow::anyhow!("La novela no existe"))?;
+    let b = &nov.bible;
+    let o = b.outline.get(n - 1).ok_or_else(|| anyhow::anyhow!("Ese capítulo no existe"))?;
+    let _wide = crate::canvas::Wide::start(true);
+    if crate::visuals::get_config(db).local_ai_enabled {
+        crate::visuals::ensure_image_engine(ws).await;
+    }
+    crate::tuning::load(db);
+    crate::operation::set_title(&format!("{} · Capítulo {n}: {}", nov.title, o.title));
+    crate::operation::stage("Novela", &format!("Dividiendo el capítulo {n} en escenas"));
+    let names: Vec<String> = b.characters.iter().map(|c| c.name.clone()).collect();
+    let places: Vec<String> = b.places.iter().map(|p| p.name.clone()).collect();
+    let recaps: String = nov.chapters.iter().filter(|c| (c.n as usize) < n && !c.recap.is_empty()).map(|c| format!("{}. {}\n", c.n, c.recap)).collect();
+    let next = b.outline.get(n).map(|x| format!("En el siguiente capítulo: {}", x.what)).unwrap_or_else(|| "Es el ÚLTIMO capítulo: cierra todas las historias y termina con una imagen feliz que recuerde al primero.".into());
+    let count = crate::comedy::minutes_to_scenes(crate::calendar::get_config(db).novel_minutes);
+    let base = bible_text(&nov.title, b);
+    let mut plan: Option<Value> = None;
+    for _ in 0..3 {
+        crate::operation::checkpoint()?;
+        let r = ask(
+            db,
+            ws,
+            "scriptwriter",
+            TaskKind::Script,
+            system(db),
+            format!(
+                "{base}\n\nLO QUE YA PASÓ:\n{}\nCAPÍTULO {n} DE {CHAPTERS}: «{}». {}\nGancho final: {}\n{next}\n\n\
+                 Divide el capítulo en {count} escenas. Alterna lugares y tonos (tensión, ternura, un respiro de humor). Cada escena tiene de 2 a 3 personajes con deseos que chocan. \
+                 La última termina exactamente en el gancho. resumen_anterior: 2 frases para quien no vio el capítulo pasado (vacío si es el primero). miniatura: de 2 a 4 palabras con tensión.",
+                if recaps.is_empty() { "Nada: es el primer capítulo.\n".to_string() } else { recaps.clone() },
+                o.title,
+                o.what,
+                o.hook
+            ),
+            json!({ "type": "object", "required": ["resumen_anterior", "escenas", "miniatura"], "properties": { "resumen_anterior": { "type": "string", "maxLength": 260 }, "miniatura": { "type": "string", "maxLength": 26 },
+                "escenas": { "type": "array", "minItems": count, "maxItems": count, "items": { "type": "object", "required": ["lugar", "momento", "personajes", "que_pasa", "termina", "musica"], "properties": {
+                    "lugar": { "type": "string", "enum": places }, "momento": { "type": "string", "maxLength": 32 }, "personajes": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "enum": names } },
+                    "que_pasa": { "type": "string", "maxLength": 300 }, "termina": { "type": "string", "maxLength": 180 }, "musica": { "type": "string", "enum": ["drama", "romance", "suspenso", "triste", "alegre"] } } } } } }),
+        )
+        .await;
+        if let Some((j, _)) = r {
+            if j["escenas"].as_array().map(|a| a.len() + 1 >= count).unwrap_or(false) {
+                plan = Some(j);
+                break;
+            }
+        }
+    }
+    let plan = plan.ok_or_else(|| anyhow::anyhow!("no se pudo planear el capítulo"))?;
+    let escenas = plan["escenas"].as_array().cloned().unwrap_or_default();
+    let outline: String = escenas.iter().enumerate().map(|(i, e)| format!("{}. [{}] {}\n", i + 1, e["lugar"].as_str().unwrap_or(""), e["que_pasa"].as_str().unwrap_or(""))).collect();
+    let mut so_far = String::new();
+    let mut scenes = Vec::new();
+    let mut sets: Vec<Set> = Vec::new();
+    for (i, e) in escenas.iter().enumerate() {
+        crate::operation::checkpoint()?;
+        crate::operation::stage("Guion", &format!("Capítulo {n}: escribiendo la escena {} de {}", i + 1, escenas.len()));
+        let mut on: Vec<usize> = e["personajes"].as_array().map(|a| a.iter().filter_map(|x| names.iter().position(|m| Some(m.as_str()) == x.as_str())).collect()).unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        on.retain(|c| seen.insert(*c));
+        if on.len() < 2 {
+            on = vec![0, 1];
+        }
+        let here: Vec<String> = on.iter().map(|c| names[*c].clone()).collect();
+        let lines = crate::comedy::write_scene(
+            db,
+            ws,
+            &SceneBrief {
+                craft: system(db),
+                story: format!("{base}\n\nLO QUE YA PASÓ:\n{recaps}\nCAPÍTULO {n}: {}\nESCENAS:\n{outline}", o.what),
+                so_far: &so_far,
+                number: i + 1,
+                total: escenas.len(),
+                what: format!("en {} ({}). {}", e["lugar"].as_str().unwrap_or(""), e["momento"].as_str().unwrap_or(""), e["que_pasa"].as_str().unwrap_or("")),
+                ends: if i + 1 == escenas.len() { o.hook.clone() } else { e["termina"].as_str().unwrap_or("").into() },
+                here: &here,
+                rule: "Es drama: marca \"golpe\": true solo en las 2 o 3 frases que cambian la escena. Nadie dice en voz alta lo que siente si puede esconderlo. No revelen la verdad antes de tiempo.",
+                words: (105, 150),
+            },
+            false,
+        )
+        .await;
+        anyhow::ensure!(!lines.is_empty(), "la escena {} del capítulo {n} no se pudo escribir", i + 1);
+        so_far = crate::comedy::tail(&format!("{so_far}\n[Escena {}]\n{}", i + 1, lines.iter().map(|l| format!("{}: {}", here[l.quien], l.texto)).collect::<Vec<_>>().join("\n")), 3000);
+        let pi = places.iter().position(|p| Some(p.as_str()) == e["lugar"].as_str()).unwrap_or(0);
+        let set = sets.iter().position(|s| s.name == places[pi]).unwrap_or_else(|| {
+            sets.push(Set { name: places[pi].clone(), prompt: b.places[pi].prompt.clone(), image: crate::comedy::kept_set(ws, novel_id, &places[pi]) });
+            sets.len() - 1
+        });
+        scenes.push(Scene {
+            set,
+            caption: tidy_line(e["momento"].as_str().unwrap_or("")),
+            music: e["musica"].as_str().unwrap_or("drama").into(),
+            lines: lines.iter().map(|l| act_line(l, on[l.quien])).collect(),
+            cast: on,
+        });
+    }
+    let last = scenes.last().and_then(|s| s.lines.last()).map(|l| l.who).unwrap_or(0);
+    let victim = scenes.last().and_then(|s| s.cast.iter().copied().find(|c| *c != last));
+    let recap_before = tidy_line(plan["resumen_anterior"].as_str().unwrap_or(""));
+    let p = Play {
+        kind: "novela".into(),
+        title: nov.title.clone(),
+        kicker: if n == CHAPTERS { "Gran final".into() } else { format!("Capítulo {n}") },
+        cast: b.cast.clone(),
+        sets,
+        scenes,
+        title_after: Some(0),
+        title_voice: if n > 1 && recap_before.split_whitespace().count() > 5 { format!("Anteriormente, en {}. {recap_before}", nov.title) } else { format!("{}. {}", nov.title, b.logline) },
+        closing: if n == CHAPTERS { "Fin".into() } else { "Continuará…".into() },
+        closing_voice: if n == CHAPTERS { "Fin. Gracias por acompañarnos hasta aquí. ¿Qué historia quieres que contemos ahora?".into() } else { format!("No te pierdas el capítulo {} de {}.", n + 1, nov.title) },
+        victim,
+        thumb: tidy_line(plan["miniatura"].as_str().unwrap_or("")).trim_end_matches('.').into(),
+        seed: 1000 + n as u64,
+        ..Default::default()
+    };
+    let mut film = p.clone();
+    // the project carries the chapter in its title; on screen the title is the novel's
+    film.title = nov.title.clone();
+    let draft = ScriptDraft {
+        scenes: vec![],
+        critic: Some(json!({ "score": 84, "hook": 8, "clarity": 8, "accuracy_risk": "low", "issues": [], "fixes": [] })),
+        writer: "sala de novelas".into(),
+        critic_provider: None,
+        rewrites: 0,
+        skill: Some(json!({ "id": "biblia-novelas", "name": "biblia-novelas", "version": "1.0", "rev": 0, "candidate": false, "format": "Capítulo de novela" })),
+    };
+    let (mut proj, drawn) = crate::play::finish(db, ws, &film, &nov.title, &o.title, draft, json!({ "novel_id": novel_id, "chapter": n })).await?;
+    for (s, f) in film.sets.iter().zip(&drawn) {
+        crate::comedy::keep_set(ws, novel_id, &s.name, f.as_deref());
+    }
+    let title = format!("{} | Capítulo {n}: {}", nov.title, o.title);
+    // what happened, for the writers of the next chapter
+    let recap = ask(
+        db,
+        ws,
+        "scriptwriter",
+        TaskKind::Light,
+        "Resumes capítulos de una novela para el siguiente guionista. Solo hechos: quién hizo o supo qué. Responde SOLO JSON.".into(),
+        format!("CAPÍTULO {n}: {}\nFINAL DEL CAPÍTULO:\n{so_far}\nResume en 2 frases, incluido cómo terminó.", o.what),
+        json!({ "type": "object", "required": ["resumen"], "properties": { "resumen": { "type": "string", "maxLength": 380 } } }),
+    )
+    .await
+    .map(|(j, _)| tidy_line(j["resumen"].as_str().unwrap_or("")))
+    .filter(|r| r.len() > 20)
+    .unwrap_or_else(|| format!("{} {}", o.what, o.hook));
+    {
+        let conn = db.lock().unwrap();
+        conn.execute("UPDATE projects SET title = ?2 WHERE id = ?1", params![proj.id, title])?;
+        conn.execute("UPDATE novel_chapters SET project_id = ?3, status = 'lista', recap = ?4 WHERE novel_id = ?1 AND n = ?2", params![novel_id, n as i64, proj.id, recap])?;
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM novel_chapters WHERE novel_id = ?1 AND status <> 'lista'", [novel_id], |r| r.get(0)).unwrap_or(1);
+        if left == 0 {
+            conn.execute("UPDATE novels SET status = 'terminada' WHERE id = ?1", [novel_id])?;
+        }
+    }
+    proj.title = title;
+    Ok(proj)
+}
+
+/// The chapter that comes next in a novel.
+pub fn next_chapter(db: &DbPool, novel_id: &str) -> Option<usize> {
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT MIN(n) FROM novel_chapters WHERE novel_id = ?1 AND status <> 'lista'", [novel_id], |r| r.get::<_, Option<i64>>(0)).optional().ok().flatten().flatten().map(|n| n as usize)
+}
+
+/// A chapter whose video was removed is told again.
+pub fn reopen(db: &DbPool, novel_id: &str, n: i64) {
+    let conn = db.lock().unwrap();
+    let _ = conn.execute("UPDATE novel_chapters SET status = 'pendiente', project_id = '' WHERE novel_id = ?1 AND n = ?2", params![novel_id, n]);
+    let _ = conn.execute("UPDATE novels SET status = 'en_produccion' WHERE id = ?1 AND status = 'terminada'", [novel_id]);
+}

@@ -76,6 +76,11 @@ pub fn upcoming_posts(db: &DbPool) -> u32 {
 /// Why automatic production would not start a new episode right now (None = it will).
 /// Shown to the owner, so a waiting company never looks like a broken one.
 pub fn waiting_reason(db: &DbPool) -> Option<String> {
+    crate::calendar::waiting_reason(db)
+}
+
+/// The old daily quota, for a team that works without the calendar.
+fn quota_reason(db: &DbPool) -> Option<String> {
     let quota = episodes_per_day(db);
     let today = produced_today(db);
     let backlog = upcoming_posts(db);
@@ -147,7 +152,7 @@ pub async fn run_autonomous_tick(
 
     // Daily quota instead of the old weekday window (which produced every 15 min on Mon/Tue and
     // nothing the rest of the week). Also stop when the publishing queue is already full.
-    let skip = waiting_reason(db);
+    let skip = quota_reason(db);
     if !force_production {
         if let Some(reason) = skip {
             orchestrator::publish_event(
@@ -348,11 +353,12 @@ pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
                 }
             });
         }
-        let mut interval = tokio::time::interval(Duration::from_secs(900));
-        // Skip immediate startup tick so booting stays instantaneous
-        interval.tick().await;
+        // the computer was just switched on: a minute for everything to settle, and to work
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let mut rest = 0u64;
         loop {
-            interval.tick().await;
+            tokio::time::sleep(Duration::from_secs(rest.max(15))).await;
+            rest = 60;
             // The test mode owns the team while it runs; one production at a time otherwise.
             if crate::testmode::is_active() {
                 continue;
@@ -360,11 +366,32 @@ pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
             if !crate::operation::begin("Ciclo autónomo") {
                 continue;
             }
+            if crate::calendar::get_config(&db).enabled {
+                if crate::security::is_emergency_stop(&db).unwrap_or(true) || !is_autonomy_enabled(&db) {
+                    crate::operation::release_quietly();
+                    continue;
+                }
+                match crate::calendar::step(&db, &workspace_dir).await {
+                    // straight to the next one: the week is made in one go
+                    Ok(Some(msg)) => {
+                        crate::operation::finish(&msg);
+                        rest = 20;
+                    }
+                    Ok(None) => crate::operation::release_quietly(),
+                    Err(e) => {
+                        tracing::warn!("calendario: {e:#}");
+                        crate::operation::finish(&if crate::operation::cancel_requested() { "Detenido por el dueño".to_string() } else { format!("Se reintentará: {e:#}") });
+                        rest = 240;
+                    }
+                }
+                continue;
+            }
             match run_autonomous_tick(&db, &workspace_dir, false).await {
                 Ok(r) if r.executed => crate::operation::finish(&format!("Ciclo autónomo completado ({})", r.verdict.clone().unwrap_or_default())),
                 Ok(_) => crate::operation::release_quietly(),
                 Err(e) => crate::operation::finish(&format!("Ciclo autónomo con error: {e}")),
             }
+            rest = 900;
         }
     });
 }

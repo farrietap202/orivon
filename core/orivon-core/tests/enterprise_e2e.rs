@@ -84,7 +84,7 @@ fn test_full_enterprise_end_to_end() {
         "en",
     )
     .unwrap();
-    assert!(std::path::Path::new(proj.video_16_9_path.as_ref().unwrap()).exists());
+    assert!(proj.video_16_9_path.is_none(), "one shape per episode");
     assert!(std::path::Path::new(proj.video_9_16_path.as_ref().unwrap()).exists());
     assert!(std::path::Path::new(proj.thumbnail_path.as_ref().unwrap()).exists());
     assert!(std::path::Path::new(proj.subtitle_path.as_ref().unwrap()).exists());

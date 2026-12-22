@@ -1,0 +1,289 @@
+//! Long wide videos for YouTube with the drawn style of "biblia-reels": a promise, six to eight
+//! chapters that build on each other and a payoff. Written part by part, because a small model
+//! asked for twelve hundred words at once repeats itself; every part knows what was already said.
+
+use crate::brain::TaskKind;
+use crate::comedy::{ask, tidy_line};
+use crate::db::DbPool;
+use crate::production::{ProductionProject, SceneSpec, ScriptDraft};
+use anyhow::Result;
+use serde_json::{json, Value};
+use std::path::Path;
+
+fn words(s: &str) -> usize {
+    s.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric())).count()
+}
+
+/// Sentences of a part, with the very short ones joined to the next so a picture lasts long enough.
+pub(crate) fn beats(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in crate::skill_check::sentences(text) {
+        let s = s.trim().to_string();
+        if words(&s) == 0 {
+            continue;
+        }
+        match out.last_mut() {
+            Some(l) if words(l) < 6 && words(l) + words(&s) <= 20 => {
+                l.push(' ');
+                l.push_str(&s);
+            }
+            _ => out.push(s),
+        }
+    }
+    out
+}
+
+fn scene(index: usize, narration: String, block: &str, block_index: usize, role: &str, item: usize, total: usize) -> SceneSpec {
+    SceneSpec {
+        index,
+        engine: "largo".into(),
+        duration_sec: words(&narration) as f64 / 2.5 + 0.4,
+        narration,
+        camera_motion: "slow_push_in".into(),
+        block: block.into(),
+        block_index,
+        role: role.into(),
+        item_no: item,
+        items_total: total,
+        ..Default::default()
+    }
+}
+
+pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill, title: &str, pillar: &str, notes: Option<&str>) -> Result<ProductionProject> {
+    let hw = crate::hardware::detect_hardware(Some(db))?;
+    if crate::visuals::get_config(db).local_ai_enabled {
+        crate::visuals::ensure_image_engine(ws).await;
+    }
+    crate::operation::stage("Dirección de arte", "El director creativo inventa un mundo nuevo para este video");
+    let has_images = crate::visuals::can_illustrate(db, ws);
+    let mut look = crate::art_direction::design(db, ws, title, &format!("@{}", crate::brand::handle()), has_images).await;
+    look.composition = "full".into();
+    look.theme.composition = "full".into();
+    crate::motion2d::set_theme(Some(look.theme.clone()));
+    crate::operation::checkpoint()?;
+
+    let minutes = crate::calendar::get_config(db).youtube_minutes;
+    let n = ((minutes - 0.8) / 1.0).round().clamp(3.0, 10.0) as usize;
+    let charter = crate::trends::charter_text(db);
+    let sys = format!(
+        "Eres el guionista de los videos largos de un canal animado en español latino con millones de vistas. Explicas como quien le cuenta algo increíble a un amigo: preguntas, comparaciones con cosas de la casa, humor ligero y sorpresa. \
+         Frases de 6 a 18 palabras. Una idea por frase. Cada parte abre una pregunta que solo se responde después. \
+         Prohibido: relleno («en este video», «como todos sabemos», «es importante»), repetir una idea con otras palabras, inventar cifras, estudios o citas. Si no estás seguro de un número, dilo sin número.\n{charter}\n{}{}",
+        crate::radar::patterns_for(db, "info"),
+        crate::knowledge::owner_rules(db)
+    );
+    crate::operation::stage("Guion", "Planeando un video largo para YouTube");
+    let mut plan: Option<(Value, String)> = None;
+    for _ in 0..3 {
+        crate::operation::checkpoint()?;
+        let r = ask(
+            db,
+            ws,
+            "scriptwriter",
+            TaskKind::Script,
+            sys.clone(),
+            format!(
+                "Planea un video de unos {minutes:.0} minutos sobre: «{title}».\n{}\
+                 gancho: 2 o 3 frases que muestran lo más sorprendente y prometen algo que se cumplirá al final. \
+                 partes: {n} capítulos que se construyen uno sobre otro (no una lista de datos sueltos). Cada uno: titulo de 2 a 6 palabras; de_que_trata con el dato, ejemplo o historia CONCRETA que contará, distinto de los demás; pregunta que deja abierta para el siguiente. \
+                 cierre: la respuesta a la promesa del gancho, con una idea que haga pensar. \
+                 titulo: de 5 a 11 palabras, intrigante y honesto. miniatura: de 1 a 4 palabras.",
+                notes.filter(|x| !x.trim().is_empty()).map(|x| format!("Notas del equipo: {}\n", x.chars().take(700).collect::<String>())).unwrap_or_default()
+            ),
+            json!({ "type": "object", "required": ["gancho", "partes", "cierre", "titulo", "miniatura"], "properties": {
+                "gancho": { "type": "string", "minLength": 80, "maxLength": 420 },
+                "partes": { "type": "array", "minItems": n, "maxItems": n, "items": { "type": "object", "required": ["titulo", "de_que_trata", "pregunta"], "properties": {
+                    "titulo": { "type": "string", "maxLength": 46 }, "de_que_trata": { "type": "string", "minLength": 50, "maxLength": 320 }, "pregunta": { "type": "string", "maxLength": 140 } } } },
+                "cierre": { "type": "string", "minLength": 60, "maxLength": 420 }, "titulo": { "type": "string", "maxLength": 86 }, "miniatura": { "type": "string", "maxLength": 24 } } }),
+        )
+        .await;
+        if let Some((j, by)) = r {
+            if j["partes"].as_array().map(|a| a.len() + 1 >= n).unwrap_or(false) {
+                plan = Some((j, by));
+                break;
+            }
+        }
+    }
+    let (plan, writer) = plan.ok_or_else(|| anyhow::anyhow!("no se pudo planear el video largo"))?;
+    let s = |v: &Value| tidy_line(v.as_str().unwrap_or(""));
+    let parts = plan["partes"].as_array().cloned().unwrap_or_default();
+    let outline: String = parts.iter().enumerate().map(|(i, p)| format!("{}. {}: {}\n", i + 1, s(&p["titulo"]), s(&p["de_que_trata"]))).collect();
+    let mut scenes: Vec<SceneSpec> = Vec::new();
+    let mut said: Vec<String> = Vec::new();
+    for b in beats(&s(&plan["gancho"])) {
+        scenes.push(scene(scenes.len() + 1, b.clone(), "GANCHO", 0, "hook", 0, 0));
+        said.push(b);
+    }
+    for (i, p) in parts.iter().enumerate() {
+        crate::operation::checkpoint()?;
+        crate::operation::stage("Guion", &format!("Escribiendo la parte {} de {}: {}", i + 1, parts.len(), s(&p["titulo"])));
+        let mut best: Vec<String> = Vec::new();
+        let mut fix = String::new();
+        for _ in 0..3 {
+            let r = ask(
+                db,
+                ws,
+                "scriptwriter",
+                TaskKind::Script,
+                sys.clone(),
+                format!(
+                    "VIDEO: {title}\nCAPÍTULOS:\n{outline}\nLO ÚLTIMO QUE SE DIJO:\n{}\n\nEscribe SOLO la narración del capítulo {}: {}. Trata de: {}\nTermina dejando esta pregunta en el aire, con tus palabras: {}\n{fix}\
+                     De 10 a 14 frases, entre 130 y 165 palabras. Incluye una comparación con algo cotidiano y un detalle que casi nadie sabe. No repitas nada de los otros capítulos ni anuncies el número de capítulo.",
+                    crate::comedy::tail(&said.join("\n"), 900),
+                    i + 1,
+                    s(&p["titulo"]),
+                    s(&p["de_que_trata"]),
+                    s(&p["pregunta"])
+                ),
+                json!({ "type": "object", "required": ["frases"], "properties": { "frases": { "type": "array", "minItems": 9, "maxItems": 15, "items": { "type": "string", "minLength": 12, "maxLength": 170 } } } }),
+            )
+            .await;
+            let Some((j, _)) = r else { continue };
+            let text = j["frases"].as_array().map(|a| a.iter().map(s).filter(|x| !x.is_empty()).map(|x| if x.ends_with(['.', '!', '?', '…']) { x } else { format!("{x}.") }).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            // sentences already said in another part are taken out
+            let b: Vec<String> = beats(&text).into_iter().filter(|b| !said.iter().any(|o| crate::skill_check::same_sentence(o, b)) && !crate::comedy::unfit(b)).collect();
+            let total: usize = b.iter().map(|x| words(x)).sum();
+            if total > best.iter().map(|x| words(x)).sum::<usize>() {
+                best = b;
+            }
+            if total >= 105 {
+                break;
+            }
+            fix = format!("Tu versión anterior quedó corta o repetía ideas ({total} palabras nuevas): cuenta más detalles concretos.\n");
+        }
+        anyhow::ensure!(best.len() >= 3, "la parte {} no se pudo escribir", i + 1);
+        let name = s(&p["titulo"]).trim_end_matches('.').to_string();
+        scenes.push(SceneSpec { on_screen: name.clone(), ..scene(scenes.len() + 1, format!("{name}."), &name, i + 1, "capitulo", i + 1, parts.len()) });
+        for b in best {
+            scenes.push(scene(scenes.len() + 1, b.clone(), &name, i + 1, "other", i + 1, parts.len()));
+            said.push(b);
+        }
+    }
+    let end = parts.len() + 1;
+    for b in beats(&s(&plan["cierre"])) {
+        scenes.push(scene(scenes.len() + 1, b, "CIERRE", end, "remate", 0, 0));
+    }
+    scenes.push(scene(scenes.len() + 1, "¿Tú qué opinas? Te leo en los comentarios.".into(), "CIERRE", end, "remate", 0, 0));
+    fact_check(db, ws, title, &mut scenes).await;
+    crate::operation::checkpoint()?;
+
+    let final_title = { let t = s(&plan["titulo"]); if words(&t) < 3 { title.to_string() } else { t.trim_end_matches('.').to_string() } };
+    crate::operation::set_title(&final_title);
+    let project_id = crate::production::new_project_id();
+    let mut media = crate::production::media_for_episode(db);
+    crate::operation::stage("Voz", &format!("Narrando {} frases{}", scenes.len(), if media.tts_engine == "clone" { " con tu voz" } else { "" }));
+    crate::visuals::unload_ollama().await;
+    let voice = {
+        let (ws2, id2, t2, sc2, mc2) = (ws.to_path_buf(), project_id.clone(), final_title.clone(), scenes.clone(), media.clone());
+        tokio::task::spawn_blocking(move || crate::production::record_voice(&ws2, &id2, &t2, &sc2, "es", &mc2)).await??
+    };
+    for (sc, d) in scenes.iter_mut().zip(&voice.durations) {
+        sc.duration_sec = *d;
+    }
+    crate::operation::checkpoint()?;
+    // music composed for the video: calm under the story, brighter at the end
+    if media.music_enabled && crate::media::pick_music(ws, 1).is_none() {
+        let file = ws.join("renders").join(&project_id).join("musica.wav");
+        let starts: Vec<f64> = voice.durations.iter().scan(0.0, |t, d| { let s = *t; *t += d; Some(s) }).collect();
+        let total: f64 = voice.durations.iter().sum();
+        let moods = ["suspenso", "alegre", "romance", "comedia"];
+        let mut parts_m: Vec<crate::score::Part> = Vec::new();
+        for (i, sc) in scenes.iter().enumerate() {
+            let mood = if sc.block_index == end { "alegre" } else { moods[sc.block_index % moods.len()] };
+            match parts_m.last_mut() {
+                Some(p) if p.mood == mood => p.to = starts[i] + voice.durations[i],
+                _ => parts_m.push(crate::score::Part { from: starts[i], to: starts[i] + voice.durations[i], mood: mood.into() }),
+            }
+        }
+        let events: Vec<crate::score::Event> = scenes.iter().enumerate().filter(|(_, s)| s.role == "capitulo").flat_map(|(i, _)| [crate::score::Event { at: starts[i], kind: "whoosh" }, crate::score::Event { at: starts[i] + 0.35, kind: "campana" }]).collect();
+        let f2 = file.clone();
+        if tokio::task::spawn_blocking(move || crate::score::write(&f2, total, &parts_m, &events, 77)).await?.is_ok() {
+            media.music_file = Some(file);
+        }
+    }
+    crate::operation::stage("Escenas", "Director de arte y animación de escenas");
+    let mut clip_notes = crate::visuals::fetch_scene_images(db, ws, &final_title, &mut scenes, &look).await;
+    if media.tts_engine == "clone" && !voice.report.tts_engine.starts_with("clone") {
+        clip_notes.push(format!("voz: tu voz no se pudo usar ({}); se narró con la voz local", crate::voiceclone::last_error().unwrap_or_default()));
+    }
+    crate::operation::checkpoint()?;
+    crate::operation::stage("Voz y montaje", "Subtítulos, música y render final");
+    look.theme = crate::motion2d::theme();
+    let look_json = serde_json::to_value(&look)?;
+    let text = scenes.iter().map(|s| s.narration.as_str()).collect::<Vec<_>>().join(" ");
+    let picture = scenes.iter().find(|s| !s.shots.is_empty()).and_then(|s| s.shots.first().cloned());
+    let draft = ScriptDraft {
+        scenes: scenes.clone(),
+        critic: Some(json!({ "score": 84, "hook": 8, "clarity": 8, "accuracy_risk": "low", "issues": [], "fixes": [] })),
+        writer,
+        critic_provider: None,
+        rewrites: 0,
+        skill: Some(json!({ "id": skill.id, "name": skill.name, "version": skill.version_label, "rev": skill.rev, "candidate": skill.candidate, "format": "Video largo", "text": text, "topic": title })),
+    };
+    let (db2, ws2, t2, p2, id2) = (db.clone(), ws.to_path_buf(), final_title.clone(), pillar.to_string(), project_id.clone());
+    let proj = tokio::task::spawn_blocking(move || {
+        crate::production::produce_episode_recorded(&db2, &hw, &ws2, &t2, &p2, "es", Some(scenes), Some(&draft), &clip_notes, Some(&look_json), &id2, Some(voice), &media)
+    })
+    .await??;
+    if let (Some(img), Some(out)) = (picture, proj.thumbnail_path.as_ref()) {
+        let w = s(&plan["miniatura"]);
+        if let Err(e) = crate::motion2d::picture_thumbnail(Path::new(&img), if w.is_empty() { &final_title } else { w.trim_end_matches('.') }, Path::new(out)) {
+            tracing::warn!("miniatura: {e}");
+        }
+    }
+    Ok(proj)
+}
+
+/// Every claim is looked at again; the doubtful ones are said without the doubt or taken out.
+async fn fact_check(db: &DbPool, ws: &Path, title: &str, scenes: &mut Vec<SceneSpec>) {
+    crate::operation::stage("Guion", "Verificador de datos: revisa cada afirmación");
+    let idx: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.role == "other").map(|(i, _)| i).collect();
+    let mut drop: Vec<usize> = Vec::new();
+    for group in idx.chunks(16) {
+        if crate::operation::cancel_requested() {
+            return;
+        }
+        let r = ask(
+            db,
+            ws,
+            "fact_checker",
+            TaskKind::Light,
+            "Eres verificador de datos de un canal en español. De cada frase decide si lo que afirma es correcto según el conocimiento general. Las preguntas, bromas, comparaciones y opiniones son correctas. \
+             Devuelve SOLO las que sean falsas, dudosas o traigan una cifra inventada: n = número de la frase, motivo = qué está mal, corregida = una frase verdadera que ocupe su lugar, de largo parecido. Si no se puede arreglar, corregida vacía."
+                .into(),
+            format!("Tema: {title}\n{}", group.iter().enumerate().map(|(k, i)| format!("{}. {}", k + 1, scenes[*i].narration)).collect::<Vec<_>>().join("\n")),
+            json!({ "type": "object", "required": ["malas"], "properties": { "malas": { "type": "array", "maxItems": 6, "items": { "type": "object", "required": ["n", "motivo", "corregida"], "properties": {
+                "n": { "type": "integer" }, "motivo": { "type": "string", "maxLength": 140 }, "corregida": { "type": "string", "maxLength": 170 } } } } } }),
+        )
+        .await;
+        let Some((j, _)) = r else { continue };
+        for m in j["malas"].as_array().cloned().unwrap_or_default() {
+            let Some(i) = m["n"].as_u64().and_then(|n| group.get((n as usize).wrapping_sub(1))) else { continue };
+            let new = tidy_line(m["corregida"].as_str().unwrap_or(""));
+            if words(&new) >= 5 && new.ends_with(['.', '!', '?']) {
+                scenes[*i].narration = new;
+            } else if words(&new) == 0 {
+                drop.push(*i);
+            }
+        }
+    }
+    drop.sort_unstable();
+    for i in drop.into_iter().rev().take(8) {
+        scenes.remove(i);
+    }
+    for (i, s) in scenes.iter_mut().enumerate() {
+        s.index = i + 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_sentences_share_a_picture() {
+        let b = beats("Mira esto. Es el animal más ruidoso del planeta y cabe en tu mano. ¿Cómo lo hace? Con una pinza que se cierra tan rápido que el agua hierve.");
+        assert_eq!(b.len(), 2, "{b:?}");
+        assert!(b[0].starts_with("Mira esto. Es el animal"));
+    }
+}

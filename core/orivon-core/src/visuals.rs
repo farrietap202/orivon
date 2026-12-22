@@ -516,6 +516,7 @@ async fn run_sd_once(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, v
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let (w, h) = crate::canvas::picture();
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.arg("--diffusion-model")
         .arg(md.join(MODEL_FILES[0].file))
@@ -525,7 +526,7 @@ async fn run_sd_once(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, v
         .arg(md.join(MODEL_FILES[2].file))
         .arg("-p")
         .arg(&full)
-        .args(["--cfg-scale", "1.0", "--steps", &steps.to_string(), "-W", "768", "-H", "1344", "-s", &seed.to_string()])
+        .args(["--cfg-scale", "1.0", "--steps", &steps.to_string(), "-W", &w.to_string(), "-H", &h.to_string(), "-s", &seed.to_string()])
         .arg("-o")
         .arg(out)
         .current_dir(exe.parent().unwrap_or(ws))
@@ -1241,7 +1242,7 @@ fn normalize_png(ff: &Path, p: &Path) -> bool {
     let ok = crate::hardware::quiet_cmd(ff)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(p)
-        .args(["-vf", "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920", "-frames:v", "1"])
+        .args(["-vf", &{ let (w, h) = crate::canvas::dims(); format!("scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}") }, "-frames:v", "1"])
         .arg(&tmp)
         .status()
         .map(|s| s.success())
@@ -1274,15 +1275,40 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         notes.push("motion2d: FFmpeg no está instalado".into());
         return notes;
     };
-    let (cards, planned) = plan_cards(db, ws, title, scenes, cfg, look).await;
+    // a long video is planned in parts: the art director forgets scenes when there are too many
+    let (mut cards, mut planned) = (Vec::new(), true);
+    let size = if scenes.len() > 30 { 14 } else { scenes.len().max(1) };
+    for (k, part) in scenes.chunks(size).enumerate() {
+        if scenes.len() > size {
+            crate::operation::stage("Escenas", &format!("Director de arte: escenas {} a {} de {}", k * size + 1, k * size + part.len(), scenes.len()));
+        }
+        let (c, ok) = plan_cards(db, ws, title, part, cfg, look).await;
+        cards.extend(c);
+        planned &= ok;
+        if crate::operation::cancel_requested() {
+            break;
+        }
+    }
+    while cards.len() < scenes.len() {
+        cards.push(crate::motion2d::fallback_scene(&scenes[cards.len()].narration, cards.len()));
+    }
+    // the title of each part of a long video
+    for (c, s) in cards.iter_mut().zip(scenes.iter()).filter(|(_, s)| s.role == "capitulo") {
+        c.layout = "chapter".into();
+        c.headline = s.on_screen.clone();
+        c.badge = s.item_no.to_string();
+        c.progress.clear();
+    }
     if !planned {
         notes.push("motion2d: el director de arte no respondió; se usaron tarjetas automáticas".into());
     }
     let level = crate::tuning::current().screen_text;
     let mut cards = cards;
-    for (c, s) in cards.iter_mut().zip(scenes.iter()) {
+    for (c, s) in cards.iter_mut().zip(scenes.iter()).filter(|(_, s)| s.role != "capitulo") {
         c.declutter(&s.narration, level);
     }
+    // on a long video a picture lasts longer on screen: about one every seven seconds
+    let budget = if crate::canvas::is_wide() { ((scenes.iter().map(|s| s.duration_sec).sum::<f64>() / 6.5) as usize).clamp(20, 90) } else { cfg.max_images_per_video as usize };
     let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let dir = ws.join("motion2d").join(&batch);
     // One illustration per scene (two for long ones), all in the drawing style of the episode.
@@ -1324,7 +1350,17 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         // first shot of every scene, then a second one for the longest scenes while the budget lasts
         let mut jobs: Vec<(usize, bool)> = to_draw.iter().map(|i| (*i, false)).collect();
         jobs.extend(to_draw.iter().filter(|i| scenes[**i].duration_sec >= 3.2).map(|i| (*i, true)));
-        jobs.truncate(cfg.max_images_per_video as usize);
+        if crate::canvas::is_wide() && to_draw.len() > budget {
+            // the titles of the parts and one of every few sentences, spread over the whole video
+            let step = to_draw.len() as f64 / budget as f64;
+            let mut keep: Vec<usize> = (0..budget).filter_map(|k| to_draw.get((k as f64 * step) as usize).copied()).collect();
+            keep.extend(to_draw.iter().copied().filter(|i| scenes[*i].role == "capitulo" || *i == 0));
+            keep.sort_unstable();
+            keep.dedup();
+            jobs = keep.into_iter().map(|i| (i, false)).collect();
+        } else {
+            jobs.truncate(budget);
+        }
         let total = jobs.len();
         let mut failed = 0;
         for (n, (i, second)) in jobs.into_iter().enumerate() {
@@ -1362,7 +1398,7 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
             let out = dir.join(format!("illus_{}.png", i + 1));
             if gemini_ok {
                 let full = crate::art_direction::illustration_prompt(look, &prompt_of(i), i, false);
-                let g = crate::gemini_images::generate_image_if_enabled(db, ws, &full, "9:16", &out).await;
+                let g = crate::gemini_images::generate_image_if_enabled(db, ws, &full, crate::canvas::name(), &out).await;
                 if g.used_gemini && out.exists() && normalize_png(&ff, &out) {
                     illus.insert(i, vec![out]);
                     continue;

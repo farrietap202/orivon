@@ -2133,7 +2133,7 @@ async fn office_snapshot_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
             "publishing": { "awaiting": count("awaiting_approval"), "queued": count("queued"), "published": count("published") },
             "emergency": security::is_emergency_stop(&db).unwrap_or(false),
             "gpu": gpu,
-            "brand": orivon_core::brand::NAME,
+            "brand": orivon_core::brand::name(),
             "operation": orivon_core::operation::snapshot(),
         })
     })

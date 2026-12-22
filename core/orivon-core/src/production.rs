@@ -954,7 +954,7 @@ pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes:
     if let Some(t) = audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, pad, &gaps) {
         let mut take = VoiceTake { report: t.report, windows: t.windows, durations: t.scene_durations, envelope: t.envelope };
         // a one-minute reel that came out long is told a little faster, never so much that it shows
-        if !gaps.is_empty() {
+        if !gaps.is_empty() && !crate::canvas::is_wide() {
             fit_minute(workspace_dir, &audio_wav, &mut take);
         }
         return Ok(take);
@@ -1008,14 +1008,14 @@ fn render_project_media(
     media_cfg: &crate::media::MediaConfig,
     grade: bool,
     voice: Option<VoiceTake>,
-) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport, Vec<SceneSpec>, Vec<(f64, f64)>)> {
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport, Vec<SceneSpec>, Vec<(f64, f64)>)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
     let seed = title_seed(title);
     let audio_wav = out_dir.join("narration_mix.wav");
 
     // Real music (owner's folder) replaces the synthetic pad and is ducked by FFmpeg.
-    let music = if media_cfg.music_enabled { crate::media::pick_music(workspace_dir, seed) } else { None };
+    let music = if !media_cfg.music_enabled { None } else { media_cfg.music_file.clone().filter(|f| f.exists()).or_else(|| crate::media::pick_music(workspace_dir, seed)) };
     let ffmpeg_bin = runtime_tools::resolve_ffmpeg(workspace_dir);
 
     // Voice: scene by scene (exact cuts). Already recorded in a full production.
@@ -1032,55 +1032,48 @@ fn render_project_media(
     let bot_palettes: [[u8; 3]; 4] = [[28, 25, 74], [45, 20, 48], [12, 46, 52], [48, 32, 16]];
     let bot_rgb = bot_palettes[(seed as usize) % 4];
 
-    let mut frames_16_9 = Vec::new();
-    let mut frames_9_16 = Vec::new();
+    // an episode is made in one shape: squeezing the vertical one into a wide screen left blurred
+    // sides and subtitles wider than the picture
+    let wide = crate::canvas::is_wide();
+    let (vw, vh) = crate::canvas::dims();
+    let tag = if wide { "16x9" } else { "9x16" };
+    let mut frames = Vec::new();
     let mut durations = Vec::new();
     for (i, sc) in synced_scenes.iter().enumerate() {
-        let f16 = out_dir.join(format!("scene_{}_16x9.png", i + 1));
-        let f9 = out_dir.join(format!("scene_{}_9x16.png", i + 1));
+        let file = out_dir.join(format!("scene_{}_{tag}.png", i + 1));
+        if sc.clip_path.as_ref().map(|p| Path::new(p).exists()).unwrap_or(false) {
+            // its animated clip is used: the still would never be seen
+            frames.push(file);
+            durations.push(sc.duration_sec);
+            continue;
+        }
         // A real still (local AI or free photo) replaces the procedural keyframe when available.
         let still = sc.image_path.as_ref().map(PathBuf::from).filter(|p| p.exists());
         let composed = match (&still, &ffmpeg_bin) {
-            (Some(src), Some(ff)) => {
-                crate::visuals::compose_frame(ff, src, &f16, 1920, 1080, grade).is_ok()
-                    && crate::visuals::compose_frame(ff, src, &f9, 1080, 1920, grade).is_ok()
-            }
+            (Some(src), Some(ff)) => crate::visuals::compose_frame(ff, src, &file, vw, vh, grade).is_ok(),
             _ => false,
         };
         if !composed {
-            write_scene_keyframe_png_seeded(&f16, 960, 540, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
-            write_scene_keyframe_png_seeded(&f9, 540, 960, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
+            write_scene_keyframe_png_seeded(&file, vw / 2, vh / 2, sc.bg_rgb, bot_rgb, i + 1, scenes.len(), seed)?;
         }
-        frames_16_9.push(f16);
-        frames_9_16.push(f9);
+        frames.push(file);
         durations.push(sc.duration_sec);
     }
 
-    let mp4_16_9 = out_dir.join("master_16x9.mp4");
-    let mp4_9_16 = out_dir.join("short_9x16.mp4");
+    let mp4 = out_dir.join(if wide { "master_16x9.mp4" } else { "short_9x16.mp4" });
     let thumb_png = out_dir.join("thumbnail.png");
     let srt_file = out_dir.join("captions.srt");
     // The SRT (scene level) is kept for platform uploads; the burned-in captions use ASS.
     write_srt(&srt_file, &synced_scenes)?;
     let caption_windows: Vec<(f64, f64, String)> =
         windows.iter().zip(&synced_scenes).map(|((s, e), sc)| (*s, *e, sc.narration.clone())).collect();
-    let ass16 = out_dir.join("captions_16x9.ass");
-    let ass9 = out_dir.join("captions_9x16.ass");
-    let karaoke = media_cfg.karaoke_captions
-        && crate::media::write_karaoke_ass_at(&ass16, &caption_windows, 1920, 1080, media_cfg.caption_top).is_ok()
-        && crate::media::write_karaoke_ass_at(&ass9, &caption_windows, 1080, 1920, media_cfg.caption_top).is_ok();
+    let ass = out_dir.join(format!("captions_{tag}.ass"));
+    let karaoke = media_cfg.karaoke_captions && crate::media::write_karaoke_ass_at(&ass, &caption_windows, vw, vh, media_cfg.caption_top).is_ok();
     let _ = crate::media::install_fonts(&out_dir.join("fonts"));
     if karaoke && media_cfg.brand_watermark {
         let sig = crate::motion2d::theme().signature;
-        if sig.is_empty() {
-            let brand = crate::brand::NAME;
-            let _ = crate::media::append_watermark(&ass16, brand, 1920, 1080);
-            let _ = crate::media::append_watermark(&ass9, brand, 1080, 1920);
-        } else {
-            // style bible: "@usuario" signature in the bottom 10 % of the frame
-            let _ = crate::media::append_signature(&ass16, &sig, 1920, 1080);
-            let _ = crate::media::append_signature(&ass9, &sig, 1080, 1920);
-        }
+        // style bible: "@usuario" signature in the bottom 10 % of the frame
+        let _ = if sig.is_empty() { crate::media::append_watermark(&ass, &crate::brand::name(), vw, vh) } else { crate::media::append_signature(&ass, &sig, vw, vh) };
     }
     let thumb_ass = out_dir.join("thumbnail.ass");
     let thumb_text = media_cfg.thumbnail_text && crate::media::write_thumbnail_ass(&thumb_ass, title, 1280, 720).is_ok();
@@ -1090,30 +1083,25 @@ fn render_project_media(
     if let Some(ffmpeg_bin) = &ffmpeg_bin {
         let music_arg = music.as_deref().map(|m| (m, media_cfg.music_volume));
         let seg_dir = out_dir.join("segments");
-        let opts16 = MotionOptions {
-            captions_ass: karaoke.then_some(ass16.as_path()),
+        let opts = MotionOptions {
+            captions_ass: karaoke.then_some(ass.as_path()),
             music: music_arg,
             thumbnail: thumb_text.then_some((thumb_ass.as_path(), thumb_png.as_path())),
         };
-        let opts9 = MotionOptions { captions_ass: karaoke.then_some(ass9.as_path()), music: music_arg, thumbnail: None };
-        let ok16 = assemble_motion_mp4(ffmpeg_bin, &seg_dir, "16x9", &frames_16_9, &synced_scenes, &audio_wav, &srt_file, &mp4_16_9, 1920, 1080, hw_encoders, &opts16);
-        let ok9 = assemble_motion_mp4(ffmpeg_bin, &seg_dir, "9x16", &frames_9_16, &synced_scenes, &audio_wav, &srt_file, &mp4_9_16, 1080, 1920, hw_encoders, &opts9);
+        let ok = assemble_motion_mp4(ffmpeg_bin, &seg_dir, tag, &frames, &synced_scenes, &audio_wav, &srt_file, &mp4, vw, vh, hw_encoders, &opts);
         thumb_done = thumb_text && thumb_png.exists();
         let _ = std::fs::remove_dir_all(&seg_dir);
-        let ok16 = ok16 || assemble_mp4_with_ffmpeg(ffmpeg_bin, &frames_16_9, &durations, &audio_wav, &srt_file, &mp4_16_9, 1280, 720, hw_encoders)?;
-        let ok9 = ok9 || assemble_mp4_with_ffmpeg(ffmpeg_bin, &frames_9_16, &durations, &audio_wav, &srt_file, &mp4_9_16, 720, 1280, hw_encoders)?;
-        used_ffmpeg = ok16 && ok9;
+        used_ffmpeg = ok || (frames.iter().all(|f| f.exists()) && assemble_mp4_with_ffmpeg(ffmpeg_bin, &frames, &durations, &audio_wav, &srt_file, &mp4, vw * 2 / 3, vh * 2 / 3, hw_encoders)?);
     }
 
     if !used_ffmpeg {
-        let _ = write_playable_mp4(&mp4_16_9, 320, 176, 12, 2, scenes[0].bg_rgb)?;
-        let _ = write_playable_mp4(&mp4_9_16, 176, 320, 12, 2, bot_rgb)?;
+        let _ = write_playable_mp4(&mp4, if wide { 320 } else { 176 }, if wide { 176 } else { 320 }, 12, 2, scenes[0].bg_rgb)?;
     }
     if !thumb_done {
         write_scene_keyframe_png_seeded(&thumb_png, 1280, 720, scenes[0].bg_rgb, bot_rgb, 1, scenes.len(), seed)?;
     }
 
-    Ok((mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, synced_scenes, windows))
+    Ok((mp4, thumb_png, srt_file, audio_wav, audio_report, synced_scenes, windows))
 }
 
 fn palette_for_seed(seed: u64) -> [[u8; 3]; 4] {
@@ -1182,10 +1170,10 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
     } else {
         // Dynamic unique script synthesized specifically around ANY custom title provided by owner/agent
         [
-            (if es { format!("Hoy en Vórtica descubrimos el secreto científico detrás de: {title}.") } else { format!("Today on Vórtica we uncover the hidden science behind: {title}.") }, "slow_push_in", 5.0),
+            (if es { format!("Hoy descubrimos el secreto detrás de: {title}.") } else { format!("Today we uncover the hidden story behind: {title}.") }, "slow_push_in", 5.0),
             (if es { format!("Aunque a simple vista parece cotidiano, {title} obedece a fuerzas invisibles que transforman energía en patrones exactos.") } else { format!("Though it looks ordinary, {title} is driven by invisible forces shaping precise patterns.") }, "pan_right_parallax", 7.0),
             (if es { format!("Cuando observamos {title} en cámara lenta y escala microscópica, aparece un mecanismo sorprendente que casi nadie nota.") } else { format!("Inspecting {title} at microscopic scale reveals a counterintuitive mechanism.") }, "orbit_3d", 7.0),
-            (if es { format!("Comprender {title} no solo despierta curiosidad: impulsa nuevas tecnologías que usamos cada día. Síguenos en Vórtica.") } else { format!("Understanding {title} inspires real-world engineering every day. Follow Vórtica.") }, "pull_out_reveal", 6.0),
+            (if es { format!("Comprender {title} no solo despierta curiosidad: impulsa nuevas tecnologías que usamos cada día.") } else { format!("Understanding {title} inspires real-world engineering every day.") }, "pull_out_reveal", 6.0),
         ]
     };
 
@@ -1197,7 +1185,7 @@ fn build_unique_fallback_scenes(title: &str, engine: &str, language: &str) -> Ve
             engine: engine.to_string(),
             duration_sec: dur,
             narration,
-            visual_prompt: format!("Vórtica visual scene {} for {}", i + 1, title),
+            visual_prompt: format!("Visual scene {} for {}", i + 1, title),
             camera_motion: motion.into(),
             bg_rgb: pal[i % 4],
             clip_path: None,
@@ -2122,6 +2110,14 @@ pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str
     notes
 }
 
+/// Same, in the shape and with the skill the calendar decided.
+#[allow(clippy::too_many_arguments)]
+pub async fn produce_for(db: &DbPool, ws: &Path, title: &str, pillar: &str, notes: Option<&str>, wide: bool, skill: &str) -> Result<ProductionProject> {
+    let _shape = crate::canvas::Wide::start(wide);
+    crate::skills::choose_next(skill);
+    run_full_production(db, ws, title, pillar, "es", notes).await
+}
+
 /// Full production for one episode: writers' room -> Kling clips -> render (off the async
 /// runtime) -> optional Gemini thumbnail. Used by the API and the autonomous loop.
 pub async fn run_full_production(
@@ -2140,7 +2136,11 @@ pub async fn run_full_production(
     crate::tuning::load(db);
     UNHURRIED.store(crate::media::get_config(db).tts_engine == "clone", std::sync::atomic::Ordering::Relaxed);
     if let Some(sk) = turn.as_ref().filter(|s| s.is_sketch()) {
-        return crate::sketch::produce(db, workspace_dir, sk, title, pillar, strategy_notes).await;
+        return crate::comedy::produce(db, workspace_dir, sk, title, pillar, strategy_notes).await;
+    }
+    if crate::canvas::is_wide() {
+        let sk = turn.ok_or_else(|| anyhow::anyhow!("Activa una skill para hacer videos largos"))?;
+        return crate::longform::produce(db, workspace_dir, &sk, title, pillar, strategy_notes).await;
     }
     let hw = crate::hardware::detect_hardware(Some(db))?;
     let engine = select_production_engine(&hw);
@@ -2153,7 +2153,7 @@ pub async fn run_full_production(
     // Every episode gets its own look: drawing style, protagonist, world, palette, type, captions.
     crate::operation::stage("Dirección de arte", "El director creativo inventa un mundo nuevo para este video");
     let has_images = crate::visuals::can_illustrate(db, workspace_dir);
-    let mut look = crate::art_direction::design(db, workspace_dir, title, &format!("@{}", crate::brand::HANDLE), has_images).await;
+    let mut look = crate::art_direction::design(db, workspace_dir, title, &format!("@{}", crate::brand::handle()), has_images).await;
     crate::motion2d::set_theme(Some(look.theme.clone()));
     crate::operation::checkpoint()?;
     crate::operation::stage("Guion", "Guionista y crítico escribiendo");
@@ -2282,13 +2282,13 @@ pub fn produce_episode_recorded(
     let hook_words = scenes[0].narration.split_whitespace().count();
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
-    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, synced, windows) =
+    let (mp4, thumb_png, srt_file, audio_wav, audio_report, synced, windows) =
         render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &media_cfg, crate::visuals::get_config(db).brand_grade, voice)?;
     // the storyboard keeps the real (voice-synced) durations
     let scenes = synced;
 
     let script = serde_json::json!({
-        "brand": "Vórtica",
+        "brand": crate::brand::name(),
         "title": title,
         "pillar": pillar,
         "language": language,
@@ -2314,9 +2314,9 @@ pub fn produce_episode_recorded(
         "schema_version": "1.0.0",
         "project_id": project_id,
         "version": 1,
-        "aspect_ratio": "16:9",
-        "width": 1920,
-        "height": 1080,
+        "aspect_ratio": crate::canvas::name(),
+        "width": crate::canvas::dims().0,
+        "height": crate::canvas::dims().1,
         "fps": 30,
         "audio_master_lufs": -14.0,
         "audio_mix_report": audio_report,
@@ -2339,8 +2339,8 @@ pub fn produce_episode_recorded(
         script,
         storyboard: scenes,
         timeline,
-        video_16_9_path: Some(mp4_16_9.to_string_lossy().to_string()),
-        video_9_16_path: Some(mp4_9_16.to_string_lossy().to_string()),
+        video_16_9_path: crate::canvas::is_wide().then(|| mp4.to_string_lossy().to_string()),
+        video_9_16_path: (!crate::canvas::is_wide()).then(|| mp4.to_string_lossy().to_string()),
         thumbnail_path: Some(thumb_png.to_string_lossy().to_string()),
         subtitle_path: Some(srt_file.to_string_lossy().to_string()),
         audio_path: Some(audio_wav.to_string_lossy().to_string()),
@@ -2368,13 +2368,18 @@ pub fn produce_episode_recorded(
     Ok(project)
 }
 
+/// Made for a wide screen (YouTube) and not for a phone.
+pub fn is_wide_project(p: &ProductionProject) -> bool {
+    p.video_16_9_path.is_some() && p.video_9_16_path.is_none()
+}
+
 pub fn rerender_project(
     db: &DbPool,
     workspace_dir: &Path,
     project_id: &str,
     updated_scenes: Vec<SceneSpec>,
 ) -> Result<ProductionProject> {
-    rerender_with(db, workspace_dir, project_id, updated_scenes, None)
+    rerender_with(db, workspace_dir, project_id, updated_scenes, None, None)
 }
 
 /// Same, with the scenes and the voice already made (sketches perform their dialogue again).
@@ -2384,6 +2389,7 @@ pub fn rerender_with(
     project_id: &str,
     updated_scenes: Vec<SceneSpec>,
     ready: Option<VoiceTake>,
+    music: Option<PathBuf>,
 ) -> Result<ProductionProject> {
     let existing = list_projects(db)?
         .into_iter()
@@ -2394,12 +2400,15 @@ pub fn rerender_with(
     let look: Option<crate::art_direction::Look> = existing.script.get("look").and_then(|l| serde_json::from_value(l.clone()).ok());
     crate::motion2d::set_theme(look.map(|l| l.theme));
 
+    // in the shape it was made
+    let _shape = crate::canvas::Wide::start(is_wide_project(&existing));
     crate::tuning::load(db);
     let mut media_cfg = media_for_episode(db);
     let mut updated_scenes = updated_scenes;
     let take = match ready {
         Some(t) => {
-            media_cfg.music_enabled = false;
+            media_cfg.music_enabled = music.is_some();
+            media_cfg.music_file = music;
             t
         }
         None => {
@@ -2415,7 +2424,7 @@ pub fn rerender_with(
     let hw_encoders = crate::hardware::detect_hardware(Some(db))
         .map(|h| h.video_hw_encode)
         .unwrap_or_default();
-    let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, updated_scenes, windows) =
+    let (mp4, thumb_png, srt_file, audio_wav, audio_report, updated_scenes, windows) =
         render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &media_cfg, crate::visuals::get_config(db).brand_grade, Some(take))?;
 
     let mut timeline = existing.timeline.clone();
@@ -2436,8 +2445,8 @@ pub fn rerender_with(
             params![
                 serde_json::to_string(&updated_scenes)?,
                 serde_json::to_string(&timeline)?,
-                mp4_16_9.to_string_lossy().to_string(),
-                mp4_9_16.to_string_lossy().to_string(),
+                crate::canvas::is_wide().then(|| mp4.to_string_lossy().to_string()),
+                (!crate::canvas::is_wide()).then(|| mp4.to_string_lossy().to_string()),
                 thumb_png.to_string_lossy().to_string(),
                 srt_file.to_string_lossy().to_string(),
                 audio_wav.to_string_lossy().to_string(),

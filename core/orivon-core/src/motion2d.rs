@@ -1381,11 +1381,15 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
     let fonts = fonts()?;
     let th = theme();
     let mut pix = Pixmap::new(W, H).context("pixmap")?;
+    // the wide video asks for the card alone, on nothing
+    let card_only = CARD_ONLY.with(|c| c.get());
     // one background per episode (same pattern in every scene), so scenes feel like one place
-    background(&mut pix, t, 7);
+    if !card_only {
+        background(&mut pix, t, 7);
+    }
     // the panel keeps its place and tilt during the whole episode
     let st = stage(&th.composition, &th.surface, th.bg[0][0] as u64 + th.card[1] as u64);
-    let has_pic = !shots.is_empty();
+    let has_pic = card_only || !shots.is_empty();
     // the poster composition writes the headline in its own band on top: the card must not repeat it
     let mut poster_scene = scene.clone();
     let banner = has_pic && th.composition == "poster" && !scene.headline.is_empty();
@@ -1397,7 +1401,7 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
     } else {
         full_scene
     };
-    if has_pic {
+    if has_pic && !card_only {
         let tune = crate::tuning::current();
         let (motion, soft) = (tune.motion as f32, tune.transition as f32);
         let (cuts, each) = shot_plan(dur, shots.len());
@@ -1723,6 +1727,175 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
     Ok(pix)
 }
 
+/// Big title of an episode with its small line on top, centred at `y` (part of the height).
+pub(crate) fn title_text(pix: &mut Pixmap, kicker: &str, title: &str, y: f32, k: f32, novel: bool) -> Result<()> {
+    let bytes = typeface(if novel { "alfa" } else { "titan" }).map(|t| t.0).context("letra")?;
+    let f = FontRef::try_from_slice(bytes)?;
+    let small = fonts()?;
+    let (w, h) = (pix.width() as f32, pix.height() as f32);
+    let max = w * 0.86;
+    let base = if w > h { 150.0 } else { 128.0 } * (0.86 + 0.14 * k);
+    let size = fit(&f, base, title, max, 3);
+    let lines = wrap(&f, size, title, max);
+    let top = h * y - lines.len().min(3) as f32 * size * 0.55;
+    with_abs_layer(pix, (w / 2.0, h * y), |c| {
+        c.alpha = k;
+        let d = size * 0.06;
+        for (n, l) in lines.iter().take(3).enumerate() {
+            let x = w / 2.0 - text_width(&f, size, l) / 2.0;
+            let yy = top + (n as f32 + 0.8) * size * 1.08;
+            for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (-d, -d), (d, -d), (-d, d), (d, d), (0.0, d * 1.6), (0.0, d * 2.6)] {
+                draw_line(c, &f, size, x + dx, yy + dy, l, Rgb(18, 16, 34));
+            }
+            draw_line(c, &f, size, x, yy, l, if novel { Rgb(255, 226, 150) } else { Rgb(255, 255, 255) });
+        }
+        if !kicker.is_empty() {
+            let z = size.min(110.0) * 0.44;
+            let kw = text_width(&small.xb, z, kicker);
+            let yy = top - z * 0.75;
+            c.fill(&rrect(w / 2.0 - kw / 2.0 - z * 0.7, yy - z * 1.05, kw + z * 1.4, z * 1.55, z * 0.78), paint_solid(if novel { Rgb(170, 32, 66) } else { Rgb(255, 180, 0) }, 1.0));
+            draw_line(c, &small.xb, z, w / 2.0 - kw / 2.0, yy, kicker, if novel { Rgb(255, 255, 255) } else { Rgb(23, 26, 61) });
+        }
+    });
+    Ok(())
+}
+
+/// Place or moment of a scene, bottom left, for a couple of seconds.
+pub(crate) fn corner_text(pix: &mut Pixmap, text: &str, k: f32) -> Result<()> {
+    let f = fonts()?;
+    let (w, h) = (pix.width() as f32, pix.height() as f32);
+    let z = 44.0;
+    let (x, y) = (w * 0.05, if w > h { h * 0.12 } else { h * 0.22 });
+    with_abs_layer(pix, (x, y), |c| {
+        c.alpha = k;
+        let tw = text_width(&f.xb, z, text);
+        c.fill(&rrect(x - 26.0 - (1.0 - k) * 60.0, y - z, tw + 52.0, z * 1.5, 14.0), paint_solid(Rgb(23, 26, 61), 0.86));
+        c.fill(&rrect(x - 26.0 - (1.0 - k) * 60.0, y - z, 10.0, z * 1.5, 5.0), paint_solid(Rgb(255, 180, 0), 1.0));
+        draw_line(c, &f.xb, z, x - (1.0 - k) * 60.0, y, text, Rgb(255, 255, 255));
+    });
+    Ok(())
+}
+
+/// Thumbnail (1280×720) from a picture of the video: cropped, darkened on the left, huge words.
+pub fn picture_thumbnail(img: &Path, words: &str, out: &Path) -> Result<()> {
+    let pic = trim_margin(Pixmap::load_png(img)?);
+    let mut pix = Pixmap::new(1280, 720).context("pixmap")?;
+    let k = (1280.0 / pic.width() as f32).max(720.0 / pic.height() as f32) * 1.06;
+    let q = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+    pix.draw_pixmap(0, 0, pic.as_ref(), &q, Transform::from_row(k, 0.0, 0.0, k, (1280.0 - pic.width() as f32 * k) * 0.5, (720.0 - pic.height() as f32 * k) * 0.4), None);
+    let mut p = Paint::default();
+    let c = |a: u8| Color::from_rgba8(12, 12, 34, a);
+    if let (Some(g), Some(r)) = (LinearGradient::new(Point::from_xy(0.0, 0.0), Point::from_xy(860.0, 0.0), vec![GradientStop::new(0.0, c(200)), GradientStop::new(1.0, c(0))], SpreadMode::Pad, Transform::identity()), Rect::from_xywh(0.0, 0.0, 1280.0, 720.0)) {
+        p.shader = g;
+        pix.fill_rect(r, &p, Transform::identity(), None);
+    }
+    thumb_text(&mut pix, words, "")?;
+    pix.save_png(out)?;
+    Ok(())
+}
+
+/// Text of a thumbnail (1280×720): huge words on the left, chapter tag on top.
+pub(crate) fn thumb_text(pix: &mut Pixmap, words: &str, tag: &str) -> Result<()> {
+    let f = FontRef::try_from_slice(typeface("titan").context("letra")?.0)?;
+    let small = fonts()?;
+    let text = words.to_uppercase();
+    let size = fit(&f, 176.0, &text, 640.0, 3);
+    let lines = wrap(&f, size, &text, 640.0);
+    let n = lines.len().min(3) as f32;
+    let top = 380.0 - n * size * 0.52;
+    with_abs_layer(pix, (360.0, 360.0), |c| {
+        let d = size * 0.075;
+        for (i, l) in lines.iter().take(3).enumerate() {
+            let y = top + (i as f32 + 0.82) * size * 1.02;
+            for a in 0..12 {
+                let r = a as f32 * std::f32::consts::TAU / 12.0;
+                draw_line(c, &f, size, 44.0 + d * r.cos(), y + d * r.sin(), l, Rgb(18, 16, 34));
+            }
+            draw_line(c, &f, size, 44.0, y + d * 1.5, l, Rgb(18, 16, 34));
+            draw_line(c, &f, size, 44.0, y, l, if i % 2 == 0 { Rgb(255, 255, 255) } else { Rgb(255, 206, 40) });
+        }
+        if !tag.is_empty() {
+            let tw = text_width(&small.xb, 46.0, tag);
+            c.fill(&rrect(40.0, 34.0, tw + 48.0, 72.0, 18.0), paint_solid(Rgb(255, 90, 95), 1.0));
+            draw_line(c, &small.xb, 46.0, 64.0, 86.0, tag, Rgb(255, 255, 255));
+        }
+    });
+    Ok(())
+}
+
+thread_local! {
+    static CARD_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// One frame of a wide (1920×1080) scene: the picture fills the screen and the card, when it says
+/// something, stands on the right. The "chapter" layout is a title over the picture.
+pub fn render_wide(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: &[Pixmap], before: Option<&Before>) -> Result<Pixmap> {
+    let (w, h) = (1920u32, 1080u32);
+    let mut pix = Pixmap::new(w, h).context("pixmap")?;
+    let ink = theme().bg[0];
+    pix.fill(Color::from_rgba8(ink[0], ink[1], ink[2], 255));
+    let st = Stage { pic: (0.0, 0.0, w as f32, h as f32), tilt: 0.0, widget_bottom: 0.0, widget_max_h: 0.0, headline: None };
+    if !shots.is_empty() {
+        let tune = crate::tuning::current();
+        let (motion, soft) = ((tune.motion as f32).max(0.35), tune.transition as f32);
+        let (cuts, each) = shot_plan(dur, shots.len());
+        let n = ((t / each) as usize).min(cuts - 1);
+        let inside = t - n as f32 * each;
+        let k = if soft > 0.02 { smooth(inside / soft.min(each * 0.6)) } else { 1.0 };
+        if k < 1.0 {
+            if n > 0 {
+                draw_picture(&mut pix, &shots[n - 1], &st, t, seed, shot_zoom(n - 1, each, each, motion), 1.0);
+            } else if let Some(b) = before {
+                draw_picture(&mut pix, b.img, &st, t, seed, b.zoom, 1.0);
+            }
+        }
+        let first = n == 0 && before.is_none();
+        draw_picture(&mut pix, &shots[n], &st, t, seed, shot_zoom(n, inside, each, motion), if first { 1.0 } else { k });
+    }
+    let dim = |pix: &mut Pixmap, x: f32, y: f32, ww: f32, hh: f32, a: f32, b: f32, side: bool| {
+        let c = |a: f32| Color::from_rgba8(ink[0] / 2, ink[1] / 2, ink[2] / 2, (a.clamp(0.0, 1.0) * 255.0) as u8);
+        let end = if side { Point::from_xy(x + ww, y) } else { Point::from_xy(x, y + hh) };
+        let mut p = Paint::default();
+        if let (Some(g), Some(r)) = (LinearGradient::new(Point::from_xy(x, y), end, vec![GradientStop::new(0.0, c(a)), GradientStop::new(1.0, c(b))], SpreadMode::Pad, Transform::identity()), Rect::from_xywh(x, y, ww, hh)) {
+            p.shader = g;
+            pix.fill_rect(r, &p, Transform::identity(), None);
+        }
+    };
+    if scene.layout == "chapter" {
+        // number and title of a part, over its own picture
+        let f = fonts()?;
+        let k = smooth(t / 0.35);
+        dim(&mut pix, 0.0, 0.0, w as f32, h as f32, 0.62 * k, 0.62 * k, false);
+        let size = fit(&f.xb, 118.0, &scene.headline, 1500.0, 2);
+        let lines = wrap(&f.xb, size, &scene.headline, 1500.0);
+        let top = 540.0 - lines.len().min(2) as f32 * size * 0.6 + if scene.badge.is_empty() { 0.0 } else { 70.0 };
+        with_abs_layer(&mut pix, (960.0, 540.0), |c| {
+            c.alpha = k;
+            if !scene.badge.is_empty() {
+                badge_circle(c, &f.xb, 960.0, top - 120.0, 92.0, &scene.badge);
+            }
+            poster_text(c, &f.xb, size, 960.0, top + (1.0 - k) * 40.0, 1500.0, &scene.headline, &scene.highlight, true);
+        });
+        return Ok(pix);
+    }
+    // the subtitles live at the bottom
+    dim(&mut pix, 0.0, 780.0, w as f32, 300.0, 0.0, 0.58, false);
+    let says = scene.has_text() || (scene.layout == "stamp" && !scene.headline.is_empty());
+    if says && scene.layout != "character" {
+        let mut card = scene.clone();
+        card.progress.clear();
+        dim(&mut pix, 1080.0, 0.0, 840.0, h as f32, 0.0, 0.50 * smooth(t / 0.4), true);
+        CARD_ONLY.with(|c| c.set(true));
+        let layer = render_frame_after(&card, t, dur, seed, &[], None);
+        CARD_ONLY.with(|c| c.set(false));
+        let z = 0.60f32;
+        let q = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+        // the widget of the vertical card ends at y = 1670: here it ends above the subtitles
+        pix.draw_pixmap(0, 0, layer?.as_ref(), &q, Transform::from_row(z, 0.0, 0.0, z, w as f32 - 1080.0 * z - 40.0, 800.0 - 1670.0 * z), None);
+    }
+    Ok(pix)
+}
+
 /// List progress (1/4…) in the top-right corner, under the captions.
 fn progress_chip(pix: &mut Pixmap, fonts: &Fonts, scene: &CardScene) {
     if scene.progress.is_empty() || scene.layout == "list" {
@@ -1750,6 +1923,9 @@ pub fn render_scene_clip_after(ffmpeg: &Path, scene: &CardScene, dur: f32, seed:
     let shots: Vec<Pixmap> = illustrations.iter().filter_map(load).collect();
     let previous = before.and_then(|(p, d, n)| load(&p).map(|i| (i, last_zoom(d, n))));
     let before = previous.as_ref().map(|(img, zoom)| Before { img, zoom: *zoom });
+    if crate::canvas::is_wide() {
+        return encode_frames(ffmpeg, dur, out, |t| render_wide(scene, t, dur, seed, &shots, before.as_ref()));
+    }
     encode_frames(ffmpeg, dur, out, |t| render_frame_after(scene, t, dur, seed, &shots, before.as_ref()))
 }
 
@@ -1760,7 +1936,7 @@ pub fn encode_frames(ffmpeg: &Path, dur: f32, out: &Path, mut frame: impl FnMut(
         std::fs::create_dir_all(parent)?;
     }
     let mut child = crate::hardware::quiet_cmd(ffmpeg)
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{W}x{H}"), "-framerate", &FPS.to_string(), "-i", "-"])
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &{ let (w, h) = crate::canvas::dims(); format!("{w}x{h}") }, "-framerate", &FPS.to_string(), "-i", "-"])
         .args(["-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart"])
         .arg(out)
         .stdin(std::process::Stdio::piped())

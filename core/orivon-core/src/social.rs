@@ -37,15 +37,15 @@ pub struct OnboardingChecklist {
 
 pub fn generate_vektorlab_onboarding() -> OnboardingChecklist {
     OnboardingChecklist {
-        brand_name: "Vórtica".into(),
+        brand_name: crate::brand::name(),
         country: "CR (Costa Rica)".into(),
         candidate_handles: vec![
-            "@vortica".into(),
-            "@vortica.ciencia".into(),
-            "@vorticatv".into(),
+            format!("@{}", crate::brand::handle()),
+            format!("@{}.tv", crate::brand::handle()),
+            format!("@{}oficial", crate::brand::handle()),
         ],
-        bio_en: "What moves the world without you seeing it. Visual science in under a minute.".into(),
-        bio_es: "Lo que gira sin que lo veas: la ciencia que mueve el mundo, explicada en menos de un minuto.".into(),
+        bio_en: "Life, but animated. Sketches, novels and curious things, made in Costa Rica.".into(),
+        bio_es: "La vida, pero animada. Sketches, novelas y curiosidades hechas en Costa Rica 🇨🇷 Video nuevo todos los días.".into(),
         human_required_steps: vec![
             "Ingresar correo dedicado del proyecto y verificar código OTP".into(),
             "Completar CAPTCHA / verificación telefónica de la plataforma (Costa Rica +506)".into(),
@@ -57,11 +57,12 @@ pub fn generate_vektorlab_onboarding() -> OnboardingChecklist {
 
 pub fn seed_social_matrix(db: &DbPool) -> Result<()> {
     let now = Utc::now().to_rfc3339();
+    let (at, page) = (format!("@{}", crate::brand::handle()), crate::brand::name());
     let rows = [
-        ("youtube", "@vortica", serde_json::json!(["youtube.upload", "yt-analytics.readonly", "youtube.force-ssl"]), "oauth_client_not_configured", "10,000 unidades de cuota/día"),
-        ("tiktok", "@vortica", serde_json::json!(["video.publish", "video.upload", "user.info.basic"]), "tiktok_audit_required", "Lectura/respuesta de comentarios restringida en API pública"),
-        ("facebook", "Vórtica", serde_json::json!(["pages_manage_posts", "pages_read_engagement", "read_insights"]), "meta_app_review_required", "200 llamadas/hora por token"),
-        ("instagram", "@vortica.ciencia", serde_json::json!(["instagram_content_publish", "instagram_manage_comments", "instagram_manage_insights"]), "meta_professional_account_required", "25 publicaciones API / 24h"),
+        ("youtube", at.as_str(), serde_json::json!(["youtube.upload", "yt-analytics.readonly", "youtube.force-ssl"]), "oauth_client_not_configured", "10,000 unidades de cuota/día"),
+        ("tiktok", at.as_str(), serde_json::json!(["video.publish", "video.upload", "user.info.basic"]), "tiktok_audit_required", "Lectura/respuesta de comentarios restringida en API pública"),
+        ("facebook", page.as_str(), serde_json::json!(["pages_manage_posts", "pages_read_engagement", "read_insights"]), "meta_app_review_required", "200 llamadas/hora por token"),
+        ("instagram", at.as_str(), serde_json::json!(["instagram_content_publish", "instagram_manage_comments", "instagram_manage_insights"]), "meta_professional_account_required", "25 publicaciones API / 24h"),
     ];
     let conn = db.lock().unwrap();
     for (plat, handle, perms, audit, rate) in rows {
@@ -151,7 +152,7 @@ pub fn triage_comment(raw_comment: &str) -> CommentTriageResult {
             category: "faq_or_curiosity".into(),
             risk_level: "low".into(),
             escalate_to_owner: false,
-            suggested_reply: Some("Great question! In this Vórtica breakdown we focus on the underlying physical mechanism—let us know which phenomenon you want visualized next.".into()),
+            suggested_reply: Some("Great question! Tell us what you would like to see animated next.".into()),
         };
     }
 
@@ -160,7 +161,7 @@ pub fn triage_comment(raw_comment: &str) -> CommentTriageResult {
         category: "general_feedback".into(),
         risk_level: "low".into(),
         escalate_to_owner: false,
-        suggested_reply: Some("Thanks for watching Vórtica!".into()),
+        suggested_reply: Some("Thanks for watching!".into()),
     }
 }
 

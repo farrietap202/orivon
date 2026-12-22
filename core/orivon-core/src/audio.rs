@@ -407,11 +407,13 @@ pub struct SpokenLine {
     pub own_voice: bool,
     /// Small synthetic sound at the start of a silence: grillos | boing | "" (none).
     pub sfx: String,
+    /// Character that speaks with the owner's voice transformed (see voiceclone::RECIPES).
+    pub voice: String,
 }
 
 impl SpokenLine {
     pub fn new(text: &str, gap_after: f64) -> Self {
-        Self { text: text.into(), gap_after, pitch: 1.0, exaggeration: 0.5, piper_voice: String::new(), own_voice: true, sfx: String::new() }
+        Self { text: text.into(), gap_after, pitch: 1.0, exaggeration: 0.5, piper_voice: String::new(), own_voice: true, sfx: String::new(), voice: String::new() }
     }
 }
 
@@ -511,15 +513,14 @@ pub fn synthesize_lines(
     let spoken: Vec<String> = lines.iter().map(|l| if l.text.trim().is_empty() { String::new() } else { crate::speech::speakable(&l.text, lang) }).collect();
     // The owner's cloned voice, only while it is switched on: one batch run (model loaded once).
     let mut cloned: Option<Vec<PathBuf>> = None;
-    // a character with another voice needs that voice installed; otherwise it is the owner's, higher
-    let by_clone = |l: &SpokenLine| l.own_voice || !use_piper || installed(&l.piper_voice).is_none();
-    if cfg.tts_engine == "clone" && lines.iter().any(|l| by_clone(l) && !l.text.trim().is_empty()) {
+    // with the owner's voice on, every character is the owner transformed: nobody else speaks
+    if cfg.tts_engine == "clone" && lines.iter().any(|l| !l.text.trim().is_empty()) {
         let files: Vec<PathBuf> = (0..lines.len()).map(|i| workspace_dir.join(format!("tmp_clone_{run}_{i}.wav"))).collect();
         let items: Vec<crate::voiceclone::Line> = spoken
             .iter()
             .enumerate()
-            .filter(|(i, t)| !t.trim().is_empty() && by_clone(&lines[*i]))
-            .map(|(i, t)| crate::voiceclone::Line { text: t.clone(), out: files[i].clone(), exaggeration: lines[i].exaggeration })
+            .filter(|(_, t)| !t.trim().is_empty())
+            .map(|(i, t)| crate::voiceclone::Line { text: t.clone(), out: files[i].clone(), exaggeration: lines[i].exaggeration, voice: lines[i].voice.clone() })
             .collect();
         match crate::voiceclone::synthesize(workspace_dir, &items, lang) {
             Ok(()) => cloned = Some(files),
@@ -552,9 +553,7 @@ pub fn synthesize_lines(
         let mut speed = 1.0;
         let mut pitch = l.pitch;
         let ok_engine = if let Some(files) = cloned.as_ref().filter(|f| f[i].exists()) {
-            if !l.own_voice {
-                pitch *= 1.5; // meant for a voice that is not installed
-            }
+            pitch = 1.0; // the character is already in the recording the engine imitates
             let _ = std::fs::rename(&files[i], &tmp);
             speed = tempo;
             Some("clone:owner".to_string())

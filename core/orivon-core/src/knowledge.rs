@@ -769,6 +769,26 @@ pub fn similar_strong_examples(db: &DbPool, topic: &str, n: usize) -> Vec<Script
 }
 
 /// Text block appended to agent prompts. Empty when there is nothing learned yet.
+/// What the owner asked for and what the auditors proved, short, for the writers' rooms.
+pub fn owner_rules(db: &DbPool) -> String {
+    let rules: Vec<String> = playbook(db, false)
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| (r.origin.starts_with("owner") || usable_rule(&r.rule)) && !["visual", "images", "text"].contains(&r.area.as_str()))
+        .take(6)
+        .map(|r| format!("- {}", r.rule))
+        .collect();
+    let notes: Vec<String> = recent_owner_notes(db, 5).into_iter().map(|(t, s, n)| format!("- «{t}» ({s}★): {n}")).collect();
+    let mut out = String::new();
+    if !rules.is_empty() {
+        out.push_str(&format!("\nAPRENDIDO POR LA CASA:\n{}\n", rules.join("\n")));
+    }
+    if !notes.is_empty() {
+        out.push_str(&format!("\nLO QUE HA DICHO EL DUEÑO (manda sobre lo demás):\n{}\n", notes.join("\n")));
+    }
+    out
+}
+
 pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
     let cfg = get_config(db);
     // The editorial charter defines the channel: always present.

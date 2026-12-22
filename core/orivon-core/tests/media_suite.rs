@@ -55,7 +55,7 @@ fn test_brand_watermark_is_added_to_captions() {
     let dir = tempfile::TempDir::new().unwrap();
     let p = dir.path().join("c.ass");
     media::write_karaoke_ass(&p, &[(0.0, 2.0, "Hola mundo".into())], 1080, 1920).unwrap();
-    media::append_watermark(&p, orivon_core::brand::NAME, 1080, 1920).unwrap();
+    media::append_watermark(&p, &orivon_core::brand::name(), 1080, 1920).unwrap();
     let ass = std::fs::read_to_string(&p).unwrap();
     assert!(ass.contains("Style: Brand,"));
     assert!(ass.lines().any(|l| l.starts_with("Dialogue: 1,") && l.ends_with("VÓRTICA")), "{ass}");
