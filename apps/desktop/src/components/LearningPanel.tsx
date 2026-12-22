@@ -57,7 +57,8 @@ export function LearningPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (ms
     reverted: [tr('deshecho', 'undone'), '#ef4444'],
     requested: [tr('espera un segundo aviso', 'waiting for a second opinion'), 'var(--muted)'],
   };
-  const groups = Array.from(new Set(d.episodes.map((e) => e.skill || '—')));
+  const SIN = tr('Antes de las skills', 'Before the skills');
+  const groups = Array.from(new Set(d.episodes.map((e) => e.skill || SIN)));
   const mean = (v: Episode[]) => (v.length ? v.reduce((a, e) => a + e.score, 0) / v.length : null);
 
   return (
@@ -68,7 +69,7 @@ export function LearningPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (ms
           <div style={{ fontSize: 13, color: 'var(--muted)' }}>{tr('Aún no hay videos auditados.', 'No audited videos yet.')}</div>
         ) : (
           groups.map((g) => {
-            const eps = d.episodes.filter((e) => (e.skill || '—') === g);
+            const eps = d.episodes.filter((e) => (e.skill || SIN) === g);
             const last = mean(eps.slice(-5));
             const prev = eps.length > 5 ? mean(eps.slice(-10, -5)) : null;
             const diff = last != null && prev != null ? last - prev : null;

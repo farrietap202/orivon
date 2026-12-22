@@ -605,10 +605,15 @@ pub struct AuditReport {
     pub results: Vec<AuditResult>,
 }
 
+/// Small vision models sometimes slip letters of other alphabets into a Spanish sentence.
+pub(crate) fn latin(s: &str) -> String {
+    s.chars().filter(|c| (*c as u32) < 0x250 || matches!(*c as u32, 0x2010..=0x2026 | 0x20AC | 0x2190..=0x2193 | 0x2264 | 0x2265)).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn strs(v: &Value, k: &str, max: usize) -> Vec<String> {
     v.get(k)
         .and_then(|a| a.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| s.len() > 3).take(max).collect())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(latin)).filter(|s| s.len() > 3).take(max).collect())
         .unwrap_or_default()
 }
 
@@ -685,11 +690,20 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
         (m, f)
     })
     .await?;
+    // the music hides the silences of the voice from the detector: the real pauses are known
+    let mut metrics = metrics;
+    let spoken: Vec<(f64, f64)> = serde_json::from_value(project.timeline.get("voice_windows").cloned().unwrap_or_default()).unwrap_or_default();
+    if spoken.len() > 1 && metrics.duration > 0.0 {
+        let n = spoken.windows(2).filter(|w| w[1].0 - w[0].1 >= 0.12).count();
+        metrics.pauses_per_min = (n as f64 / (metrics.duration / 60.0) * 10.0).round() / 10.0;
+    }
     let (brief, refavg) = reference_brief(db);
     let brief = if brief.is_empty() { "(El dueño todavía no cargó videos de referencia: usa buenas prácticas de reels virales.)".to_string() } else { brief };
     let narration: Vec<String> = project.storyboard.iter().map(|s| s.narration.clone()).collect();
     let words: usize = narration.iter().map(|n| n.split_whitespace().count()).sum();
-    let wps = if metrics.duration > 0.0 { words as f64 / metrics.duration } else { 0.0 };
+    // pace while speaking: the silent ending of a sketch is not slow speech
+    let speaking: f64 = project.storyboard.iter().zip(&spoken).filter(|(s, _)| !s.narration.trim().is_empty()).map(|(_, w)| w.1 - w.0).sum();
+    let wps = if speaking > 1.0 { words as f64 / speaking } else if metrics.duration > 0.0 { words as f64 / metrics.duration } else { 0.0 };
     let captions = project
         .subtitle_path
         .as_ref()
@@ -754,7 +768,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                     r.pauses_per_min,
                     wps,
                     voice,
-                    if sketch { " Es un sketch: el silencio largo del final es parte del chiste y no lleva música." } else { "" },
+                    if sketch { " Es un sketch: el silencio corto entre turnos y el silencio largo del final son parte del chiste, y no lleva música; no los critiques." } else { "" },
                     narration.join("\n")
                 );
                 let r = crate::brain::think(
@@ -773,7 +787,11 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                 if r.ok { parse_obj(&r.content).ok_or_else(|| anyhow::anyhow!("sin JSON")) } else { Err(anyhow::anyhow!("el cerebro no respondió")) }
             }
             _ => {
-                let extra = if id == "text" { format!("Subtítulos del episodio: {captions}\n") } else { String::new() };
+                let extra = if id == "text" {
+                    format!("Subtítulos completos del episodio: {captions}\nEn pantalla salen por trozos de 1 a 3 palabras, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
+                } else {
+                    "Los subtítulos salen por trozos de 1 a 3 palabras: no los critiques, los revisa otro auditor.\n".to_string()
+                };
                 let prompt = format!(
                     "{ctx}{extra}Las imágenes adjuntas son 6 cuadros en orden del EPISODIO a auditar (no de la referencia). \
                      Son imágenes fijas: no opines de movimiento, transiciones, sonido ni duración. Busca defectos visibles: cajas vacías, texto cortado, encimado o repetido, \
@@ -791,7 +809,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                         // each one may only move what it is an expert in
                         let mine = crate::tuning::knob(k).map(|x| x.auditor == id || (id == "images" && x.auditor == "visual")).unwrap_or(false);
                         if mine {
-                            crate::tuning::request(db, k, d == "mas", id, a["motivo"].as_str().unwrap_or(""), &project.id);
+                            crate::tuning::request(db, k, d == "mas", id, &latin(a["motivo"].as_str().unwrap_or("")), &project.id);
                         }
                     }
                 }

@@ -746,6 +746,12 @@ const TAIL_STOP: &[&str] = &[
 const SPLIT_AT: [&str; 5] = [" pero ", " así que ", " y luego ", " entonces ", " por eso "];
 
 /// Drops connector words left hanging at the end of a short text ("Sesgos ocultos en sus datos de").
+pub fn dangles(s: &str) -> bool {
+    let w: Vec<String> = s.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
+    w.len() > 1 && w.last().map(|l| TAIL_STOP.contains(&l.as_str())).unwrap_or(false)
+}
+
+/// Removes the loose words a cut leaves at the end ("…para que", "…de la").
 pub fn trim_dangling(s: &str) -> String {
     let mut ws: Vec<&str> = s.split_whitespace().collect();
     while ws.len() > 2 {

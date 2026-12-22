@@ -155,9 +155,9 @@ async fn detect_hardware_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
     hardware::detect_hardware(Some(&st.db)).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-async fn list_models_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<models::ModelRecord>>, (StatusCode, Json<ApiError>)> {
+async fn list_models_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, false)?;
-    models::list_models(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    Ok(Json(models::in_use(&st.workspace_dir).await))
 }
 
 #[derive(Deserialize)]

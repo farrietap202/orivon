@@ -122,10 +122,14 @@ pub fn get_governor_status(db: &DbPool) -> Result<TokenGovernorStatus> {
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
 
+    // the week starts on Monday, Costa Rica time (UTC-6): what was spent before does not count any more
+    let local = Utc::now().with_timezone(&Costa_Rica);
+    let monday = local.date_naive() - chrono::Duration::days(local.weekday().num_days_from_monday() as i64);
+    let since = format!("{}T06:00:00", monday.format("%Y-%m-%d"));
     let sum_day = |day: &str| -> f64 {
         conn.query_row(
-            "SELECT COALESCE(SUM(cost_usd), 0.0) FROM token_ledger WHERE provider = 'claude' AND day_of_week = ?1",
-            [day],
+            "SELECT COALESCE(SUM(cost_usd), 0.0) FROM token_ledger WHERE provider = 'claude' AND day_of_week = ?1 AND created_at >= ?2",
+            [day, since.as_str()],
             |r| r.get(0),
         )
         .unwrap_or(0.0)
@@ -136,8 +140,8 @@ pub fn get_governor_status(db: &DbPool) -> Result<TokenGovernorStatus> {
     let spent_wed = sum_day("Wed");
     let total_spent: f64 = conn
         .query_row(
-            "SELECT COALESCE(SUM(cost_usd), 0.0) FROM token_ledger WHERE provider = 'claude'",
-            [],
+            "SELECT COALESCE(SUM(cost_usd), 0.0) FROM token_ledger WHERE provider = 'claude' AND created_at >= ?1",
+            [since.as_str()],
             |r| r.get(0),
         )
         .unwrap_or(0.0);
@@ -231,7 +235,8 @@ pub fn authorize_claude_consultation(
                 + (status.monday_cap_usd - status.spent_monday_usd).max(0.0)
                 + (status.tuesday_cap_usd - status.spent_tuesday_usd).max(0.0),
         ),
-        _ => (0.0, 0.0),
+        // the company works every day: from Thursday on it uses what is left of the week
+        _ => (status.total_spent_week_usd, status.weekly_budget_usd - status.emergency_reserve_usd),
     };
 
     let effective_cap = if emergency_override {

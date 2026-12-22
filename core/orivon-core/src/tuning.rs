@@ -287,6 +287,14 @@ pub fn request(db: &DbPool, id: &str, up: bool, auditor: &str, reason: &str, pro
     if said != 0 && (said > 0) != up {
         return None; // the owner asked for the opposite
     }
+    // "there are no pauses" asking for shorter pauses: the reason contradicts the request
+    if id == "pauses" {
+        let r = reason.to_lowercase();
+        let lacks = ["sin pausas", "falta", "no tiene pausas", "0.0 pausas", "más pausas", "micro-pausas", "no permite"].iter().any(|w| r.contains(w));
+        if lacks && !up {
+            return None;
+        }
+    }
     let source = format!("auditor:{auditor}");
     let recent: Vec<Change> = changes(db, 40);
     // something is already being tried on this knob: wait for its result
@@ -381,6 +389,13 @@ pub fn read_comment(note: &str) -> Vec<(&'static str, bool)> {
     out
 }
 
+/// The quoted words really are in the comment.
+fn grounded(note: &str, quote: &str) -> bool {
+    let (n, q) = (plain(note), plain(quote));
+    let words: Vec<&str> = q.split_whitespace().filter(|w| w.chars().count() > 3).collect();
+    !words.is_empty() && words.iter().filter(|w| n.contains(**w)).count() * 10 >= words.len() * 7
+}
+
 /// Turns one comment of the owner into changes and a rule. The words are read first; the local AI
 /// (or Claude in hybrid mode) adds what the words did not catch.
 pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title: &str, stars: i64, note: &str) -> Vec<String> {
@@ -398,14 +413,14 @@ pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title:
             task: TaskKind::Critic,
             system: format!(
                 "El dueño de un canal comenta un video. Traduce su comentario a cambios concretos de producción.\nAJUSTES DISPONIBLES:\n{menu}\
-                 En \"cambios\" pon SOLO los ajustes que el comentario pide de forma clara (puede quedar vacío); direccion «mas» o «menos» de ese ajuste. \
+                 En \"cambios\" pon SOLO los ajustes que el comentario pide de forma clara (puede quedar vacío); direccion «mas» o «menos» de ese ajuste, y en «frase» las palabras exactas del comentario que lo piden. \
                  En \"regla\" escribe una sola frase imperativa y concreta para el equipo (guion, dibujos, ritmo o tema) que evite que vuelva a pasar, o que repita lo que le gustó; \
                  vacía si los ajustes ya lo resuelven todo. No inventes nada que el dueño no diga. \"area\": hook, structure, language, visual, accuracy, pacing, topic, audio o text."
             ),
             prompt: format!("Video «{title}», {stars} de 5 estrellas.\nComentario del dueño: {note}"),
             want_json: true,
             schema: Some(json!({ "type": "object", "required": ["cambios", "regla", "area"], "properties": {
-                "cambios": { "type": "array", "maxItems": 3, "items": { "type": "object", "required": ["ajuste", "direccion"], "properties": { "ajuste": { "type": "string", "enum": ids }, "direccion": { "type": "string", "enum": ["mas", "menos"] } } } },
+                "cambios": { "type": "array", "maxItems": 3, "items": { "type": "object", "required": ["frase", "ajuste", "direccion"], "properties": { "frase": { "type": "string", "maxLength": 120 }, "ajuste": { "type": "string", "enum": ids }, "direccion": { "type": "string", "enum": ["mas", "menos"] } } } },
                 "regla": { "type": "string", "maxLength": 200 }, "area": { "type": "string" } } })),
         },
     )
@@ -413,6 +428,12 @@ pub async fn learn_from_comment(db: &DbPool, ws: &Path, project_id: &str, title:
     if let Some(j) = r.ok.then(|| crate::brain::extract_json(&r.content)).flatten() {
         for c in j["cambios"].as_array().cloned().unwrap_or_default() {
             let (Some(k), Some(d)) = (c["ajuste"].as_str().and_then(knob), c["direccion"].as_str()) else { continue };
+            // the owner has to have said it, and one complaint is one change: "subtítulos dobles" asks
+            // for no repeated text, not for smaller letters as well
+            let quote = c["frase"].as_str().unwrap_or("").trim().to_string();
+            if !grounded(note, &quote) || !read_comment(&quote).is_empty() {
+                continue;
+            }
             // what the words say wins over what the model guesses
             if !wanted.iter().any(|(id, _)| *id == k.id) && wanted.len() < 4 {
                 wanted.push((k.id, d == "mas"));
@@ -464,6 +485,7 @@ mod tests {
         let b = read_comment("Doble subtitulo el cual hace ilegible la letra. movimiento de imagenes brusco");
         assert!(b.contains(&("screen_text", false)) && b.contains(&("motion", false)) && b.contains(&("transition", true)), "{b:?}");
         assert!(read_comment("me encantó, sigue así").is_empty());
+        assert!(grounded("la voz va muy rápido", "voz va muy rapido") && !grounded("la voz va muy rápido", "letra más pequeña") && !grounded("ok", ""));
         assert_eq!(read_comment("la música muy alta tapa la voz"), vec![("music", false)]);
     }
 

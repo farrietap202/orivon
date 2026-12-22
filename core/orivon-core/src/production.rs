@@ -952,7 +952,12 @@ pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes:
         Vec::new()
     };
     if let Some(t) = audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, pad, &gaps) {
-        return Ok(VoiceTake { report: t.report, windows: t.windows, durations: t.scene_durations, envelope: t.envelope });
+        let mut take = VoiceTake { report: t.report, windows: t.windows, durations: t.scene_durations, envelope: t.envelope };
+        // a one-minute reel that came out long is told a little faster, never so much that it shows
+        if !gaps.is_empty() {
+            fit_minute(workspace_dir, &audio_wav, &mut take);
+        }
+        return Ok(take);
     }
     let combined_narration: String = texts.join(". ");
     let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
@@ -966,6 +971,30 @@ pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes:
         t += d;
     }
     Ok(VoiceTake { report, windows, durations, envelope: Vec::new() })
+}
+
+fn fit_minute(workspace_dir: &Path, wav: &Path, take: &mut VoiceTake) {
+    let total: f64 = take.durations.iter().sum();
+    if total <= 66.0 {
+        return;
+    }
+    let k = (total / 63.0).min(1.12);
+    let Some(ff) = runtime_tools::resolve_ffmpeg(workspace_dir) else { return };
+    let tmp = wav.with_extension("fit.wav");
+    let args: Vec<String> = ["-y", "-i", &wav.to_string_lossy(), "-af", &format!("atempo={k:.4}"), "-c:a", "pcm_s16le", &tmp.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+    if !run_ffmpeg_quiet(&ff, &args) || std::fs::rename(&tmp, wav).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    for w in take.windows.iter_mut() {
+        *w = (w.0 / k, w.1 / k);
+    }
+    for d in take.durations.iter_mut() {
+        *d /= k;
+    }
+    let n = (take.envelope.len() as f64 / k) as usize;
+    take.envelope = (0..n).map(|i| take.envelope[((i as f64 * k) as usize).min(take.envelope.len() - 1)]).collect();
+    take.report.duration_sec = (take.report.duration_sec as f64 / k) as f32;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1726,7 +1755,8 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
 /// words until the script fits ~60 s.
 async fn shorten_sentences(db: &DbPool, workspace_dir: &Path, script: &mut crate::skill_check::ParsedScript) {
     use crate::skill_check::{kind_of, prose_problems, sentences, words};
-    const FITS: usize = 176;
+    #[allow(non_snake_case)]
+    let FITS: usize = if unhurried() { 160 } else { 176 };
     let mut total: usize = script.blocks.iter().map(|b| b.words()).sum();
     let mut long: Vec<(usize, String, usize)> = script
         .blocks
@@ -1892,10 +1922,22 @@ fn pick_format(db: &DbPool, title: &str, skill_prompt: &str) -> String {
     format!("{n} ({how})")
 }
 
+/// The owner's cloned voice speaks at a natural pace (~150 words per minute), slower than the local
+/// one: its scripts are a little shorter so the video still lasts about a minute.
+static UNHURRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn unhurried() -> bool {
+    UNHURRIED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Total-word range the skill accepts for the voice of a 60 s reel.
 fn word_range(targets: &serde_json::Value) -> (usize, usize) {
     let g = |k: &str| targets.pointer(&format!("/guion/palabras_por_60s/{k}")).and_then(|v| v.as_f64());
     let (min, max) = (g("min").unwrap_or(170.0), g("max").unwrap_or(202.0));
+    if unhurried() {
+        let least = (min * 0.88).round();
+        return (least as usize, least as usize + 12);
+    }
     // The narrators of the reference reels speak at ~207 words/min; a synthetic voice is only clear
     // up to ~160. Aim at the low end of the range so the episode still lasts about a minute.
     (min.round() as usize, (min + 10.0).min(max).round() as usize)
@@ -2096,6 +2138,7 @@ pub async fn run_full_production(
     }
     let turn = crate::skills::begin_turn(db);
     crate::tuning::load(db);
+    UNHURRIED.store(crate::media::get_config(db).tts_engine == "clone", std::sync::atomic::Ordering::Relaxed);
     if let Some(sk) = turn.as_ref().filter(|s| s.is_sketch()) {
         return crate::sketch::produce(db, workspace_dir, sk, title, pillar, strategy_notes).await;
     }

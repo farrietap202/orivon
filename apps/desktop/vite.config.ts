@@ -10,6 +10,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
   server: {
+    watch: { ignored: ["**/src-tauri/**"] },
     port: 1420,
     strictPort: true,
   },

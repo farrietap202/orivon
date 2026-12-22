@@ -26,6 +26,53 @@ pub struct AgentCard {
     /// It can be switched off and the videos still get made (without what it adds).
     #[serde(default)]
     pub optional: bool,
+    /// What it does in this app, in Spanish.
+    #[serde(default)]
+    pub responsibility_es: String,
+}
+
+/// The real job of each employee, in plain Spanish.
+fn job_es(id: &str) -> &'static str {
+    match id {
+        "ceo" => "Arranca y detiene la jornada: lo que decides con «Operar ahora» y «Detener todo»",
+        "coo" => "Lleva el orden del día: cuántos episodios faltan y cuál toca",
+        "cfo" => "Cuida los límites: llamadas diarias a Claude y Gemini, y dinero de Kling y de la clave API",
+        "cto" => "Revisa tu PC: tarjeta gráfica, memoria, Ollama y FFmpeg",
+        "strategy_director" => "Decide el ángulo y el gancho de cada episodio",
+        "niche_researcher" => "Compara nichos con las notas reales de tus videos",
+        "trend_researcher" => "Lee las tendencias públicas y propone temas que encajan con tu canal",
+        "competitor_analyst" => "Mide tus videos de referencia: ritmo, cortes, volumen y colores",
+        "audience_psychologist" => "Cuida el giro y el final para que no abandonen el video",
+        "fact_checker" => "Comprueba los datos del guion y pide corregir lo dudoso",
+        "creative_director" => "Lee tus comentarios y los convierte en cambios concretos",
+        "scriptwriter" => "Escribe los guiones y los diálogos cómicos",
+        "hook_specialist" => "Hace que el gancho cumpla la skill y llegue en los primeros 3 segundos",
+        "storyboard_artist" => "Divide el guion en escenas y planos",
+        "art_director" => "Elige técnica, protagonista, mundo y colores, distintos en cada video",
+        "character_designer" => "Viste al protagonista y mantiene su aspecto en todo el episodio",
+        "image_generator" => "Dibuja las escenas en tu tarjeta gráfica",
+        "video_generator" => "Anima tomas con Kling cuando lo activas",
+        "animation_specialist" => "Mueve las escenas y anima a los personajes de los sketches",
+        "virtual_cinematographer" => "Encuadra, acerca la cámara y enlaza las tomas",
+        "voice_director" => "Graba la narración con tu voz o con la voz local",
+        "sound_designer" => "Mezcla voz, música y efectos al volumen que piden las redes",
+        "video_editor" => "Monta el video final en vertical y en horizontal",
+        "subtitle_specialist" => "Pone los subtítulos al ritmo de la voz",
+        "thumbnail_designer" => "Hace la miniatura con el gancho",
+        "seo_specialist" => "Escribe título, descripción y hashtags",
+        "publishing_director" => "Programa y sube los videos aprobados a cada red",
+        "community_manager" => "Clasifica los comentarios que pegues en Calendario",
+        "i18n_specialist" => "Cuida el español neutro para toda Latinoamérica",
+        "analytics_analyst" => "Trae vistas, likes y retención de lo publicado",
+        "data_scientist" => "Compara los videos antes y después de cada cambio",
+        "experiment_specialist" => "Pone a prueba versiones de las skills y deshace lo que no mejora",
+        "av_evaluator" => "Critica cada guion y manda reescribir los flojos",
+        "originality_auditor" => "Comprueba que cada video sea distinto de los anteriores",
+        "compliance_officer" => "Marca los videos como hechos con IA y añade los créditos de las licencias",
+        "learning_supervisor" => "Convierte notas y resultados en reglas y mejora las skills",
+        "internal_auditor" => "Anota en el registro quién hizo cada cambio",
+        _ => "",
+    }
 }
 
 /// Employees whose work is a decision of the brain and that production can do without. The others
@@ -69,6 +116,7 @@ fn fill_real_numbers(db: &DbPool, list: &mut [AgentCard]) {
     let published: i64 = conn.query_row("SELECT COUNT(*) FROM scheduled_posts WHERE status = 'published'", [], |r| r.get(0)).unwrap_or(0);
     for a in list.iter_mut() {
         a.optional = OPTIONAL.contains(&a.id.as_str());
+        a.responsibility_es = job_es(&a.id).to_string();
         let mine: Vec<&(String, i64, i64, String)> = calls.iter().filter(|c| employee_of(&c.0) == a.id).collect();
         let (n, ok) = mine.iter().fold((0, 0), |t, c| (t.0 + c.1, t.1 + c.2));
         let (done, mark, tool): (i64, Option<f64>, Option<&str>) = match a.id.as_str() {
@@ -191,6 +239,7 @@ pub fn list_agents(db: &DbPool) -> Result<Vec<AgentCard>> {
             dependencies: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
             updated_at: r.get(16)?,
             optional: false,
+            responsibility_es: String::new(),
         })
     })?;
     let mut out = Vec::new();

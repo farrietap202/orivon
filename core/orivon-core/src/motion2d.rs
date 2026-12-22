@@ -131,6 +131,13 @@ impl CardScene {
             self.headline = short_words(fallback_text, 6);
         }
         self.headline = short_chars(&crate::skill_check::trim_dangling(&self.headline), 60);
+        // the badge already carries the number of the item
+        if !self.badge.is_empty() {
+            let bare = self.headline.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ')' | ':' | '-' | ' ')).to_string();
+            if bare.chars().count() > 2 {
+                self.headline = bare;
+            }
+        }
         self.items = self.items.into_iter().filter(|s| !s.trim().is_empty()).map(|s| short_chars(&s, 34)).take(5).collect();
         if self.layout == "list" && self.items.is_empty() {
             self.layout = "title".into();
@@ -144,7 +151,9 @@ impl CardScene {
             if blank(&self.left) && !blank(&self.headline) && !blank(&self.right) {
                 self.left = self.headline.clone();
             }
-            if blank(&self.left) || blank(&self.right) || same_text(&self.left, &self.right) {
+            // "Mañana → Día": two loose words are not a cause and its effect
+            let thin = |s: &str| s.split_whitespace().count() < 2 && !s.chars().any(|c| c.is_ascii_digit());
+            if blank(&self.left) || blank(&self.right) || same_text(&self.left, &self.right) || (thin(&self.left) && thin(&self.right)) {
                 self.layout = "title".into();
             }
         }
@@ -154,7 +163,8 @@ impl CardScene {
         if self.layout == "list" && self.items.len() < 2 {
             self.layout = "title".into();
         }
-        if matches!(self.layout.as_str(), "counter" | "stat") && self.number == 0.0 {
+        // a counter that counts to one says nothing
+        if matches!(self.layout.as_str(), "counter" | "stat") && self.number.abs() < 2.0 {
             self.layout = "title".into();
         }
         self.say = short_chars(&self.say, 70);
@@ -226,6 +236,10 @@ impl CardScene {
                 s.clear();
             }
         };
+        // cut before its last word ("Costo por")
+        if crate::skill_check::dangles(&self.headline) {
+            self.headline.clear();
+        }
         drop(&mut self.headline);
         drop(&mut self.subtitle);
         drop(&mut self.say);
@@ -1384,7 +1398,7 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
             shade(&mut pix, 980.0, 1230.0, 0.0, 0.55);
         }
         if matches!(scene.layout.as_str(), "list" | "compare" | "counter" | "stat" | "flow") && th.composition != "split" {
-            shade(&mut pix, 0.0, H as f32, 0.35, 0.35);
+            shade(&mut pix, 700.0, H as f32, 0.0, 0.34);
         }
     }
     // Scene exit: content eases out in the last 0.25 s.
@@ -1512,9 +1526,10 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
                 with_layer(&mut pix, t, step * i as f32, (cx, y + 110.0), |c| {
                     card(c, cx - content_w / 2.0, y, content_w, 220.0, *col);
                     c.fill(&circle(cx - content_w / 2.0 + 90.0, y + 110.0, 34.0), paint_solid(*col, 1.0));
-                    let lines = wrap(&fonts.b, 50.0, label, content_w - 260.0);
+                    let z = fit(&fonts.b, 78.0, label, content_w - 260.0, 2);
+                    let lines = wrap(&fonts.b, z, label, content_w - 260.0);
                     for (k, l) in lines.iter().take(2).enumerate() {
-                        draw_line(c, &fonts.b, 50.0, cx - content_w / 2.0 + 160.0, y + 100.0 + k as f32 * 60.0 - (lines.len().min(2) as f32 - 1.0) * 30.0 + 18.0, l, pal().ink);
+                        draw_line(c, &fonts.b, z, cx - content_w / 2.0 + 160.0, y + 110.0 + z * 0.36 + k as f32 * z * 1.18 - (lines.len().min(2) as f32 - 1.0) * z * 0.59, l, pal().ink);
                     }
                     let _ = good;
                 });
@@ -1535,7 +1550,7 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
             let shown = if scene.layout == "stat" { target } else { target * eased as f64 };
             with_layer(&mut pix, t, 0.0, (cx, top + 260.0), |c| {
                 card(c, cx - content_w / 2.0, top, content_w, 560.0, pal().cyan);
-                let num = format_number(shown);
+                let num = format_number(if target.fract().abs() < 0.001 { shown.round() } else { shown });
                 let size = if num.chars().count() > 7 { 150.0 } else { 200.0 };
                 let tw = text_width(&fonts.xb, size, &num);
                 draw_line(c, &fonts.xb, size, cx - tw / 2.0, top + 300.0, &num, if luma(theme().card) > 140.0 { pal().magenta } else { pal().amber });
@@ -1562,9 +1577,10 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
                     badge_circle(c, &fonts.b, cx - 360.0 + 90.0, top + 100.0, 50.0, &scene.badge);
                 }
                 let tx = if scene.badge.is_empty() { cx - 300.0 } else { cx - 210.0 };
-                let lines = wrap(&fonts.b, 50.0, &a, 560.0);
+                let z = fit(&fonts.b, 70.0, &a, 560.0, 2);
+                let lines = wrap(&fonts.b, z, &a, 560.0);
                 for (k, l) in lines.iter().take(2).enumerate() {
-                    draw_line(c, &fonts.b, 50.0, tx, top + 90.0 + k as f32 * 60.0 + if lines.len() == 1 { 28.0 } else { 0.0 }, l, pal().ink);
+                    draw_line(c, &fonts.b, z, tx, top + 100.0 + z * 0.36 + k as f32 * z * 1.18 - (lines.len().min(2) as f32 - 1.0) * z * 0.59, l, pal().ink);
                 }
             });
             with_layer(&mut pix, t, step, (cx, top + 290.0), |c| {
@@ -1578,7 +1594,11 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
             });
             with_layer(&mut pix, t, step * 2.0, (cx, top + 500.0), |c| {
                 card(c, cx - content_w / 2.0, top + 390.0, content_w, 240.0, pal().cyan);
-                draw_text_block(c, &fonts.xb, 64.0, cx, top + 430.0, content_w - 100.0, &b, pal().ink, &scene.highlight);
+                {
+                    let z = fit(&fonts.xb, 76.0, &b, content_w - 100.0, 2);
+                    let n = wrap(&fonts.xb, z, &b, content_w - 100.0).len().clamp(1, 2) as f32;
+                    draw_text_block(c, &fonts.xb, z, cx, top + 510.0 - n * z * 0.61, content_w - 100.0, &b, pal().ink, &scene.highlight);
+                }
             });
         }
         "stamp" => {

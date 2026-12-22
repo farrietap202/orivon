@@ -207,6 +207,10 @@ pub fn set_config(db: &DbPool, cfg: &BrainConfig, actor: &str) -> Result<BrainCo
     clean.gemini_api_daily_cap = clean.gemini_api_daily_cap.min(5000);
     clean.antigravity_cli_daily_cap = clean.antigravity_cli_daily_cap.min(2000);
     clean.timeout_secs = clean.timeout_secs.clamp(30, 900);
+    // switching the API key on is the permission: the old "LocalOnly" mode kept blocking it silently
+    if clean.claude_api_enabled && !get_config(db).claude_api_enabled && crate::claude::get_claude_mode(db)? == crate::claude::ClaudeMode::LocalOnly {
+        crate::claude::set_claude_mode(db, crate::claude::ClaudeMode::HybridMaximum, actor)?;
+    }
     {
         let conn = db.lock().unwrap();
         conn.execute(

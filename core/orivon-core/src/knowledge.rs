@@ -400,7 +400,7 @@ pub fn usable_rule(r: &str) -> bool {
     let n = l.split_whitespace().count();
     let banned = [
         "azul noche", "paleta", "fondo ", "#0", "#1", "#e", "#f", "@usuario", "firma", "crash zoom", "crash zooms", "blanco roto", "gradiente", "vorti", "mascota", "píldora", "pildora", "tercio superior",
-        "6 escenas", "seis escenas", "contador", "✓", "ppm", "p.m.", "lufs", "p/s", "segundo 5", "segundo 4", "karaoke", "%",
+        "6 escenas", "seis escenas", "contador", "✓", "ppm", "p.m.", "lufs", "p/s", "segundo 5", "segundo 4", "karaoke", "%", "flat design", "pixel art", "estilo artístico", "estilo visual", "técnica de dibujo", "motor de voz", "según referencia",
     ];
     (4..=45).contains(&n) && !banned.iter().any(|b| l.contains(b))
 }

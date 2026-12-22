@@ -348,7 +348,8 @@ pub async fn design(db: &DbPool, ws: &Path, title: &str, signature: &str, has_im
                 system: "Eres el director creativo de un canal de reels virales. Para cada video inventas un mundo visual NUEVO: un protagonista \
                          memorable y un escenario inesperado que cuenten el tema con humor o sorpresa. Nada genérico (prohibido «persona frente a una computadora» \
                          o «mascota de la marca»). El protagonista debe poder actuar todas las escenas. Responde SOLO JSON: \
-                         {\"style\":\"id de la lista\",\"hero_es\":\"protagonista en español, máx 6 palabras\",\"hero_en\":\"physical description in English: who, clothes, colours, one odd detail, max 30 words\",\
+                         {\"style\":\"id de la lista\",\"hero_es\":\"protagonista en español, máx 6 palabras\",\
+                         \"hero_who\":\"IN ENGLISH: species or person, age and body shape\",\"hero_head\":\"IN ENGLISH: hair or head shape and its colour, plus one odd accessory\",\"hero_top\":\"IN ENGLISH: garment on the upper body with its exact colour\",\"hero_bottom\":\"IN ENGLISH: garment on the legs or lower body with its exact colour\",\
                          \"world_en\":\"main setting in English, max 15 words\",\"concept_es\":\"la idea visual en una frase\"}"
                     .into(),
                 prompt: format!(
@@ -357,7 +358,10 @@ pub async fn design(db: &DbPool, ws: &Path, title: &str, signature: &str, has_im
                     if used_worlds.is_empty() { "ninguno".into() } else { used_worlds.join("; ") }
                 ),
                 want_json: true,
-                schema: None,
+                // the wardrobe is asked piece by piece: a vague protagonist was dressed differently in every picture
+                schema: Some(serde_json::json!({ "type": "object", "required": ["style", "hero_es", "hero_who", "hero_head", "hero_top", "hero_bottom", "world_en", "concept_es"], "properties": {
+                    "style": { "type": "string" }, "hero_es": { "type": "string", "maxLength": 60 }, "hero_who": { "type": "string", "maxLength": 80 }, "hero_head": { "type": "string", "maxLength": 90 },
+                    "hero_top": { "type": "string", "maxLength": 70 }, "hero_bottom": { "type": "string", "maxLength": 70 }, "world_en": { "type": "string", "maxLength": 130 }, "concept_es": { "type": "string", "maxLength": 190 } } })),
             },
         )
         .await;
@@ -366,9 +370,11 @@ pub async fn design(db: &DbPool, ws: &Path, title: &str, signature: &str, has_im
             if let Some(st) = menu.iter().find(|m| s("style").to_lowercase().contains(m.id)) {
                 chosen = st;
             }
-            if s("hero_en").len() > 12 && !used_heroes.iter().any(|h| similar(h, &s("hero_es"))) {
+            let who = if s("hero_who").is_empty() { s("hero_en") } else { s("hero_who") };
+            if who.len() > 5 && !used_heroes.iter().any(|h| similar(h, &s("hero_es"))) {
                 hero = s("hero_es").chars().take(60).collect();
-                hero_prompt = s("hero_en").chars().take(260).collect();
+                let parts: Vec<String> = [("hero_head", "with"), ("hero_top", "wearing"), ("hero_bottom", "and")].iter().filter(|(k, _)| s(k).len() > 3).map(|(k, w)| format!("{w} {}", s(k).trim_end_matches('.'))).collect();
+                hero_prompt = format!("{} {}", who.trim_end_matches('.'), parts.join(", ")).chars().take(330).collect();
             }
             if s("world_en").len() > 5 && !used_worlds.iter().any(|w| similar(w, &s("world_en"))) {
                 world = s("world_en").chars().take(140).collect();
@@ -417,7 +423,8 @@ pub fn illustration_prompt(look: &Look, scene: &str, index: usize, second_shot: 
         "poster" => "main subject centred, some empty space at the very top",
         _ => "main subject centred, simple uncluttered top area",
     };
-    format!("{}. {shot}: {what}. Setting: {}. Colours: {colours}. Vertical 9:16 frame, {place}. Full-bleed artwork filling the whole frame edge to edge, no border, no margin, no frame. Wordless picture without any writing, no text, no letters, no logos, no watermark.", st.prompt, look.world)
+    let same = if has_hero { " The character looks exactly the same in every picture of the series: same head, same hair, same clothes in the same colours." } else { "" };
+    format!("{}. {shot}: {what}.{same} Setting: {}. Colours of the scenery: {colours}. Vertical 9:16 frame, {place}. Full-bleed artwork filling the whole frame edge to edge, no border, no margin, no frame. Wordless picture without any writing, no text, no letters, no logos, no watermark.", st.prompt, look.world)
 }
 
 #[cfg(test)]

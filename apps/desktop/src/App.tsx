@@ -25,6 +25,26 @@ type PageKey =
   | 'office' | 'dashboard' | 'testmode' | 'skills' | 'agents' | 'studio' | 'calendar' | 'analytics'
   | 'intelligence' | 'trends' | 'brain' | 'learning' | 'media' | 'publish' | 'models' | 'hardware' | 'claude' | 'approvals' | 'security' | 'evolution';
 
+/** States of an episode and verdicts of the quality review. */
+const STATUS_ES: Record<string, string> = {
+  qa_approved: 'Aprobado por calidad',
+  qa_revision_requested: 'Calidad pidió cambios',
+  qa_fallback_reserve: 'En reserva',
+  rendered_pending_qa: 'Esperando revisión de calidad',
+  approved: 'aprobado',
+  revise: 'por mejorar',
+  fallback_reserve: 'nota baja: no se publica',
+  published: 'Publicado',
+};
+
+/** Who may spend from the paid API key: [Spanish, English]. */
+const CLAUDE_MODES: Record<string, [string, string]> = {
+  LocalOnly: ['Nadie (apagada)', 'Nobody (off)'],
+  HybridEco: ['Solo estrategia y crítica', 'Strategy and critic only'],
+  HybridCreative: ['Guiones y crítica', 'Scripts and critic'],
+  HybridMaximum: ['Todos los empleados', 'Every employee'],
+};
+
 const DEPT_ES: Record<string, string> = {
   Executive: 'Dirección Ejecutiva',
   'Strategy & Research': 'Estrategia e Investigación',
@@ -101,10 +121,6 @@ export function App() {
   const [tunnelUrl, setTunnelUrl] = useState('');
   const [tunnelHost, setTunnelHost] = useState('orivon-ceo.example.com');
   const [tunnelMsg, setTunnelMsg] = useState<string | null>(null);
-  const [nodesList, setNodesList] = useState<any[]>([]);
-  const [nodeName, setNodeName] = useState('MacStudio-M2');
-  const [nodeEndpoint, setNodeEndpoint] = useState('http://192.168.1.50:47821');
-  const [nodeMsg, setNodeMsg] = useState<string | null>(null);
   const [geminiCfg, setGeminiCfg] = useState<any>(null);
   const [geminiModel, setGeminiModel] = useState('gemini-3.1-flash-lite-image');
   const [geminiBrainModel, setGeminiBrainModel] = useState('gemini-3.1-flash-lite');
@@ -215,7 +231,6 @@ export function App() {
         if (target === 'hardware') {
           setHardware(await apiGet('/api/v1/hardware'));
           setToolsStatus(await apiGet('/api/v1/tools/status'));
-          setNodesList(await apiGet('/api/v1/nodes'));
         }
         if (target === 'claude') {
           setClaude(await apiGet('/api/v1/claude'));
@@ -643,6 +658,7 @@ export function App() {
                   return (
                     a.name.toLowerCase().includes(q) ||
                     a.responsibility.toLowerCase().includes(q) ||
+                    (a.responsibility_es || '').toLowerCase().includes(q) ||
                     a.assigned_model.toLowerCase().includes(q)
                   );
                 })
@@ -654,7 +670,7 @@ export function App() {
                         <strong>#{String(a.code).padStart(2, '0')} {a.name}</strong>
                         <span className="badge">{lang === 'es' ? (DEPT_ES[a.department] || a.department) : a.department}</span>
                       </div>
-                      <p style={{ fontSize: 12, color: 'var(--muted)' }}>{a.responsibility}</p>
+                      <p style={{ fontSize: 12, color: 'var(--muted)' }}>{lang === 'es' ? a.responsibility_es || a.responsibility : a.responsibility}</p>
                       <div style={{ fontSize: 12 }}>{tr('Modelo:', 'Model:')} <code>{a.assigned_model}</code></div>
                       <div style={{ fontSize: 12 }}>{tr('Nota:', 'Mark:')} {a.performance_score > 0 ? (a.performance_score * 100).toFixed(0) + '%' : '—'} • {tr('Trabajos hechos:', 'Jobs done:')} {a.completed_tasks}</div>
                       <div style={{ marginTop: 10 }}>
@@ -720,7 +736,7 @@ export function App() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
                       <strong>{p.title}</strong>
                       <span className="badge">
-                        {p.status} • {tr('Est. Viral (sin garantía):', 'Viral Est (non-guaranteed):')} {p.viral_prediction_score}
+                        {lang === 'es' ? STATUS_ES[p.status] || p.status : p.status} • {tr('Est. Viral (sin garantía):', 'Viral Est (non-guaranteed):')} {p.viral_prediction_score}
                       </span>
                     </div>
 
@@ -802,7 +818,7 @@ export function App() {
 
                     {qa && (
                       <div style={{ marginTop: 10, fontSize: 13 }}>
-                        {tr('Evaluación de Calidad:', 'Quality Intelligence:')} <strong>{qa.total_score}/100</strong> ({qa.verdict}) • {tr('Filtro Legal:', 'Legal Gate:')} {qa.legal_passed ? tr('APROBADO', 'PASS') : tr('BLOQUEADO', 'BLOCKED')} • {tr('Saturación Audio:', 'Audio Clipping:')} {qa.technical_checks?.audio_clipping_detected ? tr('DETECTADA', 'DETECTED') : tr('0 recortes', '0 clips')}
+                        {tr('Evaluación de Calidad:', 'Quality Intelligence:')} <strong>{Math.round(qa.total_score)}/100</strong> ({lang === 'es' ? STATUS_ES[qa.verdict] || qa.verdict : qa.verdict}) • {tr('Saturación Audio:', 'Audio Clipping:')} {qa.technical_checks?.audio_clipping_detected ? tr('DETECTADA', 'DETECTED') : tr('0 recortes', '0 clips')}
                       </div>
                     )}
                     <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
@@ -883,7 +899,7 @@ export function App() {
                 {calendar.social_capabilities.map((s: any) => (
                   <div key={s.platform} className="card">
                     <strong>{s.platform.toUpperCase()}</strong> ({s.handle} • {s.country})
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Estado:', 'Status:')} {s.audit_status}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Estado:', 'Status:')} {s.can_publish ? tr('conectada', 'connected') : tr('sin conectar — sigue los pasos en Publicación', 'not connected — follow the steps in Publishing')}</div>
                     <div style={{ fontSize: 12 }}>{tr('Publicar:', 'Publish:')} {s.can_publish ? tr('Sí', 'Yes') : 'No'} | {tr('Estadísticas:', 'Analytics:')} {s.can_read_analytics ? tr('Sí', 'Yes') : 'No'}</div>
                   </div>
                 ))}
@@ -1247,10 +1263,12 @@ export function App() {
             <div className="grid grid-3">
               {models.map((m) => (
                 <div key={m.id} className="card">
-                  <strong>{m.name}</strong>
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{m.provider} • {m.capability}</div>
-                  <div style={{ fontSize: 12 }}>{tr('Licencia:', 'License:')} <strong>{m.license}</strong> | {tr('Tamaño:', 'Size:')} {m.size_mb} MB</div>
-                  <div style={{ fontSize: 11 }}>{tr('RAM mínima:', 'Min RAM:')} {m.min_ram_mb} MB | {tr('VRAM mínima:', 'Min VRAM:')} {m.min_vram_mb} MB</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <strong>{m.name}</strong>
+                    <span className="badge">{m.installed ? tr('✅ instalado', '✅ installed') : tr('no instalado', 'not installed')}</span>
+                  </div>
+                  <div style={{ fontSize: 13, margin: '6px 0' }}>{lang === 'es' ? m.job_es : m.job_en}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}><code>{m.id}</code>{m.size_mb > 0 ? ` · ${(m.size_mb / 1000).toFixed(1)} GB` : ''}</div>
                 </div>
               ))}
             </div>
@@ -1331,67 +1349,19 @@ export function App() {
                 {toolsMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)' }}>{toolsMsg}</div>}
               </div>
             )}
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Nodos de Cómputo Distribuido (Windows ↔ Mac)', 'Distributed Compute Nodes (Windows ↔ Mac)')}</h3>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                <input value={nodeName} disabled={isBusy('node_pair')} onChange={(e) => setNodeName(e.target.value)} placeholder={tr('Nombre del Nodo', 'Node Name')} />
-                <input value={nodeEndpoint} disabled={isBusy('node_pair')} onChange={(e) => setNodeEndpoint(e.target.value)} placeholder="https://192.168.x.x:47821" />
-                <button
-                  className="btn btn-primary"
-                  style={{ whiteSpace: 'nowrap' }}
-                  disabled={isBusy('node_pair') || !nodeName.trim() || !nodeEndpoint.trim()}
-                  onClick={() =>
-                    runAction('node_pair', async () => {
-                      const res = await apiPost<any>('/api/v1/nodes/pair', { name: nodeName.trim(), endpoint: nodeEndpoint.trim(), os_arch: 'macos-aarch64', benchmark_score: 95 });
-                      const msg = tr(`Emparejado ${res.node_id} (QR listo)`, `Paired ${res.node_id} (QR ready)`);
-                      setNodeMsg(msg);
-                      await refreshCurrent('hardware');
-                      showToast('ok', msg);
-                    })
-                  }
-                >
-                  {isBusy('node_pair') && <span className="btn-spin" />}
-                  {isBusy('node_pair') ? tr('Emparejando...', 'Pairing...') : tr('Emparejar Nodo', 'Pair Node')}
-                </button>
-              </div>
-              {nodeMsg && <div style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>{nodeMsg}</div>}
-              {nodesList.map((n) => {
-                const dispatchKey = `node_dispatch_${n.id}`;
-                return (
-                  <div key={n.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 12 }}>
-                    <span><strong>{n.name}</strong> ({n.os_arch}) • {n.endpoint} • <span className="badge">{n.status}</span></span>
-                    <button
-                      className="btn"
-                      disabled={isBusy(dispatchKey)}
-                      onClick={() =>
-                        runAction(dispatchKey, async () => {
-                          const d = await apiPost<any>(`/api/v1/nodes/${n.id}/dispatch`, {});
-                          const msg = `${n.name}: ${d.detail} (SHA256: ${d.payload_sha256.slice(0, 12)})`;
-                          setNodeMsg(msg);
-                          await refreshCurrent('hardware');
-                          showToast('ok', msg);
-                        })
-                      }
-                    >
-                      {isBusy(dispatchKey) && <span className="btn-spin" />}
-                      {isBusy(dispatchKey) ? tr('Probando nodo...', 'Testing node...') : tr('Probar Despacho / Failover', 'Test Dispatch / Failover')}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
 
         {page === 'claude' && claude && (
           <div className="grid" style={{ gap: 16 }}>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Claude Híbrido y Gobernador Inteligente de Tokens', 'Hybrid Claude & Intelligent Token Governor')}</h3>
-              <div>{tr('Modo:', 'Mode:')} <span className="badge">{claude.mode}</span> ({tr('Por defecto: LocalOnly', 'Default: LocalOnly')})</div>
+              <h3 style={{ marginTop: 0 }}>{tr('Claude con clave API de pago (opcional)', 'Claude with a paid API key (optional)')}</h3>
+              <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 8 }}>
+                {tr('Si tienes plan Pro o Max no necesitas esta pantalla: actívalo en «Cerebro IA → Claude» y usa tu suscripción. Aquí solo se controla el gasto de una clave API, que se cobra por uso.', 'With a Pro or Max plan you do not need this screen: switch it on in “AI Brain → Claude” and use your subscription. This only controls the spending of a pay-as-you-go API key.')}
+              </div>
+              <div>{tr('Quién puede usar la clave:', 'Who may use the key:')} <span className="badge">{CLAUDE_MODES[claude.mode]?.[lang === 'es' ? 0 : 1] || claude.mode}</span></div>
               <div style={{ marginTop: 8, fontSize: 13 }}>
-                {tr('Presupuesto Semanal:', 'Weekly Budget:')} ${claude.weekly_budget_usd.toFixed(2)} — {tr('Lun', 'Mon')} (35%): ${claude.monday_cap_usd.toFixed(2)} |
-                {' '}{tr('Mar', 'Tue')} (35%): ${claude.tuesday_cap_usd.toFixed(2)} | {tr('Mié', 'Wed')} (20%): ${claude.wednesday_cap_usd.toFixed(2)} |
-                {' '}{tr('Reserva', 'Reserve')} (10%): ${claude.emergency_reserve_usd.toFixed(2)}
+                {tr('Presupuesto por semana:', 'Budget per week:')} ${claude.weekly_budget_usd.toFixed(2)} · {tr('gastado esta semana:', 'spent this week:')} ${claude.total_spent_week_usd.toFixed(2)} · {tr('disponible:', 'left:')} ${claude.remaining_week_usd.toFixed(2)}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                 {['LocalOnly', 'HybridEco', 'HybridCreative', 'HybridMaximum'].map((m) => {
@@ -1410,12 +1380,12 @@ export function App() {
                             await apiPost('/api/v1/claude', { mode: m, weekly_budget_usd: Number(budgetInput) || 25 });
                             await refreshCurrent('claude');
                           },
-                          tr(`Modo Claude cambiado a ${m}`, `Claude mode switched to ${m}`)
+                          tr('Permiso de la clave API actualizado', 'API key permission updated')
                         )
                       }
                     >
                       {isBusy(mKey) && <span className="btn-spin" />}
-                      {isBusy(mKey) ? tr('Aplicando...', 'Applying...') : m}
+                      {isBusy(mKey) ? tr('Aplicando...', 'Applying...') : CLAUDE_MODES[m][lang === 'es' ? 0 : 1]}
                     </button>
                   );
                 })}
@@ -1453,7 +1423,7 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{tr('Probar Consulta Híbrida en Vivo (Fallback automático a IA Local)', 'Test Live Hybrid Consultation (Auto-Fallback to Local AI)')}</h3>
+              <h3 style={{ marginTop: 0 }}>{tr('Probar una pregunta (si la clave no responde, contesta la IA local)', 'Try a question (if the key does not answer, the local AI does)')}</h3>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input value={consultPrompt} disabled={isBusy('claude_consult')} onChange={(e) => setConsultPrompt(e.target.value)} />
                 <button

@@ -539,6 +539,53 @@ fn level(env: &[f32], t: f64) -> f32 {
     (env.get(i).copied().unwrap_or(0.0) / peak).min(1.0)
 }
 
+/// The image generator sometimes draws the room inside a black frame: only its inside is kept.
+fn unframed(img: Pixmap) -> Pixmap {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let px = img.pixels();
+    let dark = |x: usize, y: usize| {
+        let p = px[y * w + x];
+        (p.red() as u32 + p.green() as u32 + p.blue() as u32) < 210
+    };
+    let col = |x: usize| (h / 6..h * 5 / 6).filter(|y| dark(x, *y)).count() * 10 > (h * 2 / 3) * 7;
+    let row = |y: usize| (w / 6..w * 5 / 6).filter(|x| dark(*x, y)).count() * 10 > (w * 2 / 3) * 7;
+    let (mx, my) = (w * 14 / 100, h * 14 / 100);
+    let l = (0..mx).rev().find(|x| col(*x)).map(|x| x + 4).unwrap_or(0);
+    let r = (w - mx..w).find(|x| col(*x)).map(|x| x.saturating_sub(4)).unwrap_or(w);
+    let t = (0..my).rev().find(|y| row(*y)).map(|y| y + 4).unwrap_or(0);
+    let b = (h - my..h).find(|y| row(*y)).map(|y| y.saturating_sub(4)).unwrap_or(h);
+    // one dark line may be furniture; a frame has at least two sides
+    if [l > 0, r < w, t > 0, b < h].iter().filter(|v| **v).count() < 2 {
+        return img;
+    }
+    crop(&img, l, t, r - l, b - t).unwrap_or(img)
+}
+
+/// The object without the empty paper around it, so it is always centred under the subtitles.
+fn trimmed(img: Pixmap) -> Pixmap {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (i, p) in img.pixels().iter().enumerate() {
+        if p.red().min(p.green()).min(p.blue()) < 225 {
+            let (x, y) = (i % w, i / w);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    if x1 <= x0 + 40 || y1 <= y0 + 40 {
+        return img;
+    }
+    let pad = 12;
+    let (x0, y0) = (x0.saturating_sub(pad), y0.saturating_sub(pad));
+    let (x1, y1) = ((x1 + pad).min(w - 1), (y1 + pad).min(h - 1));
+    crop(&img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).unwrap_or(img)
+}
+
+fn crop(img: &Pixmap, x: usize, y: usize, w: usize, h: usize) -> Option<Pixmap> {
+    let mut out = Pixmap::new(w as u32, h as u32)?;
+    out.draw_pixmap(-(x as i32), -(y as i32), img.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    Some(out)
+}
+
 impl Stage<'_> {
     fn room(&self, pix: &mut Pixmap, who: usize, zoom: f32, both: bool) {
         // the same room seen from the other side when they are together
@@ -589,7 +636,8 @@ impl Stage<'_> {
             Shot::Object(i) => {
                 pix.fill(tiny_skia::Color::from_rgba8(253, 253, 251, 255));
                 if let Some(Some(img)) = self.objects.get(*i) {
-                    let k = 1080.0 / img.width() as f32;
+                    // under the subtitles, as big as the picture allows
+                    let k = (900.0 / img.width() as f32).min(1080.0 / img.height() as f32);
                     let hop = 1.0 + 0.05 * (1.0 - (t / 0.22).min(1.0));
                     let tilt = if (clock * 5.0) as i32 % 2 == 0 { -1.2 } else { 1.2 };
                     let tf = Transform::from_rotate_at(tilt, 540.0, 1000.0).pre_translate(540.0, 1000.0).pre_scale(k * hop, k * hop).pre_translate(-(img.width() as f32) / 2.0, -(img.height() as f32) / 2.0);
@@ -699,7 +747,7 @@ async fn animate(ws: &Path, sk: &Sketch, take: &VoiceTake, rooms: &[Option<PathB
     let load = |p: &Option<PathBuf>| p.as_ref().and_then(|p| Pixmap::load_png(p).ok());
     let plan = shots(sk, objects);
     let (sk2, take2, dir2) = (sk.clone(), take.clone(), dir.to_path_buf());
-    let (r, o) = ([load(&rooms[0]), load(&rooms[1])], objects.iter().map(load).collect::<Vec<_>>());
+    let (r, o) = ([load(&rooms[0]).map(unframed), load(&rooms[1]).map(unframed)], objects.iter().map(|p| load(p).map(trimmed)).collect::<Vec<_>>());
     let clips: Vec<Result<PathBuf>> = tokio::task::spawn_blocking(move || {
         let st = Stage { sk: &sk2, rooms: r, objects: o };
         let starts: Vec<f64> = take2.durations.iter().scan(0.0, |t, d| { let s = *t; *t += d; Some(s) }).collect();
@@ -889,6 +937,25 @@ mod tests {
                 assert!(v[0].1 != v[1].1 || v[0].2 != v[1].2 || (v[0].0 / v[1].0 - 1.0).abs() >= 0.16, "{a} {b} {v:?}");
             }
         }
+    }
+
+    #[test]
+    fn frames_and_empty_paper_are_cut() {
+        use tiny_skia::{Color, Paint, Rect};
+        let mut p = Pixmap::new(400, 700).unwrap();
+        p.fill(Color::from_rgba8(250, 240, 200, 255));
+        assert_eq!(unframed(p.clone()).width(), 400, "a picture without a frame stays whole");
+        let mut black = Paint::default();
+        black.set_color_rgba8(0, 0, 0, 255);
+        for (x, y, w, h) in [(24.0, 24.0, 6.0, 650.0), (370.0, 24.0, 6.0, 650.0), (24.0, 24.0, 350.0, 6.0), (24.0, 670.0, 350.0, 6.0)] {
+            p.fill_rect(Rect::from_xywh(x, y, w, h).unwrap(), &black, Transform::identity(), None);
+        }
+        let c = unframed(p);
+        assert!(c.width() < 345 && c.width() > 320 && c.height() < 645, "{}x{}", c.width(), c.height());
+        let mut o = Pixmap::new(400, 700).unwrap();
+        o.fill(Color::WHITE);
+        o.fill_rect(Rect::from_xywh(100.0, 50.0, 200.0, 180.0).unwrap(), &black, Transform::identity(), None);
+        assert_eq!((trimmed(o).width(), 224), (224, 224));
     }
 
     #[test]

@@ -174,3 +174,36 @@ pub fn restore_previous_model_version(db: &DbPool, model_id: &str) -> Result<()>
     )?;
     Ok(())
 }
+
+/// The AIs this computer really uses, what each one does and whether it is installed.
+pub async fn in_use(ws: &Path) -> Vec<serde_json::Value> {
+    use crate::local_llm::{FALLBACK_MODEL, PREFERRED_MODEL, WRITER_MODEL};
+    let mut sizes: Vec<(String, u64)> = Vec::new();
+    if let Ok(c) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() {
+        if let Ok(r) = c.get("http://127.0.0.1:11434/api/tags").send().await {
+            let j: serde_json::Value = r.json().await.unwrap_or_default();
+            for m in j["models"].as_array().into_iter().flatten() {
+                sizes.push((m["name"].as_str().unwrap_or("").to_string(), m["size"].as_u64().unwrap_or(0) / 1_000_000));
+            }
+        }
+    }
+    let size = |id: &str| sizes.iter().find(|(n, _)| n == id || n.strip_suffix(":latest") == Some(id)).map(|s| s.1);
+    let row = |id: &str, name: &str, es: &str, en: &str, ok: bool, mb: u64| serde_json::json!({ "id": id, "name": name, "job_es": es, "job_en": en, "installed": ok, "size_mb": mb });
+    let mut out = Vec::new();
+    for (id, name, es, en) in [
+        (WRITER_MODEL, "Gemma 4 12B", "Escribe los guiones, los critica y aprende de tus comentarios", "Writes and criticises scripts, learns from your comments"),
+        (PREFERRED_MODEL, "Qwen 3.5 9B", "Mira los videos terminados: es la vista de los auditores", "Watches the finished videos: the auditors' eyes"),
+        ("orivon-writer", "Guionista de Orivon", "Tu guionista: el modelo de guiones con lo aprendido de tus videos", "Your writer: the script model plus what it learned from your videos"),
+        (FALLBACK_MODEL, "Qwen 2.5 7B", "Suplente para equipos con menos memoria de video", "Stand-in for computers with less video memory"),
+    ] {
+        let s = size(id);
+        out.push(row(id, name, es, en, s.is_some(), s.unwrap_or(0)));
+    }
+    let v = crate::visuals::status(ws);
+    out.push(row("z-image-turbo", "Z-Image-Turbo", "Dibuja las escenas en tu tarjeta gráfica", "Draws the scenes on your graphics card", v.engine_installed && v.models_installed, 0));
+    let m = crate::media::status(ws);
+    out.push(row("piper", "Piper", "Voces locales rápidas", "Fast local voices", m.piper_installed, 0));
+    let c = crate::voiceclone::status(ws);
+    out.push(row("chatterbox", "Chatterbox", "Habla con tu voz grabada", "Speaks with your recorded voice", c.engine_ready, 0));
+    out
+}

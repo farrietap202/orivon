@@ -254,7 +254,7 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                     Text("Empleados Activos: ${dashboard?.optInt("agents_active", 0)} / ${dashboard?.optInt("agents_total", 37)}")
                                     Text("Producciones: ${dashboard?.optInt("projects_count", 0)}")
                                     Text("GPU: ${hardware?.optString("gpu_name", "Sin conectar")} (${hardware?.optString("profile", "-")})")
-                                    Text("Modo Claude: ${claude?.optString("mode", "LocalOnly")}")
+                                    Text("Quién piensa ahora: ${dashboard?.optString("brain_mode", "IA local")}")
                                     Text("Fase Costa Rica: ${calendar?.optJSONObject("cadence")?.optString("operational_phase", "-")}")
                                     Spacer(Modifier.height(4.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -15,3 +15,14 @@
 
 - [x] CI `python-services`: falla al instalar el paquete (setuptools "Multiple top-level packages discovered in a flat-layout"). Declarar los paquetes en `services/pyproject.toml`.
 - [x] CI `Security & Secret Scan`: cargo-audit reporta 1 vulnerabilidad en una dependencia de Rust (actualizarla o justificarla) y el job no puede publicar resultados ("Resource not accessible by integration": faltan permisos `security-events: write`).
+
+## 0.4.0 (2026-12-21)
+
+- [x] Voz propia: instalación corregida, interruptor en PC y celular, guion algo más corto para su ritmo natural
+- [x] Cuadros sin texto, texto duplicado y transiciones: causas corregidas y auditor técnico que las bloquea
+- [x] Segunda skill (biblia-sketches) medida en 7 videos, y turnos entre skills
+- [x] Aprendizaje medible: comentarios y auditores mueven ajustes, se comprueban y se deshacen si no ayudan
+- [x] Gemma 4 12B escribe y critica; Qwen 3.5 9B mira los videos
+- [x] Opciones sin efecto retiradas o corregidas (nodos de cómputo, filtro legal fijo, presupuesto semanal de la clave API)
+- [ ] Kling desde nuestro dibujo (imagen a video): probar con saldo real
+- [ ] Firma y notarización de Mac
