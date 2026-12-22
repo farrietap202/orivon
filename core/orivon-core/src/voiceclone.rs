@@ -104,7 +104,7 @@ for i, j in enumerate(job["jobs"]):
     LIMIT[0] = int((hi + 0.8) * 25) + 10
     best = None
     for attempt in range(4):
-        torch.manual_seed(int(job.get("seed", 7)) + i + attempt * 101)
+        torch.manual_seed(int(job.get("seed", 7)) + int(j.get("n", i)) + attempt * 101)
         wav = model.generate(j["text"], language_id=job.get("lang", "es"), exaggeration=ex, cfg_weight=float(job.get("cfg_weight", 0.5)))
         d = spoken_seconds(wav, model.sr)
         off = max(lo - d, d - hi, 0.0)
@@ -209,6 +209,55 @@ fn run(mut c: std::process::Command, what: &str) -> Result<()> {
         anyhow::bail!("{what} falló: {tail}");
     }
     Ok(())
+}
+
+/// Ends a program started here together with the ones it opened (Python's launcher opens another).
+fn end_tree(child: &mut std::process::Child) {
+    if cfg!(windows) {
+        let _ = crate::hardware::quiet_cmd("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs a long program that ends at once when the owner presses "Detener".
+fn run_stoppable(mut c: std::process::Command, what: &str) -> Result<()> {
+    use std::io::Read;
+    let mut child = c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().with_context(|| format!("no se pudo ejecutar: {what}"))?;
+    let mut pipe = child.stderr.take();
+    let said = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = pipe.as_mut().map(|p| p.read_to_end(&mut b));
+        String::from_utf8_lossy(&b).to_string()
+    });
+    // voice samples are made with no operation running: an old "stop" does not count for them
+    let stoppable = crate::operation::is_running();
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        if stoppable && crate::operation::cancel_requested() {
+            end_tree(&mut child);
+            anyhow::bail!("Detenido por el dueño");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    if !status.success() {
+        let err = said.join().unwrap_or_default();
+        let tail: String = err.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+        anyhow::bail!("{what} falló: {tail}");
+    }
+    Ok(())
+}
+
+/// Free memory of the graphics card, in MB (0 = unknown).
+fn free_vram_mb() -> u64 {
+    crate::hardware::quiet_cmd("nvidia-smi")
+        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().and_then(|l| l.trim().parse().ok()))
+        .unwrap_or(0)
 }
 
 fn has_nvidia() -> bool {
@@ -494,19 +543,42 @@ fn synthesize_lines(ws: &Path, items: &[Line], lang: &str) -> Result<()> {
     anyhow::ensure!(ready(ws), "la voz clonada no está lista");
     // the script on disk may come from an older version
     let script = write_script(ws)?;
-    let job_path = root(ws).join(format!("job_{}.json", uuid::Uuid::new_v4().simple()));
-    let job = serde_json::json!({
-        "lang": lang,
-        "ref": reference_path(ws),
-        "cfg_weight": 0.5,
-        "jobs": items.iter().map(|l| serde_json::json!({ "text": l.text, "out": l.out, "exaggeration": l.exaggeration, "ref": character_ref(ws, &l.voice) })).collect::<Vec<_>>(),
-    });
-    std::fs::write(&job_path, serde_json::to_string(&job)?)?;
-    let mut c = cmd(&venv_python(ws), ws);
-    c.arg(&script).arg(&job_path);
-    let res = run(c, "narrar con tu voz");
-    let _ = std::fs::remove_file(&job_path);
-    res?;
+    let part = |which: &[usize]| -> Result<()> {
+        let job_path = root(ws).join(format!("job_{}.json", uuid::Uuid::new_v4().simple()));
+        let job = serde_json::json!({
+            "lang": lang,
+            "ref": reference_path(ws),
+            "cfg_weight": 0.5,
+            "jobs": which.iter().map(|n| { let l = &items[*n]; serde_json::json!({ "n": n, "text": l.text, "out": l.out, "exaggeration": l.exaggeration, "ref": character_ref(ws, &l.voice) }) }).collect::<Vec<_>>(),
+        });
+        std::fs::write(&job_path, serde_json::to_string(&job)?)?;
+        let mut c = cmd(&venv_python(ws), ws);
+        c.arg(&script).arg(&job_path);
+        let res = run_stoppable(c, "narrar con tu voz");
+        let _ = std::fs::remove_file(&job_path);
+        res
+    };
+    // Saying a line leaves half of the card idle: a long script is said by two at once when both
+    // fit (about 3.5 GB each). What one of them could not say is said afterwards by one alone.
+    let mut res = Ok(());
+    if items.len() >= 16 && free_vram_mb() >= 8_500 {
+        let (a, b): (Vec<usize>, Vec<usize>) = (0..items.len()).partition(|i| i % 2 == 0);
+        std::thread::scope(|s| {
+            let other = s.spawn(|| part(&b));
+            res = part(&a);
+            if let Ok(Err(e)) = other.join() {
+                res = Err(e);
+            }
+        });
+        crate::operation::checkpoint()?;
+    }
+    let left: Vec<usize> = (0..items.len()).filter(|i| !items[*i].out.exists()).collect();
+    if !left.is_empty() {
+        if let Err(e) = &res {
+            tracing::warn!("dos voces a la vez no pudieron terminar ({e}): sigue una sola");
+        }
+        part(&left)?;
+    }
     anyhow::ensure!(items.iter().all(|l| l.out.exists()), "faltan audios de la voz clonada");
     finish_characters(ws, items);
     Ok(())
