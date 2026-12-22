@@ -780,7 +780,12 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     }
     let fmt = audit_format();
     // the seers get the script and subtitle rules of the skill, never its colours
-    let skill_ctx = |task: crate::brain::TaskKind| crate::skills::rules_for_auditor(db, task);
+    // and only in the formats the skill was written for: a one-minute rule fails any long video
+    let skill_ctx = |task: crate::brain::TaskKind| match format {
+        "largo" => "\nEs un video LARGO y horizontal de YouTube, de unos 8 minutos y dividido en capítulos. No es un reel: no le pidas durar 60 segundos, una lista con número, un máximo de palabras ni un llamado a comentar. Lo que importa: que cada capítulo aporte algo nuevo, que se entienda y que dé ganas de seguir.\n".to_string(),
+        "sketch" | "reel" => crate::skills::rules_for_auditor(db, task),
+        _ => "\nEs una historia actuada, horizontal y de varios minutos. No es un reel: no le apliques duraciones, listas ni llamados a comentar.\n".to_string(),
+    };
     for (id, name) in AUDITORS {
         if crate::operation::cancel_requested() {
             break;
@@ -819,9 +824,9 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
             }
             _ => {
                 let extra = if id == "text" {
-                    format!("Subtítulos completos del episodio: {captions}\nEn pantalla salen por trozos de 1 a 3 palabras, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
+                    format!("Subtítulos completos del episodio: {captions}\nEn pantalla salen por trozos, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
                 } else {
-                    "Los subtítulos salen por trozos de 1 a 3 palabras: no los critiques, los revisa otro auditor.\n".to_string()
+                    "Los subtítulos salen por trozos de frase: no los critiques, los revisa otro auditor.\n".to_string()
                 };
                 let prompt = format!(
                     "{ctx}{extra}Las imágenes adjuntas son 6 cuadros en orden del EPISODIO a auditar (no de la referencia). \

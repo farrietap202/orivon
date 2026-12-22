@@ -1431,10 +1431,13 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
     // Without the local engine: Gemini pictures when the owner enabled them, then free photos.
     let missing: Vec<usize> = wanted.iter().copied().filter(|i| !illus.contains_key(i)).collect();
     if !missing.is_empty() && !crate::operation::cancel_requested() {
+        // a photo among drawings looks like a mistake: with most scenes drawn, the rest show the
+        // nearest drawing
+        let photos = cfg.photos_enabled && (cfg.prefer == "photos" || illus.len() * 2 < wanted.len());
         let mut gemini_ok = true;
         let mut used = Vec::new();
         for (n, i) in missing.iter().copied().enumerate() {
-            if n as u32 >= cfg.max_images_per_video || crate::operation::cancel_requested() {
+            if n as u32 >= cfg.max_images_per_video || crate::operation::cancel_requested() || (!gemini_ok && !photos) {
                 break;
             }
             crate::operation::stage("Escenas", &format!("Buscando imagen {}/{}", n + 1, missing.len()));
@@ -1448,7 +1451,7 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
                 }
                 gemini_ok = false; // disabled, no key or out of quota: don't insist on every scene
             }
-            if cfg.photos_enabled {
+            if photos {
                 let q = crate::media::stock_query(&prompt_of(i).replace("HERO", ""));
                 let two: String = q.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
                 if let Ok(credit) = find_photo_any(ws, cfg, &[q, two], &mut used, &out).await {
