@@ -548,7 +548,8 @@ pub async fn perform(db: &DbPool, ws: &Path, p: &Play, project_id: &str, media: 
     let track = tokio::task::spawn_blocking(move || crate::audio::synthesize_lines(&ws2, &wav, &lines, "es", &mc, false, 0.10, 0.10))
         .await?
         .ok_or_else(|| anyhow::anyhow!("no hay voz disponible para los personajes"))?;
-    let take = VoiceTake { report: track.report, windows: track.windows, durations: track.scene_durations, envelope: track.envelope };
+    let mut take = VoiceTake { report: track.report, windows: track.windows, durations: track.scene_durations, envelope: track.envelope };
+    crate::production::fit_sketch(ws, &out_dir.join("narration_mix.wav"), &mut take);
     crate::operation::checkpoint()?;
 
     let dir = ws.join("motion2d").join(&project_id[project_id.len().saturating_sub(10)..]);

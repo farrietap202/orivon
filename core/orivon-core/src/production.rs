@@ -955,7 +955,7 @@ pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes:
         let mut take = VoiceTake { report: t.report, windows: t.windows, durations: t.scene_durations, envelope: t.envelope };
         // a one-minute reel that came out long is told a little faster, never so much that it shows
         if !gaps.is_empty() && !crate::canvas::is_wide() {
-            fit_minute(workspace_dir, &audio_wav, &mut take);
+            fit_length(workspace_dir, &audio_wav, &mut take, 66.0, 63.0);
         }
         return Ok(take);
     }
@@ -973,12 +973,19 @@ pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes:
     Ok(VoiceTake { report, windows, durations, envelope: Vec::new() })
 }
 
-fn fit_minute(workspace_dir: &Path, wav: &Path, take: &mut VoiceTake) {
+/// Facebook takes reels of up to 90 seconds: a sketch that came out longer is told a little faster.
+pub(crate) fn fit_sketch(workspace_dir: &Path, wav: &Path, take: &mut VoiceTake) {
+    if !crate::canvas::is_wide() {
+        fit_length(workspace_dir, wav, take, 88.0, 86.0);
+    }
+}
+
+fn fit_length(workspace_dir: &Path, wav: &Path, take: &mut VoiceTake, most: f64, aim: f64) {
     let total: f64 = take.durations.iter().sum();
-    if total <= 66.0 {
+    if total <= most {
         return;
     }
-    let k = (total / 63.0).min(1.12);
+    let k = (total / aim).min(1.12);
     let Some(ff) = runtime_tools::resolve_ffmpeg(workspace_dir) else { return };
     let tmp = wav.with_extension("fit.wav");
     let args: Vec<String> = ["-y", "-i", &wav.to_string_lossy(), "-af", &format!("atempo={k:.4}"), "-c:a", "pcm_s16le", &tmp.to_string_lossy()].iter().map(|s| s.to_string()).collect();

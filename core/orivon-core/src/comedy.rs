@@ -105,7 +105,7 @@ pub(crate) fn unfit(text: &str) -> bool {
 pub(crate) fn tidy_line(s: &str) -> String {
     let t = crate::skill_check::strip_directions(&crate::auditors::latin(s));
     let t = crate::skill_check::stray_capitals(t.trim().trim_matches(['"', '«', '»', '“', '”']));
-    t
+    crate::skill_check::fix_articles(&t)
 }
 
 /// Takes out a speaker's name that slipped into his line ("Beto: hola").
@@ -128,10 +128,10 @@ pub fn problems(s: &Script) -> Vec<String> {
         p.push(format!("solo {} turnos: escribe de 20 a 26", s.lineas.len()));
     }
     if total < 105 {
-        p.push(format!("solo {total} palabras: escribe de 130 a 175"));
+        p.push(format!("solo {total} palabras: escribe de 130 a 165"));
     }
-    if total > 205 {
-        p.push(format!("{total} palabras: máximo 185"));
+    if total > 190 {
+        p.push(format!("{total} palabras: máximo 170"));
     }
     if let Some(l) = s.lineas.iter().find(|l| words(&l.texto) > 21) {
         p.push(format!("frase demasiado larga: «{}»", l.texto));
@@ -262,7 +262,7 @@ async fn draft(db: &DbPool, ws: &Path, premise: &str, topic: &str, told: &Told, 
         craft(db),
         format!(
             "PREMISA: {premise}\nTema del día (úsalo solo si encaja de forma natural): {topic}\n{avoid}{notes}{fix}\
-             Escribe el sketch completo: de 20 a 26 turnos y de 130 a 175 palabras en total. Marca \"golpe\": true en cada línea que hace reír (de 7 a 11) y siempre en la última.\n\
+             Escribe el sketch completo: de 20 a 26 turnos y de 130 a 165 palabras en total. Marca \"golpe\": true en cada línea que hace reír (de 7 a 11) y siempre en la última.\n\
              - personajes: nombres de pila latinos o su papel (Mamá, Doctora). \"quien\" es exactamente uno de esos nombres.\n\
              - lugar: EN INGLÉS, un sitio cotidiano con tres muebles u objetos concretos. lugar_nombre: en español, 2 a 5 palabras.\n\
              - cara y gesto: la actuación de quien habla. «telefono» solo si habla por teléfono.\n\
@@ -415,7 +415,20 @@ pub(crate) fn new_cast(people: &[Person], seed: u64, natural: bool) -> Vec<Actor
         out.push(a);
     }
     // a family shares its skin: the first one decides for the parents and children
+    let kin: Vec<usize> = (0..people.len()).filter(|i| is_kin(&people[*i])).collect();
+    if kin.len() >= 2 {
+        let skin = out[kin[0]].skin;
+        for i in &kin {
+            out[*i].skin = skin;
+        }
+    }
     out
+}
+
+/// "Mamá", "Hijo menor", "Tía Flor"…
+fn is_kin(p: &Person) -> bool {
+    const KIN: [&str; 18] = ["mama", "mami", "madre", "papa", "papi", "padre", "hijo", "hija", "hermano", "hermana", "abuelo", "abuela", "tio", "tia", "nieto", "nieta", "primo", "prima"];
+    plain(&p.nombre).split(|c: char| !c.is_alphanumeric()).any(|w| KIN.contains(&w))
 }
 
 fn act(l: &Said, n: usize) -> Line {
@@ -812,6 +825,16 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_family_looks_like_one() {
+        let p = |n: &str, t: &str| Person { nombre: n.into(), tipo: t.into() };
+        for seed in 1..40 {
+            let c = new_cast(&[p("Hijo", "nino"), p("Mamá", "mujer"), p("Don Beto", "hombre")], seed * 7919, false);
+            assert_eq!(c[0].skin, c[1].skin);
+            assert_ne!(c[0].top, c[1].top);
+        }
+    }
 
     #[test]
     fn every_script_of_the_house_can_be_performed() {

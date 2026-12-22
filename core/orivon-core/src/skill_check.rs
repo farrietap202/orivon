@@ -219,7 +219,10 @@ pub fn prose_problems(voz: &str) -> Vec<String> {
 /// ("la insomnio", "la problema", "el mano"). A closed list, so nothing correct is touched.
 pub fn fix_articles(voz: &str) -> String {
     const MASC: [&str; 16] = ["insomnio", "problema", "sistema", "tema", "programa", "día", "mapa", "planeta", "idioma", "clima", "síntoma", "dilema", "truco", "sueño", "cerebro", "descanso"];
-    const FEM: [&str; 8] = ["mano", "foto", "moto", "noche", "leche", "llave", "clave", "mente"];
+    const FEM: [&str; 24] = [
+        "mano", "foto", "moto", "noche", "leche", "llave", "clave", "mente", "siesta", "casa", "cosa", "mesa", "persona", "silla", "puerta", "cama", "comida", "pila", "pregunta", "respuesta",
+        "vez", "tarde", "gente", "calle",
+    ];
     let core = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
     let toks: Vec<&str> = voz.split(' ').collect();
     let mut out: Vec<String> = toks.iter().map(|w| w.to_string()).collect();
@@ -984,6 +987,7 @@ mod tests {
         assert_eq!(promised_items("10 trucos"), None);
         assert_eq!(fix_articles("para evitar la insomnio crónico. La noche y la mano"), "para evitar el insomnio crónico. La noche y la mano");
         assert_eq!(fix_articles("Tiene una problema en el mano"), "Tiene un problema en la mano");
+        assert_eq!(fix_articles("¡O sea que necesita dormir un siesta!"), "¡O sea que necesita dormir una siesta!");
         assert_eq!(remove_tics("¿Y si tu batería durara el doble hoy mismo? Daña las celdas permanentemente hoy. Empieza hoy mismo."), "¿Y si tu batería durara el doble? Daña las celdas permanentemente. Empieza hoy mismo.");
         assert_eq!(remove_tics("Hoy mismito lo dejo hecho."), "Hoy mismito lo dejo hecho.");
         assert!(!is_clean_prose("Píldora magenta: COMISIONES. Tu banco cobra."));

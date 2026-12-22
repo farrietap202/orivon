@@ -323,7 +323,7 @@ pub fn random_actor(kind: &str, r: &mut impl FnMut() -> u64) -> Actor {
         "hombre" => &["", "lentes", "barba", "bigote", "gorra"],
         "abuelo" => &["bigote", "lentes", "barba"],
         "abuela" => &["lentes", "aretes"],
-        "mujer" => &["", "lentes", "aretes"],
+        "mujer" => &["aretes", "lentes", "aretes"],
         "nino" => &["", "lentes", "gorra"],
         "nina" => &["", "lentes"],
         _ => &[""],
@@ -790,7 +790,8 @@ async fn perform(db: &DbPool, ws: &Path, sk: &Sketch, project_id: &str, media: &
     let track = tokio::task::spawn_blocking(move || crate::audio::synthesize_lines(&ws2, &wav, &lines, "es", &mc, false, 0.10, 0.10))
         .await?
         .ok_or_else(|| anyhow::anyhow!("no hay voz disponible para el sketch"))?;
-    let take = VoiceTake { report: track.report, windows: track.windows, durations: track.scene_durations, envelope: track.envelope };
+    let mut take = VoiceTake { report: track.report, windows: track.windows, durations: track.scene_durations, envelope: track.envelope };
+    crate::production::fit_sketch(ws, &out_dir.join("narration_mix.wav"), &mut take);
     crate::operation::checkpoint()?;
     let dir = ws.join("motion2d").join(&project_id[project_id.len().saturating_sub(10)..]);
     std::fs::create_dir_all(&dir)?;
