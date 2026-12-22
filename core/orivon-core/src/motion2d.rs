@@ -1460,7 +1460,9 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
                 }
             });
             // the verdict pops as a badge on the card corner, so it never covers the headline
-            let (bx, by) = (cx + content_w / 2.0 - 40.0, top + 10.0);
+            // …nor the 2/4 chip, which lives at the right around y = 470
+            let by = if !scene.progress.is_empty() && (340.0..650.0).contains(&(top + 10.0)) { 650.0 } else { top + 10.0 };
+            let bx = cx + content_w / 2.0 - 40.0;
             with_layer(&mut pix, t, step, (bx, by), |c| {
                 c.fill(&circle(bx, by + 8.0, 112.0), paint_solid(Rgb(0, 0, 0), 0.25));
                 check_mark(c, bx, by, 104.0, good);

@@ -1665,7 +1665,7 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
             task: crate::brain::TaskKind::Light,
             system: "Eres verificador de datos de un canal en español. Para cada frase decide si lo que afirma es CORRECTO según el conocimiento general. \
                      Primero escribe en \"a_motivo\" lo que sabes del tema (máximo 15 palabras) y después \"b_correcta\": true o false. \
-                     Si es falsa, dudosa o trae una cifra inventada, escribe en \"c_corregida\" una frase verdadera de 7 a 12 palabras que ocupe su lugar y conserve su mismo inicio y número si los tiene; \
+                     Si es falsa, dudosa o trae una cifra inventada, escribe en \"c_corregida\" una frase verdadera de 7 a 12 palabras que ocupe su lugar y conserve su mismo inicio y número si los tiene. No desmientas la frase («no existe», «no causa»): di directamente lo que sí es verdad; \
                      si es correcta, repite la frase. Las bromas, preguntas, ejemplos y opiniones cuentan como correctas. \
                      Responde SOLO JSON: {\"f01\":{\"a_motivo\":\"...\",\"b_correcta\":true,\"c_corregida\":\"...\"},…}"
                 .into(),
@@ -1685,8 +1685,8 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
         let usable = a["b_correcta"] == false && (5..=17).contains(&len) && new.ends_with(['.', '!', '?']) && new != *old
             && !sentences(voz).iter().any(|s| s != old && same_sentence(s, &new))
             && prose_problems(&new).len() <= prose_problems(old).len();
-        if usable && voz.contains(old.as_str()) {
-            script.blocks[*i].voz = voz.replacen(old.as_str(), &new, 1);
+        if let Some(v) = usable.then(|| crate::skill_check::replace_claim(voz, old, &new)).flatten() {
+            script.blocks[*i].voz = v;
         }
     }
 }

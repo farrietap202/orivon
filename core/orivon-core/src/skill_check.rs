@@ -324,6 +324,21 @@ pub fn drop_empty_items(script: &mut ParsedScript) {
     script.blocks.retain(|b| !b.voz.trim().is_empty());
 }
 
+/// Puts a verified sentence in place of a false one. "These crystals do not exist" is no use without
+/// the claim it denies: then the false sentence just goes away, if the block can spare it.
+pub fn replace_claim(voz: &str, old: &str, new: &str) -> Option<String> {
+    let denies = |s: &str| words(&s.to_lowercase()).iter().any(|w| matches!(w.as_str(), "no" | "ni" | "tampoco" | "nunca" | "falso" | "mito"));
+    if !voz.contains(old) {
+        return None;
+    }
+    if denies(old) || !denies(new) {
+        return Some(voz.replacen(old, new, 1));
+    }
+    let all = sentences(voz);
+    let first = all.first().map(|s| s.as_str() == old).unwrap_or(true);
+    (all.len() >= 2 && !first).then(|| all.iter().filter(|s| s.as_str() != old).cloned().collect::<Vec<_>>().join(" "))
+}
+
 /// Almost the same sentence twice (a small model that lost its place repeats itself).
 pub fn same_sentence(a: &str, b: &str) -> bool {
     let (x, y) = (words(&a.to_lowercase()), words(&b.to_lowercase()));
@@ -1049,6 +1064,10 @@ CHEQUEO: palabras=…";
         let mut less = base.clone();
         fit_items(&mut less, 2, &t);
         assert_eq!(less.blocks.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["GANCHO", "ÍTEM 1", "ÍTEM 2", "CTA"]);
+        let voz = "Error dos: lo dejas al cien. Se forman cristales gigantes. Bájalo al ochenta.";
+        assert_eq!(replace_claim(voz, "Se forman cristales gigantes.", "Estos cristales no existen.").unwrap(), "Error dos: lo dejas al cien. Bájalo al ochenta.");
+        assert_eq!(replace_claim(voz, "Se forman cristales gigantes.", "La batería se desgasta antes.").unwrap(), "Error dos: lo dejas al cien. La batería se desgasta antes. Bájalo al ochenta.");
+        assert_eq!(replace_claim(voz, "Error dos: lo dejas al cien.", "Error dos: esto no daña nada."), None);
         assert!(same_sentence("Te mira al móvil y no a los ojos.", "Te mira al móvil y no a los ojos cuando le hablas."));
         assert!(!same_sentence("Error uno: cargas toda la noche.", "Error dos: usas un cable barato."));
     }
