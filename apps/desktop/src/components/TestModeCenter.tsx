@@ -5,7 +5,7 @@ import { EpisodeCard, Episode, scoreColor } from './EpisodeCard';
 type NicheStat = { name: string; promise: string; ai_score: number; episodes: number; avg_score: number; option: any };
 type TM = { active: boolean; round: number; niche: string; started_at: string; last_message: string; niches: NicheStat[] };
 type SkillState = { name: string; version: string; candidate: { rev: number; runs: number; rules: string[] } | null } | null;
-type Status = { testmode: TM; operation: { running: boolean; stage: string; detail: string; title: string }; references: number; skill?: SkillState };
+type Status = { testmode: TM; operation: { running: boolean; stage: string; detail: string; title: string }; references: number; turns?: boolean; skill?: SkillState };
 type Ref = { id: string; file_name: string; duration: number; metrics: { lufs: number | null; pauses_per_min: number; cuts_per_min: number }; style: any };
 
 /** "Modo prueba": the whole team trains on the owner's reference videos; nothing is published. */
@@ -120,7 +120,7 @@ export function TestModeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m
         )}
         {st.skill && (
           <div style={{ fontSize: 13, marginTop: 8 }}>
-            📘 {tr('Skill principal', 'Primary skill')}: <b>{st.skill.name}</b> v{st.skill.version}
+            📘 {st.turns ? tr('Las skills se turnan; el próximo video es de', 'Skills take turns; next video by') : tr('Skill principal', 'Primary skill')}: <b>{st.skill.name}</b> v{st.skill.version}
             {st.skill.candidate
               ? ' · ' + tr(`probando la versión candidata r${st.skill.candidate.rev} (${st.skill.candidate.runs}/3 rondas)`, `trying candidate r${st.skill.candidate.rev} (${st.skill.candidate.runs}/3 rounds)`)
               : ' · ' + tr('el Modo prueba la afina sin cambiar su línea', 'test mode refines it without changing its line')}

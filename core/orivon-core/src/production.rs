@@ -41,6 +41,11 @@ pub struct SceneSpec {
     pub visual_note: String,
     #[serde(default)]
     pub on_screen: String,
+    /// What was drawn on the scene and with which pictures, so it can be drawn again with other text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -526,7 +531,7 @@ fn assemble_motion_mp4(
     let mut list_body = String::new();
     for (i, (frame, scene)) in frames.iter().zip(scenes).enumerate() {
         let seg = seg_dir.join(format!("{tag}_{:02}.mp4", i + 1));
-        if !render_segment(ffmpeg_bin, frame, scene, scene.duration_sec.max(1.0), &seg, width, height, hw_encoders) {
+        if !render_segment(ffmpeg_bin, frame, scene, scene.duration_sec.max(0.2), &seg, width, height, hw_encoders) {
             return false;
         }
         let escaped = seg.to_string_lossy().replace('\\', "/").replace('\'', "\\'");
@@ -920,6 +925,50 @@ pub fn write_srt(path: &Path, scenes: &[SceneSpec]) -> Result<()> {
     Ok(())
 }
 
+/// The narration of an episode, made before the pictures so every scene lasts exactly what it must.
+#[derive(Debug, Clone)]
+pub struct VoiceTake {
+    pub report: audio::AudioMixReport,
+    pub windows: Vec<(f64, f64)>,
+    pub durations: Vec<f64>,
+    pub envelope: Vec<f32>,
+}
+
+/// Records the voice of every scene into the episode's folder and returns its real timing.
+pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes: &[SceneSpec], language: &str, media_cfg: &crate::media::MediaConfig) -> Result<VoiceTake> {
+    let out_dir = workspace_dir.join("renders").join(project_id);
+    std::fs::create_dir_all(&out_dir)?;
+    let audio_wav = out_dir.join("narration_mix.wav");
+    let texts: Vec<String> = scenes.iter().map(|s| s.narration.clone()).collect();
+    // The owner's music replaces the synthetic pad (FFmpeg ducks it later).
+    let music = media_cfg.music_enabled && crate::media::pick_music(workspace_dir, title_seed(title)).is_some();
+    let pad = media_cfg.music_enabled && (!music || runtime_tools::resolve_ffmpeg(workspace_dir).is_none());
+    // With a skill: continuous voice (the bible allows no pause over 0.5 s) — short breaths inside a
+    // block, a slightly longer one between blocks.
+    let k = crate::tuning::current().pauses;
+    let gaps: Vec<f64> = if scenes.iter().any(|s| !s.block.is_empty()) {
+        scenes.windows(2).map(|w| (if w[0].block_index == w[1].block_index { 0.14 } else { 0.30 } * k).min(0.49)).collect()
+    } else {
+        Vec::new()
+    };
+    if let Some(t) = audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, pad, &gaps) {
+        return Ok(VoiceTake { report: t.report, windows: t.windows, durations: t.scene_durations, envelope: t.envelope });
+    }
+    let combined_narration: String = texts.join(". ");
+    let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
+    let report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;
+    let scale = if report.duration_sec > total_dur { report.duration_sec as f64 / total_dur.max(1.0) as f64 } else { 1.0 };
+    let (mut t, mut windows, mut durations) = (0.0, Vec::new(), Vec::new());
+    for sc in scenes {
+        let d = (sc.duration_sec * scale).max(2.5);
+        windows.push((t, t + d));
+        durations.push(d);
+        t += d;
+    }
+    Ok(VoiceTake { report, windows, durations, envelope: Vec::new() })
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_project_media(
     workspace_dir: &Path,
     project_id: &str,
@@ -929,6 +978,7 @@ fn render_project_media(
     hw_encoders: &[String],
     media_cfg: &crate::media::MediaConfig,
     grade: bool,
+    voice: Option<VoiceTake>,
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, audio::AudioMixReport, Vec<SceneSpec>, Vec<(f64, f64)>)> {
     let out_dir: PathBuf = workspace_dir.join("renders").join(project_id);
     std::fs::create_dir_all(&out_dir)?;
@@ -939,39 +989,16 @@ fn render_project_media(
     let music = if media_cfg.music_enabled { crate::media::pick_music(workspace_dir, seed) } else { None };
     let ffmpeg_bin = runtime_tools::resolve_ffmpeg(workspace_dir);
 
-    // Voice: scene by scene (exact cuts) with Piper/OS voice; single pass as fallback.
-    let texts: Vec<String> = scenes.iter().map(|s| s.narration.clone()).collect();
-    let mut synced_scenes = scenes.to_vec();
-    // With a skill: continuous voice (the bible allows no pause over 0.5 s) — short breaths inside a
-    // block, a slightly longer one between blocks.
-    let gaps: Vec<f64> = if scenes.iter().any(|s| !s.block.is_empty()) {
-        scenes.windows(2).map(|w| if w[0].block_index == w[1].block_index { 0.12 } else { 0.28 }).collect()
-    } else {
-        Vec::new()
+    // Voice: scene by scene (exact cuts). Already recorded in a full production.
+    let take = match voice {
+        Some(v) if audio_wav.exists() && v.durations.len() == scenes.len() => v,
+        _ => record_voice(workspace_dir, project_id, title, scenes, language, media_cfg)?,
     };
-    let (audio_report, windows): (audio::AudioMixReport, Vec<(f64, f64)>) =
-        match audio::synthesize_scene_voices(workspace_dir, &audio_wav, &texts, language, media_cfg, music.is_none() || ffmpeg_bin.is_none(), &gaps) {
-            Some(track) => {
-                for (sc, d) in synced_scenes.iter_mut().zip(&track.scene_durations) {
-                    sc.duration_sec = d.max(1.2);
-                }
-                (track.report, track.windows)
-            }
-            None => {
-                let combined_narration: String = texts.join(". ");
-                let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
-                let report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;
-                let scale = if report.duration_sec > total_dur { report.duration_sec as f64 / total_dur.max(1.0) as f64 } else { 1.0 };
-                let mut t = 0.0;
-                let mut w = Vec::new();
-                for sc in synced_scenes.iter_mut() {
-                    sc.duration_sec = (sc.duration_sec * scale).max(2.5);
-                    w.push((t, t + sc.duration_sec));
-                    t += sc.duration_sec;
-                }
-                (report, w)
-            }
-        };
+    let mut synced_scenes = scenes.to_vec();
+    for (sc, d) in synced_scenes.iter_mut().zip(&take.durations) {
+        sc.duration_sec = *d;
+    }
+    let (audio_report, windows) = (take.report, take.windows);
 
     let bot_palettes: [[u8; 3]; 4] = [[28, 25, 74], [45, 20, 48], [12, 46, 52], [48, 32, 16]];
     let bot_rgb = bot_palettes[(seed as usize) % 4];
@@ -1534,6 +1561,10 @@ async fn draft_with_skill(
     for b in &mut parsed.blocks {
         b.voz = crate::skill_check::remove_tics(&crate::skill_check::fix_articles(&b.voz));
     }
+    let whole: String = parsed.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>().join(" ") + " " + &text;
+    for b in &mut parsed.blocks {
+        b.voz = crate::skill_check::tidy_words(&b.voz, &whole);
+    }
     crate::skill_check::align_items(title, &mut parsed);
     // the call to comment needs a word to write
     if let Some(b) = parsed.blocks.iter_mut().find(|b| crate::skill_check::kind_of(&b.name) == "cta") {
@@ -1661,7 +1692,7 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
         db,
         workspace_dir,
         crate::brain::BrainRequest {
-            agent_id: "scriptwriter".into(),
+            agent_id: "fact_checker".into(),
             task: crate::brain::TaskKind::Light,
             system: "Eres verificador de datos de un canal en español. Para cada frase decide si lo que afirma es CORRECTO según el conocimiento general. \
                      Primero escribe en \"a_motivo\" lo que sabes del tema (máximo 15 palabras) y después \"b_correcta\": true o false. \
@@ -1751,7 +1782,7 @@ async fn shorten_sentences(db: &DbPool, workspace_dir: &Path, script: &mut crate
 }
 
 /// "Comenta BANCO y te mando…" → BANCO
-fn cta_word(voz: &str) -> Option<String> {
+pub(crate) fn cta_word(voz: &str) -> Option<String> {
     voz.split_whitespace()
         .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string())
         .find(|w| w.chars().count() >= 3 && w != "COMENTA" && w.chars().all(|c| c.is_uppercase() || c.is_ascii_digit()))
@@ -1994,7 +2025,9 @@ pub async fn generate_scene_clips(db: &DbPool, workspace_dir: &Path, title: &str
     let cfg = crate::kling::get_config(db);
     let mut notes = Vec::new();
     let batch = Uuid::new_v4().simple().to_string()[..10].to_string();
-    let kling_on = cfg.enabled && crate::kling::credentials_set(workspace_dir);
+    // In the drawn style Kling animates the episode's own first drawing, once it exists (see visuals).
+    let drawn = crate::visuals::get_config(db).style == "motion2d";
+    let kling_on = cfg.enabled && crate::kling::credentials_set(workspace_dir) && !drawn;
     for scene in scenes.iter_mut().take(if kling_on { cfg.clips_per_video as usize } else { 0 }) {
         let out = workspace_dir.join("clips").join(&batch).join(format!("scene_{}.mp4", scene.index));
         // same drawing style, hero and colours as the rest of the episode
@@ -2057,6 +2090,15 @@ pub async fn run_full_production(
     language: &str,
     strategy_notes: Option<&str>,
 ) -> Result<ProductionProject> {
+    // Skills take turns: this one leads the whole episode (script, drawings, captions, auditors).
+    if crate::knowledge::get_config(db).two_models {
+        crate::local_llm::refresh_writer(false).await;
+    }
+    let turn = crate::skills::begin_turn(db);
+    crate::tuning::load(db);
+    if let Some(sk) = turn.as_ref().filter(|s| s.is_sketch()) {
+        return crate::sketch::produce(db, workspace_dir, sk, title, pillar, strategy_notes).await;
+    }
     let hw = crate::hardware::detect_hardware(Some(db))?;
     let engine = select_production_engine(&hw);
     crate::operation::checkpoint()?;
@@ -2078,11 +2120,27 @@ pub async fn run_full_production(
         .as_ref()
         .map(|d| d.scenes.clone())
         .unwrap_or_else(|| build_unique_fallback_scenes(title, engine, language));
+    // The voice goes first: the drawings are then animated for exactly as long as each line lasts.
+    let project_id = new_project_id();
+    let media_cfg = media_for_episode(db);
+    crate::operation::stage("Voz", if media_cfg.tts_engine == "clone" { "Narrando con tu voz" } else { "Narrando el guion" });
+    let voice = {
+        let (ws2, id2, t2, sc2, l2, mc2) = (workspace_dir.to_path_buf(), project_id.clone(), title.to_string(), scenes.clone(), language.to_string(), media_cfg.clone());
+        crate::visuals::unload_ollama().await;
+        tokio::task::spawn_blocking(move || record_voice(&ws2, &id2, &t2, &sc2, &l2, &mc2)).await??
+    };
+    for (sc, d) in scenes.iter_mut().zip(&voice.durations) {
+        sc.duration_sec = *d;
+    }
+    crate::operation::checkpoint()?;
     crate::operation::stage("Escenas", "Director de arte y animación de escenas");
     let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes, &look).await;
     clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes, &look).await);
+    if media_cfg.tts_engine == "clone" && !voice.report.tts_engine.starts_with("clone") {
+        clip_notes.push(format!("voz: tu voz no se pudo usar ({}); se narró con la voz local", crate::voiceclone::last_error().unwrap_or_default()));
+    }
     crate::operation::checkpoint()?;
-    crate::operation::stage("Voz y montaje", "Narración, subtítulos, música y render final");
+    crate::operation::stage("Voz y montaje", "Subtítulos, música y render final");
 
     let (db2, ws2, title2, pillar2, lang2) =
         (db.clone(), workspace_dir.to_path_buf(), title.to_string(), pillar.to_string(), language.to_string());
@@ -2092,7 +2150,7 @@ pub async fn run_full_production(
     look.composition = look.theme.composition.clone();
     let look_json = serde_json::to_value(&look)?;
     let proj = tokio::task::spawn_blocking(move || {
-        produce_episode_with_scenes(&db2, &hw, &ws2, &title2, &pillar2, &lang2, Some(scenes), draft2.as_ref(), &clip_notes, Some(&look_json))
+        produce_episode_recorded(&db2, &hw, &ws2, &title2, &pillar2, &lang2, Some(scenes), draft2.as_ref(), &clip_notes, Some(&look_json), &project_id, Some(voice), &media_cfg)
     })
     .await??;
 
@@ -2133,8 +2191,43 @@ pub fn produce_episode_with_scenes(
     clip_notes: &[String],
     look: Option<&serde_json::Value>,
 ) -> Result<ProductionProject> {
+    let media_cfg = media_for_episode(db);
+    produce_episode_recorded(db, hw, workspace_dir, title, pillar, language, custom_scenes, draft, clip_notes, look, &new_project_id(), None, &media_cfg)
+}
+
+pub fn new_project_id() -> String {
+    format!("proj_{}", &Uuid::new_v4().simple().to_string()[..10])
+}
+
+/// The media settings of the owner with what the company has learned (music level).
+pub fn media_for_episode(db: &DbPool) -> crate::media::MediaConfig {
+    let mut c = crate::media::get_config(db);
+    let t = crate::tuning::get(db);
+    if (t.music - crate::tuning::Tuning::default().music).abs() > 0.001 {
+        c.music_volume = t.music;
+    }
+    c
+}
+
+/// Same, with the voice already recorded (see `record_voice`).
+#[allow(clippy::too_many_arguments)]
+pub fn produce_episode_recorded(
+    db: &DbPool,
+    hw: &HardwareSnapshot,
+    workspace_dir: &Path,
+    title: &str,
+    pillar: &str,
+    language: &str,
+    custom_scenes: Option<Vec<SceneSpec>>,
+    draft: Option<&ScriptDraft>,
+    clip_notes: &[String],
+    look: Option<&serde_json::Value>,
+    project_id: &str,
+    voice: Option<VoiceTake>,
+    media_cfg: &crate::media::MediaConfig,
+) -> Result<ProductionProject> {
     seed_vektorlab_brand_memory(db)?;
-    let project_id = format!("proj_{}", &Uuid::new_v4().simple().to_string()[..10]);
+    let project_id = project_id.to_string();
     let engine = select_production_engine(hw).to_string();
 
     let scenes = match custom_scenes {
@@ -2147,7 +2240,7 @@ pub fn produce_episode_with_scenes(
     let viral_prediction_score = estimate_viral_potential(hook_words, scenes.len(), total_dur);
 
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, synced, windows) =
-        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &crate::media::get_config(db), crate::visuals::get_config(db).brand_grade)?;
+        render_project_media(workspace_dir, &project_id, title, &scenes, language, &hw.video_hw_encode, &media_cfg, crate::visuals::get_config(db).brand_grade, voice)?;
     // the storyboard keeps the real (voice-synced) durations
     let scenes = synced;
 
@@ -2238,6 +2331,17 @@ pub fn rerender_project(
     project_id: &str,
     updated_scenes: Vec<SceneSpec>,
 ) -> Result<ProductionProject> {
+    rerender_with(db, workspace_dir, project_id, updated_scenes, None)
+}
+
+/// Same, with the scenes and the voice already made (sketches perform their dialogue again).
+pub fn rerender_with(
+    db: &DbPool,
+    workspace_dir: &Path,
+    project_id: &str,
+    updated_scenes: Vec<SceneSpec>,
+    ready: Option<VoiceTake>,
+) -> Result<ProductionProject> {
     let existing = list_projects(db)?
         .into_iter()
         .find(|p| p.id == project_id)
@@ -2247,11 +2351,29 @@ pub fn rerender_project(
     let look: Option<crate::art_direction::Look> = existing.script.get("look").and_then(|l| serde_json::from_value(l.clone()).ok());
     crate::motion2d::set_theme(look.map(|l| l.theme));
 
+    crate::tuning::load(db);
+    let mut media_cfg = media_for_episode(db);
+    let mut updated_scenes = updated_scenes;
+    let take = match ready {
+        Some(t) => {
+            media_cfg.music_enabled = false;
+            t
+        }
+        None => {
+            let t = record_voice(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &media_cfg)?;
+            for (sc, d) in updated_scenes.iter_mut().zip(&t.durations) {
+                sc.duration_sec = *d;
+            }
+            crate::visuals::redraw_cards(workspace_dir, &mut updated_scenes);
+            t
+        }
+    };
+
     let hw_encoders = crate::hardware::detect_hardware(Some(db))
         .map(|h| h.video_hw_encode)
         .unwrap_or_default();
     let (mp4_16_9, mp4_9_16, thumb_png, srt_file, audio_wav, audio_report, updated_scenes, windows) =
-        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &crate::media::get_config(db), crate::visuals::get_config(db).brand_grade)?;
+        render_project_media(workspace_dir, project_id, &existing.title, &updated_scenes, &existing.language, &hw_encoders, &media_cfg, crate::visuals::get_config(db).brand_grade, Some(take))?;
 
     let mut timeline = existing.timeline.clone();
     if let Some(obj) = timeline.as_object_mut() {

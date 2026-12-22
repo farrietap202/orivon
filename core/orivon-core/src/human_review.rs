@@ -93,6 +93,14 @@ pub fn submit_human_review(db: &DbPool, input: HumanReviewInput) -> Result<Human
         ],
     )?;
 
+    // The comment also reaches the learning system, which turns it into real changes.
+    if !clean_comment.trim().is_empty() {
+        conn.execute(
+            "UPDATE script_examples SET owner_note = ?2, note_learned = 0 WHERE project_id = ?1 AND TRIM(owner_note) <> TRIM(?2)",
+            params![input.project_id, clean_comment],
+        )?;
+    }
+
     if input.is_permanent {
         for pref in &parsed {
             let lid = Uuid::new_v4().to_string();

@@ -23,6 +23,71 @@ pub struct AgentCard {
     pub decision_history: Vec<String>,
     pub dependencies: Vec<String>,
     pub updated_at: String,
+    /// It can be switched off and the videos still get made (without what it adds).
+    #[serde(default)]
+    pub optional: bool,
+}
+
+/// Employees whose work is a decision of the brain and that production can do without. The others
+/// are links of the production line: they are adjusted in their own screen, not switched off.
+pub const OPTIONAL: [&str; 6] = ["strategy_director", "creative_director", "fact_checker", "av_evaluator", "trend_researcher", "learning_supervisor"];
+
+/// Employee that does the work of an internal role.
+pub fn employee_of(role: &str) -> &str {
+    match role {
+        "comedy_writer" => "scriptwriter",
+        "trend_hunter" => "trend_researcher",
+        "skill_editor" | "skill_guardian" => "learning_supervisor",
+        "publisher" => "publishing_director",
+        r => r,
+    }
+}
+
+/// Switched off by the owner: the brain does not call it.
+pub fn is_off(db: &DbPool, role: &str) -> bool {
+    let id = employee_of(role);
+    if !OPTIONAL.contains(&id) {
+        return false;
+    }
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT enabled FROM agents WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).map(|e| e == 0).unwrap_or(false)
+}
+
+/// Real work and marks of each employee: calls answered by the brain, episodes made by the
+/// production line and the auditors' average of the part each one is responsible for.
+fn fill_real_numbers(db: &DbPool, list: &mut [AgentCard]) {
+    let conn = db.lock().unwrap();
+    let calls: Vec<(String, i64, i64, String)> = conn
+        .prepare("SELECT agent_id, COUNT(*), SUM(ok), COALESCE((SELECT model FROM brain_calls b WHERE b.agent_id = a.agent_id AND b.ok = 1 ORDER BY created_at DESC LIMIT 1), '') FROM brain_calls a GROUP BY agent_id")
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|it| it.flatten().collect()))
+        .unwrap_or_default();
+    let marks: std::collections::HashMap<String, f64> = conn
+        .prepare("SELECT auditor, AVG(score) FROM audits GROUP BY auditor")
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|it| it.flatten().collect()))
+        .unwrap_or_default();
+    let episodes: i64 = conn.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0)).unwrap_or(0);
+    let published: i64 = conn.query_row("SELECT COUNT(*) FROM scheduled_posts WHERE status = 'published'", [], |r| r.get(0)).unwrap_or(0);
+    for a in list.iter_mut() {
+        a.optional = OPTIONAL.contains(&a.id.as_str());
+        let mine: Vec<&(String, i64, i64, String)> = calls.iter().filter(|c| employee_of(&c.0) == a.id).collect();
+        let (n, ok) = mine.iter().fold((0, 0), |t, c| (t.0 + c.1, t.1 + c.2));
+        let (done, mark, tool): (i64, Option<f64>, Option<&str>) = match a.id.as_str() {
+            "image_generator" => (episodes, marks.get("images").copied(), Some("Z-Image-Turbo")),
+            "animation_specialist" | "video_editor" => (episodes, marks.get("tecnico").copied(), Some("Orivon + FFmpeg")),
+            "virtual_cinematographer" => (episodes, marks.get("visual").copied(), Some("Orivon")),
+            "sound_designer" => (episodes, marks.get("audio").copied(), Some("FFmpeg")),
+            "subtitle_specialist" => (episodes, marks.get("text").copied(), Some("Orivon")),
+            "thumbnail_designer" => (episodes, None, Some("FFmpeg")),
+            "originality_auditor" => (episodes, marks.get("variety").copied(), Some("Orivon")),
+            "publishing_director" => (published.max(ok), None, None),
+            "art_director" => (ok, marks.get("visual").copied(), None),
+            "voice_director" => (episodes, marks.get("audio").copied(), None),
+            _ => (ok, None, None),
+        };
+        a.completed_tasks = done;
+        a.performance_score = mark.map(|m| m / 100.0).or((n > 0).then(|| ok as f64 / n as f64)).unwrap_or(0.0);
+        a.assigned_model = mine.iter().map(|c| c.3.clone()).find(|m| !m.is_empty()).or(tool.map(String::from)).unwrap_or_else(|| "según el Cerebro IA".into());
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,12 +190,16 @@ pub fn list_agents(db: &DbPool) -> Result<Vec<AgentCard>> {
             decision_history: serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or_default(),
             dependencies: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
             updated_at: r.get(16)?,
+            optional: false,
         })
     })?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
     }
+    drop(stmt);
+    drop(conn);
+    fill_real_numbers(db, &mut out);
     Ok(out)
 }
 
@@ -164,6 +233,10 @@ pub fn add_or_replace_agent(db: &DbPool, input: AgentCreateInput) -> Result<()> 
 }
 
 pub fn set_agent_enabled(db: &DbPool, agent_id: &str, enabled: bool) -> Result<()> {
+    anyhow::ensure!(
+        enabled || OPTIONAL.contains(&agent_id),
+        "Este empleado es parte de la línea de producción: sin él no hay video. Su trabajo se ajusta en Calidad de video, Skills o Publicación"
+    );
     let now = Utc::now().to_rfc3339();
     let conn = db.lock().unwrap();
     conn.execute(

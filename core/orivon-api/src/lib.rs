@@ -101,11 +101,23 @@ async fn get_dashboard(
     let emergency_stop = security::is_emergency_stop(&st.db).unwrap_or(false);
     let gov = claude::get_governor_status(&st.db).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let posts = scheduler::list_scheduled_posts(&st.db).unwrap_or_default();
+    let brain_mode = {
+        let b = orivon_core::brain::get_config(&st.db);
+        let mut v = Vec::new();
+        if b.claude_cli_enabled || b.claude_api_enabled {
+            v.push("Claude");
+        }
+        if b.gemini_api_enabled || b.antigravity_cli_enabled {
+            v.push("Gemini");
+        }
+        v.push("IA local");
+        v.join(" + ")
+    };
 
     Ok(Json(serde_json::json!({
         "platform_brand": "Orivon",
         "media_brand": "Vórtica",
-        "niche": "Ciencia visual: lo que mueve el mundo sin que lo veas",
+        "niche": trends::get_config(&st.db).charter.channel_promise,
         "emergency_stop": emergency_stop,
         "agents_total": agents_list.len(),
         "agents_active": agents_list.iter().filter(|a| a.enabled).count(),
@@ -113,7 +125,9 @@ async fn get_dashboard(
         "tasks_count": tasks.len(),
         "scheduled_posts_count": posts.len(),
         "cadence": cadence,
-        "claude_governor": gov
+        "claude_governor": gov,
+        // who thinks right now: the local AI alone, or helped by the services the owner switched on
+        "brain_mode": brain_mode
     })))
 }
 
@@ -167,11 +181,10 @@ async fn produce_ep(
     let proj = production::run_full_production(&st.db, &st.workspace_dir, &body.title, pillar, lang, None)
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if knowledge::learn_from_review(&st.db, &proj, &qa).is_ok() {
-        let _ = knowledge::maybe_distill(&st.db, &st.workspace_dir).await;
-    }
+    let qa = orivon_core::pipeline::review_and_learn(&st.db, &st.workspace_dir, &proj, false)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .qa;
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
 
@@ -191,7 +204,9 @@ async fn submit_human_review_ep(
     Json(body): Json<human_review::HumanReviewInput>,
 ) -> Result<Json<human_review::HumanReviewRecord>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
-    human_review::submit_human_review(&st.db, body).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    let r = human_review::submit_human_review(&st.db, body);
+    learn_when_free(&st);
+    r.map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 async fn list_human_reviews_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Vec<human_review::HumanReviewRecord>>, (StatusCode, Json<ApiError>)> {
@@ -433,32 +448,13 @@ async fn list_evolutions_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
     evolution::list_evolutions(&st.db).map(Json).map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-#[derive(Deserialize)]
-struct RunEvolutionReq {
-    target_agent_id: String,
-    kind: String,
-    hypothesis: String,
-    champion_score: f64,
-    challenger_score: f64,
-}
-
-async fn run_evolution_ep(
-    State(st): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(body): Json<RunEvolutionReq>,
-) -> Result<Json<evolution::EvolutionCandidate>, (StatusCode, Json<ApiError>)> {
+async fn run_evolution_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
-    evolution::evaluate_challenger(
-        &st.db,
-        &body.target_agent_id,
-        &body.kind,
-        &body.hypothesis,
-        body.champion_score,
-        body.challenger_score,
-        serde_json::json!({"source": "owner_triggered_challenger"}),
-    )
-    .map(Json)
-    .map_err(|e| err_resp(StatusCode::FORBIDDEN, e.to_string()))
+    if orivon_core::operation::is_running() {
+        return Err(err_resp(StatusCode::CONFLICT, "El equipo está trabajando: se evalúa solo al terminar el video"));
+    }
+    let notes = orivon_core::pipeline::learn(&st.db, &st.workspace_dir).await;
+    Ok(Json(serde_json::json!({ "ok": true, "notes": notes })))
 }
 
 #[derive(Deserialize)]
@@ -595,9 +591,15 @@ async fn rerender_ep(
     Json(body): Json<RerenderReq>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, true)?;
-    let proj = production::rerender_project(&st.db, &st.workspace_dir, &id, body.scenes)
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let qa = quality::evaluate_project(&st.db, &proj, true, 85.0)
+    let existing = production::list_projects(&st.db).map_err(bad)?.into_iter().find(|p| p.id == id).ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Episodio no encontrado"))?;
+    let proj = if existing.script.pointer("/skill/sketch").is_some() {
+        orivon_core::sketch::rerender(&st.db, &st.workspace_dir, &existing, &body.scenes).await.map_err(bad)?
+    } else {
+        let (db, ws, id2) = (st.db.clone(), st.workspace_dir.clone(), id.clone());
+        tokio::task::spawn_blocking(move || production::rerender_project(&db, &ws, &id2, body.scenes)).await.map_err(bad)?.map_err(bad)?
+    };
+    let _ = orivon_core::auditors::audit_project(&st.db, &st.workspace_dir, &proj).await;
+    let qa = quality::evaluate_project(&st.db, &proj, true, quality::threshold(&st.db))
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
@@ -1384,10 +1386,7 @@ async fn produce_trend_ep(
         .await
         .map_err(ie)?;
     let _ = vector_store::index_document(&st.db, "scripts", &proj.id, &format!("{} — {}", proj.title, proj.script));
-    let qa = quality::evaluate_project(&st.db, &proj, true, 85.0).map_err(ie)?;
-    if knowledge::learn_from_review(&st.db, &proj, &qa).is_ok() {
-        let _ = knowledge::maybe_distill(&st.db, &st.workspace_dir).await;
-    }
+    let qa = orivon_core::pipeline::review_and_learn(&st.db, &st.workspace_dir, &proj, false).await.map_err(ie)?.qa;
     Ok(Json(serde_json::json!({"project": proj, "quality_review": qa})))
 }
 
@@ -1461,7 +1460,9 @@ async fn testmode_status_ep(State(st): State<Arc<AppState>>, headers: HeaderMap)
     check_auth(&st, &headers, false)?;
     Ok(Json(serde_json::json!({
         "testmode": orivon_core::testmode::status(&st.db),
-        "skill": orivon_core::skills::list(&st.db).into_iter().find(|s| s.primary).map(|s| serde_json::json!({
+        "turns": orivon_core::skills::mode(&st.db) == "rotate",
+        "skill": orivon_core::skills::next_in_turn(&st.db).filter(|_| orivon_core::skills::mode(&st.db) == "rotate").and_then(|id| orivon_core::skills::get(&st.db, &id))
+            .or_else(|| orivon_core::skills::list(&st.db).into_iter().find(|s| s.primary)).map(|s| serde_json::json!({
             "name": s.name, "version": s.version_label,
             "candidate": s.candidate.as_ref().map(|c| serde_json::json!({"rev": c.rev, "runs": c.runs, "rules": c.rules})),
         })),
@@ -1594,7 +1595,118 @@ async fn rate_episode_ep(
     // the skill's evolution weighs the owner's stars too
     orivon_core::skills::set_run_stars(&st.db, &id, body.stars);
     let _ = security::record_audit(&st.db, "owner", "rate_episode", &id, true, &format!("{}★ {note}", body.stars));
+    learn_when_free(&st);
+    Ok(Json(serde_json::json!({ "ok": true, "learning": !note.trim().is_empty() })))
+}
+
+/// A comment of the owner is turned into changes right away, unless the team is working: then the
+/// episode in progress keeps the graphics card and the comment is read when it ends.
+fn learn_when_free(st: &Arc<AppState>) {
+    if orivon_core::operation::is_running() || security::is_emergency_stop(&st.db).unwrap_or(false) {
+        return;
+    }
+    let st = st.clone();
+    tokio::spawn(async move {
+        // the phone and the desktop send several ratings in a row while the owner types
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        if orivon_core::operation::is_running() {
+            return;
+        }
+        for n in orivon_core::pipeline::learn(&st.db, &st.workspace_dir).await {
+            let _ = orivon_core::orchestrator::publish_event(&st.db, "learning.applied", "learning_supervisor", serde_json::json!({ "title": n }));
+        }
+    });
+}
+
+/// What the company has learned as numbers and rules, and whether each change helped.
+async fn learning_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, false)?;
+    let t = orivon_core::tuning::get(&st.db);
+    let d = orivon_core::tuning::Tuning::default();
+    let knobs: Vec<serde_json::Value> = orivon_core::tuning::KNOBS
+        .iter()
+        .map(|k| serde_json::json!({ "id": k.id, "label": k.label, "min": k.min, "max": k.max, "step": k.step, "value": t.get(k.id), "default": d.get(k.id) }))
+        .collect();
+    // marks of the auditors, episode by episode (oldest first), to see whether it improves
+    let (series, pending): (Vec<serde_json::Value>, i64) = {
+        let conn = st.db.lock().unwrap();
+        let v = conn
+            .prepare(
+                "SELECT p.title, p.created_at, COALESCE(json_extract(p.script_json, '$.skill.id'), ''), AVG(a.score), (SELECT owner_stars FROM script_examples e WHERE e.project_id = p.id)
+                 FROM projects p JOIN audits a ON a.project_id = p.id GROUP BY p.id ORDER BY p.created_at DESC LIMIT 40",
+            )
+            .and_then(|mut s| {
+                s.query_map([], |r| {
+                    Ok(serde_json::json!({ "title": r.get::<_, String>(0)?, "at": r.get::<_, String>(1)?, "skill": r.get::<_, String>(2)?, "score": (r.get::<_, f64>(3)? * 10.0).round() / 10.0, "stars": r.get::<_, Option<i64>>(4)? }))
+                })
+                .map(|it| it.flatten().collect::<Vec<_>>())
+            })
+            .unwrap_or_default();
+        let p = conn.query_row("SELECT COUNT(*) FROM script_examples WHERE note_learned = 0 AND TRIM(owner_note) != ''", [], |r| r.get(0)).unwrap_or(0);
+        (v.into_iter().rev().collect(), p)
+    };
+    let testing: Vec<_> = knowledge::playbook(&st.db, true).unwrap_or_default().into_iter().filter(|r| r.origin.starts_with("auditor:") && !r.active && r.result.is_empty() && !r.created_at.is_empty() && r.confidence == 0.5).take(12).collect();
+    Ok(Json(serde_json::json!({
+        "knobs": knobs,
+        "changes": orivon_core::tuning::changes(&st.db, 40),
+        "waiting_second_opinion": testing,
+        "episodes": series,
+        "pending_comments": pending,
+        "quality_threshold": quality::threshold(&st.db),
+        "models": { "writer": if orivon_core::local_llm::writer_ready() && knowledge::get_config(&st.db).two_models { orivon_core::local_llm::WRITER_MODEL } else { orivon_core::local_llm::PREFERRED_MODEL }, "eyes": orivon_core::local_llm::PREFERRED_MODEL, "writer_ready": orivon_core::local_llm::writer_ready() },
+    })))
+}
+
+#[derive(Deserialize)]
+struct KnobReq {
+    id: String,
+    value: f64,
+}
+
+async fn learning_knob_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<KnobReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if b.id == "quality_threshold" {
+        quality::set_threshold(&st.db, b.value as i64).map_err(bad)?;
+    } else {
+        orivon_core::tuning::set_value(&st.db, &b.id, b.value).ok_or_else(|| bad("ese ajuste no existe"))?;
+    }
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn learning_undo_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::tuning::undo(&st.db, &id).map_err(bad)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct SkillModeReq {
+    mode: String,
+}
+
+async fn skill_mode_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<SkillModeReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::skills::set_mode(&st.db, &b.mode).map_err(bad)?;
+    let _ = security::record_audit(&st.db, "owner", "skill_mode", &b.mode, true, "");
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn skill_rotation_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>, Json(b): Json<SkillEnableReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    orivon_core::skills::set_in_rotation(&st.db, &id, b.enabled).map_err(bad)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// Switches the owner's cloned voice on or off.
+async fn voiceclone_enable_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<SkillEnableReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    check_auth(&st, &headers, true)?;
+    if b.enabled && !orivon_core::voiceclone::ready(&st.workspace_dir) {
+        return Err(err_resp(StatusCode::CONFLICT, "Tu voz todavía no está lista: falta la grabación o terminar de instalar el motor"));
+    }
+    let mut c = media::get_config(&st.db);
+    c.tts_engine = if b.enabled { "clone" } else { "auto" }.into();
+    media::set_config(&st.db, &c, "owner").map_err(bad)?;
+    Ok(Json(serde_json::json!({ "ok": true, "enabled": b.enabled })))
 }
 
 async fn audit_episode_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
@@ -1633,6 +1745,8 @@ async fn skills_ep(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Resul
         "active": active,
         "eval_rounds": orivon_core::skills::EVAL_ROUNDS,
         "propose_every": orivon_core::skills::PROPOSE_EVERY,
+        "mode": orivon_core::skills::mode(&st.db),
+        "next": if orivon_core::skills::mode(&st.db) == "rotate" { orivon_core::skills::next_in_turn(&st.db) } else { None },
     })))
 }
 
@@ -1717,7 +1831,7 @@ struct SkillCheckReq {
 /// Checks any script text against the primary skill (the skill's validator, in Orivon).
 async fn skill_check_ep(State(st): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<SkillCheckReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     check_auth(&st, &headers, false)?;
-    let sk = orivon_core::skills::primary(&st.db).ok_or_else(|| bad("No hay una skill principal activa"))?;
+    let sk = orivon_core::skills::primary(&st.db).filter(|s| s.has_script_targets()).ok_or_else(|| bad("El validador de guiones necesita una skill de guion narrado como principal"))?;
     let parsed = orivon_core::skill_check::parse(&b.text);
     let report = orivon_core::skill_check::check(&parsed, &sk.targets);
     Ok(Json(serde_json::json!({ "skill": sk.name, "version": sk.version_label, "parsed": parsed, "report": report })))
@@ -2079,13 +2193,7 @@ async fn operation_run_ep(
                 let pillar = body.pillar.unwrap_or_else(|| "General".into());
                 match production::run_full_production(&db, &ws, &t, &pillar, "es", None).await {
                     Ok(proj) => {
-                        orivon_core::operation::stage("Calidad", "Revisión de calidad y aprendizaje");
-                        let qa = quality::evaluate_project(&db, &proj, true, 85.0);
-                        if let Ok(qa) = &qa {
-                            if knowledge::learn_from_review(&db, &proj, qa).is_ok() {
-                                let _ = knowledge::maybe_distill(&db, &ws).await;
-                            }
-                        }
+                        let qa = orivon_core::pipeline::review_and_learn(&db, &ws, &proj, false).await.map(|r| r.qa);
                         Ok(format!("Episodio listo: «{}» (QA {})", proj.title, qa.map(|q| format!("{:.0}/100", q.total_score)).unwrap_or_else(|_| "—".into())))
                     }
                     Err(e) => Err(format!("{e:#}")),
@@ -2258,6 +2366,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/skills/:id/revisions/:rev/retire", post(skill_retire_ep))
         .route("/api/v1/voiceclone", get(voiceclone_status_ep))
         .route("/api/v1/voiceclone/install", post(voiceclone_install_ep))
+        .route("/api/v1/voiceclone/enable", post(voiceclone_enable_ep))
+        .route("/api/v1/learning", get(learning_ep))
+        .route("/api/v1/learning/knob", post(learning_knob_ep))
+        .route("/api/v1/learning/undo/:id", post(learning_undo_ep))
+        .route("/api/v1/skills/mode", post(skill_mode_ep))
+        .route("/api/v1/skills/:id/rotation", post(skill_rotation_ep))
         .route(
             "/api/v1/voiceclone/reference",
             get(voiceclone_reference_get_ep)

@@ -138,7 +138,7 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
           <span>
             {tr('Motor', 'Engine')}{' '}
             <select value={cfg.tts_engine} disabled={busy !== null} onChange={(e) => save({ ...cfg, tts_engine: e.target.value })}>
-              <option value="auto">{tr('Automático (tu voz o Piper)', 'Auto (your voice or Piper)')}</option>
+              <option value="auto">{tr('Automático (la mejor voz local instalada)', 'Auto (best local voice installed)')}</option>
               <option value="clone">{tr('Mi voz clonada', 'My cloned voice')}</option>
               <option value="piper">{tr('Solo Piper', 'Piper only')}</option>
               <option value="os">{tr('Voz del sistema', 'System voice')}</option>
@@ -161,14 +161,14 @@ export function MediaCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg:
         </div>
       </div>
 
-      <VoiceClonePanel lang={lang} notify={notify} />
+      <VoiceClonePanel lang={lang} notify={notify} onChange={load} />
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>{tr('Clips reales (Pexels)', 'Real footage (Pexels)')}</h3>
         <div style={{ fontSize: 12, color: 'var(--muted)' }}>
           {tr(
-            'Video de stock gratuito y libre de uso comercial. Se usa en las escenas que Kling no genera. Pide tu clave gratis en pexels.com/api.',
-            'Free stock video, free for commercial use. Used for the scenes Kling does not generate. Get a free key at pexels.com/api.'
+            'Video de stock gratuito y libre de uso comercial. Se usa cuando abajo eliges el estilo «Imágenes IA / fotos reales»; en los reels ilustrados y los sketches no, porque romperían el dibujo. Pide tu clave gratis en pexels.com/api.',
+            'Free stock video, free for commercial use. Used when you pick the “AI images / real photos” style below; not in illustrated reels or sketches, where it would break the drawing. Get a free key at pexels.com/api.'
           )}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10, fontSize: 13 }}>

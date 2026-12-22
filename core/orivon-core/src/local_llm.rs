@@ -13,6 +13,10 @@ static LAST_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mut
 
 /// Local model Orivon prefers (better Spanish and structured output); pulled automatically.
 pub const PREFERRED_MODEL: &str = "qwen3.5:9b";
+/// Writes better Spanish and better jokes than the 9B model in our tests, and understands the owner's
+/// comments better; it needs ~8 GB of video memory. The 9B one stays as the "eyes" (it reads frames
+/// more accurately) and as the only model on smaller cards.
+pub const WRITER_MODEL: &str = "gemma4:12b-it-qat";
 /// Older default kept as fallback while the preferred one downloads.
 pub const FALLBACK_MODEL: &str = "qwen2.5:7b";
 
@@ -22,6 +26,34 @@ pub async fn installed_models() -> Vec<String> {
     let Ok(r) = c.get("http://127.0.0.1:11434/api/tags").send().await else { return Vec::new() };
     let Ok(j) = r.json::<serde_json::Value>().await else { return Vec::new() };
     j["models"].as_array().map(|a| a.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// The writer model is installed and fits in the graphics card (checked at start and before producing).
+static WRITER_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn writer_ready() -> bool {
+    WRITER_READY.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Video memory the writer model needs to run entirely on the card.
+pub fn writer_fits() -> bool {
+    crate::hardware::detect_hardware(None).map(|h| h.vram_mb >= 11_000).unwrap_or(false)
+}
+
+/// Looks for the writer model; with `pull` it is downloaded once if the card can run it (~7 GB).
+pub async fn refresh_writer(pull: bool) -> bool {
+    let installed = |v: &[String]| v.iter().any(|m| m == WRITER_MODEL);
+    let mut ok = installed(&installed_models().await);
+    if !ok && pull && writer_fits() {
+        tracing::info!("pulling {WRITER_MODEL} into Ollama");
+        if let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(6 * 3600)).build() {
+            let _ = c.post("http://127.0.0.1:11434/api/pull").json(&serde_json::json!({ "model": WRITER_MODEL, "stream": false })).send().await;
+        }
+        ok = installed(&installed_models().await);
+    }
+    let ok = ok && writer_fits();
+    WRITER_READY.store(ok, std::sync::atomic::Ordering::SeqCst);
+    ok
 }
 
 static PULLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -140,9 +172,25 @@ pub async fn generate_local_reasoning_opts(
     want_json: bool,
     schema: Option<&serde_json::Value>,
 ) -> LocalLlmResponse {
+    let t = if want_json { 0.35 } else { 0.7 };
+    generate_local_reasoning_at(preferred_provider, model, system_prompt, user_prompt, want_json, schema, t).await
+}
+
+/// Same, choosing how adventurous the answer is (comedy needs more than a fact check).
+#[allow(clippy::too_many_arguments)]
+pub async fn generate_local_reasoning_at(
+    preferred_provider: &str,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    want_json: bool,
+    schema: Option<&serde_json::Value>,
+    temperature: f64,
+) -> LocalLlmResponse {
     let client = reqwest::Client::builder()
         // A cold 7B model load (e.g. right after image generation freed the GPU) can take a while.
-        .timeout(Duration::from_secs(180))
+        // (a 12B one read from a hard disk, almost two minutes)
+        .timeout(Duration::from_secs(420))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -155,7 +203,7 @@ pub async fn generate_local_reasoning_opts(
             "model": model,
             "stream": false,
             // 8k context fits the playbook + examples; lower temperature for structured answers.
-            "options": { "num_gpu": 99, "num_ctx": num_ctx, "temperature": if want_json { 0.35 } else { 0.7 }, "top_p": 0.9, "top_k": 40,
+            "options": { "num_gpu": 99, "num_ctx": num_ctx, "temperature": temperature, "top_p": if temperature > 0.8 { 0.95 } else { 0.9 }, "top_k": 40,
                 // Qwen ships with presence_penalty 1.5: in long Spanish texts it bans ordinary words and
                 // the sentences drift into filler ("hoy mismo", "jamás nunca más"). Off on purpose.
                 "presence_penalty": 0.0, "frequency_penalty": 0.0, "repeat_penalty": 1.03 },

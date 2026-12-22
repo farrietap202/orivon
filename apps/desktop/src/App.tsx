@@ -9,6 +9,7 @@ import { Lang, STRINGS } from './lib/i18n';
 import { VirtualOfficeHQ } from './components/VirtualOfficeHQ';
 import { BrainCenter } from './components/BrainCenter';
 import { KnowledgeCenter } from './components/KnowledgeCenter';
+import { EvolutionCenter } from './components/EvolutionCenter';
 import { TrendsCenter } from './components/TrendsCenter';
 import { MediaCenter } from './components/MediaCenter';
 import { TestModeCenter } from './components/TestModeCenter';
@@ -64,7 +65,7 @@ export function App() {
 
   const [newTitle, setNewTitle] = useState('¿Por qué aparecen olas gigantes en océanos en calma?');
   const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
-  const [reviewPermanents, setReviewPermanents] = useState<Record<string, boolean>>({});
+  const [reviewStars, setReviewStars] = useState<Record<string, number>>({});
   const [budgetInput, setBudgetInput] = useState('25');
 
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -528,7 +529,7 @@ export function App() {
               <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Empleados Activos', 'Active Employees')}</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.agents_active} / {dashboard.agents_total}</div></div>
               <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Producciones', 'Productions')}</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.projects_count}</div></div>
               <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Publicaciones Programadas', 'Scheduled Posts')}</div><div style={{ fontSize: 26, fontWeight: 700 }}>{dashboard.scheduled_posts_count}</div></div>
-              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Modo Claude', 'Claude Mode')}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{dashboard.claude_governor?.mode}</div></div>
+              <div className="card"><div style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Quién piensa ahora', 'Who is thinking now')}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{dashboard.brain_mode || dashboard.claude_governor?.mode}</div></div>
             </div>
 
             <div className="card">
@@ -655,8 +656,11 @@ export function App() {
                       </div>
                       <p style={{ fontSize: 12, color: 'var(--muted)' }}>{a.responsibility}</p>
                       <div style={{ fontSize: 12 }}>{tr('Modelo:', 'Model:')} <code>{a.assigned_model}</code></div>
-                      <div style={{ fontSize: 12 }}>{tr('Rendimiento:', 'Score:')} {(a.performance_score * 100).toFixed(0)}% • {tr('Completadas:', 'Done:')} {a.completed_tasks}</div>
+                      <div style={{ fontSize: 12 }}>{tr('Nota:', 'Mark:')} {a.performance_score > 0 ? (a.performance_score * 100).toFixed(0) + '%' : '—'} • {tr('Trabajos hechos:', 'Jobs done:')} {a.completed_tasks}</div>
                       <div style={{ marginTop: 10 }}>
+                        {!a.optional && a.enabled ? (
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>{tr('Imprescindible en la línea de producción', 'Essential in the production line')}</span>
+                        ) : (
                         <button
                           className="btn"
                           disabled={toggling}
@@ -667,6 +671,7 @@ export function App() {
                             ? tr('Actualizando...', 'Updating...')
                             : (a.enabled ? tr('Desactivar', 'Disable') : tr('Activar', 'Enable'))}
                         </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -710,7 +715,6 @@ export function App() {
                 const rerenderKey = `rerender_${p.id}`;
                 const reviewKey = `review_${p.id}`;
                 const projComment = reviewComments[p.id] || '';
-                const projPerm = reviewPermanents[p.id] ?? true;
                 return (
                   <div key={p.id} className="card">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
@@ -767,16 +771,9 @@ export function App() {
                                 setSceneEdits({ ...sceneEdits, [p.id]: next });
                               }}
                             />
-                            <input
-                              type="number"
-                              style={{ width: 68 }}
-                              disabled={isBusy(rerenderKey)}
-                              value={sc.duration_sec}
-                              onChange={(e) => {
-                                const next = scenes.map((item: any, j: number) => j === idx ? { ...item, duration_sec: Number(e.target.value) || 4 } : item);
-                                setSceneEdits({ ...sceneEdits, [p.id]: next });
-                              }}
-                            />
+                            <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }} title={tr('La duración la marca la voz', 'The voice sets the length')}>
+                              {Number(sc.duration_sec || 0).toFixed(1)} s
+                            </span>
                           </div>
                         ))}
                         <button
@@ -809,43 +806,45 @@ export function App() {
                       </div>
                     )}
                     <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
+                      <span style={{ whiteSpace: 'nowrap', fontSize: 22, lineHeight: 1 }}>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            aria-label={`${n} ${tr('estrellas', 'stars')}`}
+                            disabled={isBusy(reviewKey)}
+                            onClick={() => setReviewStars({ ...reviewStars, [p.id]: n })}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, padding: 1, color: n <= (reviewStars[p.id] || 0) ? '#fbbf24' : '#475569' }}
+                          >
+                            ★
+                          </button>
+                        ))}
+                      </span>
                       <input
-                        placeholder={tr('Comentario del propietario (ej. Utiliza más animaciones)...', 'Owner feedback (e.g. Use more animations)...')}
+                        placeholder={tr('Qué te gustó o qué cambiarías (ej. «las transiciones son bruscas»)', 'What you liked or would change (e.g. “transitions are abrupt”)')}
                         value={projComment}
                         disabled={isBusy(reviewKey)}
                         onChange={(e) => setReviewComments({ ...reviewComments, [p.id]: e.target.value })}
                       />
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
-                        <input
-                          type="checkbox"
-                          style={{ width: 'auto' }}
-                          checked={projPerm}
-                          disabled={isBusy(reviewKey)}
-                          onChange={(e) => setReviewPermanents({ ...reviewPermanents, [p.id]: e.target.checked })}
-                        />{' '}
-                        {tr('Permanente', 'Permanent')}
-                      </label>
                       <button
                         className="btn"
-                        disabled={isBusy(reviewKey)}
+                        disabled={isBusy(reviewKey) || !reviewStars[p.id]}
+                        title={!reviewStars[p.id] ? tr('Primero elige las estrellas', 'Pick the stars first') : ''}
                         onClick={() =>
                           runAction(
                             reviewKey,
                             async () => {
-                              await apiPost('/api/v1/reviews/human', {
-                                project_id: p.id, overall_score: 9, visual_score: 9, narrative_score: 9,
-                                audio_score: 8, voice_score: 8, pacing_score: 9, thumbnail_score: 9,
-                                originality_score: 9, comment: projComment || tr('Buen ritmo', 'Good pacing'), is_permanent: projPerm,
-                              });
+                              await apiPost(`/api/v1/episodes/${p.id}/rate`, { stars: reviewStars[p.id], note: projComment });
                               setReviewComments({ ...reviewComments, [p.id]: '' });
                               await refreshCurrent('studio');
                             },
-                            tr('Evaluación registrada en la memoria de aprendizaje', 'Review saved to learning memory')
+                            projComment.trim()
+                              ? tr('Guardado: la IA convierte tu comentario en cambios (mira Aprendizaje)', 'Saved: the AI turns your comment into changes (see Learning)')
+                              : tr('Calificación guardada', 'Rating saved')
                           )
                         }
                       >
                         {isBusy(reviewKey) && <span className="btn-spin" />}
-                        {isBusy(reviewKey) ? tr('Enviando...', 'Submitting...') : tr('Enviar Evaluación', 'Submit Review')}
+                        {isBusy(reviewKey) ? tr('Enviando...', 'Submitting...') : tr('Enviar calificación', 'Send rating')}
                       </button>
                     </div>
                   </div>
@@ -862,6 +861,21 @@ export function App() {
               <div>{tr('Hora actual en Costa Rica:', 'Current CR Time:')} {calendar.cadence.current_time_cr}</div>
               <div>{tr('Fase operativa:', 'Phase:')} <strong>{calendar.cadence.operational_phase}</strong></div>
               <div>{tr('Horizonte semanal:', 'Horizon:')} {calendar.cadence.horizon_start_wed_cr} → {calendar.cadence.horizon_end_next_wed_cr}</div>
+            </div>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>{tr('Publicaciones programadas', 'Scheduled posts')}</h3>
+              {(() => {
+                const open = (calendar.scheduled_posts || []).filter((s: any) => !/cancel|published|failed/.test(s.status)).sort((a: any, b: any) => a.scheduled_at_utc.localeCompare(b.scheduled_at_utc));
+                if (open.length === 0) return <div style={{ fontSize: 13, color: 'var(--muted)' }}>{tr('No hay nada en cola. Los videos aprobados por calidad se programan solos.', 'Nothing queued. Videos approved by quality are scheduled automatically.')}</div>;
+                return open.slice(0, 30).map((s: any) => (
+                  <div key={s.id} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
+                    <b style={{ minWidth: 150 }}>{new Date(s.scheduled_at_utc).toLocaleString(lang === 'es' ? 'es' : 'en', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>
+                    <span className="badge">{s.platform}</span>
+                    <span style={{ flex: 1 }}>{projects.find((p) => p.id === s.project_id)?.title || s.project_id}</span>
+                    <span style={{ color: 'var(--muted)' }}>{s.status === 'awaiting_approval' ? tr('espera tu aprobación', 'waiting for your approval') : s.status}</span>
+                  </div>
+                ));
+              })()}
             </div>
             <div className="card">
               <h3 style={{ marginTop: 0 }}>{tr('Matriz de Capacidades Sociales y Conexión OAuth2 Oficial', 'Social Capability Matrix & Official OAuth2 Connect')}</h3>
@@ -1666,42 +1680,7 @@ export function App() {
 
         {page === 'brain' && <BrainCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
 
-        {page === 'evolution' && (
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>{tr('Motor de Evolución (Champion / Challenger)', 'Evolution Engine (Champion / Challenger)')}</h3>
-            <button
-              className="btn btn-primary"
-              disabled={isBusy('evolution_run')}
-              onClick={() =>
-                runAction(
-                  'evolution_run',
-                  async () => {
-                    await apiPost('/api/v1/evolution', {
-                      target_agent_id: 'scriptwriter',
-                      kind: 'prompt_structure',
-                      hypothesis: 'Un gancho de curiosidad visual en 2 frases aumenta la retención esperada',
-                      champion_score: 84.0,
-                      challenger_score: 89.2,
-                    });
-                    await refreshCurrent('evolution');
-                  },
-                  tr('Prueba Challenger aislada completada', 'Isolated Challenger benchmark completed')
-                )
-              }
-            >
-              {isBusy('evolution_run') && <span className="btn-spin" />}
-              {isBusy('evolution_run') ? tr('Ejecutando prueba...', 'Running benchmark...') : tr('Ejecutar Prueba Challenger Aislada', 'Run Isolated Challenger Benchmark')}
-            </button>
-            <div style={{ marginTop: 12 }}>
-              {evolutions.map((e) => (
-                <div key={e.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                  <strong>{e.target_agent_id}</strong> ({e.kind}): Champion {e.champion_score} vs Challenger {e.challenger_score} →{' '}
-                  <span className="badge">{e.promoted ? tr('PROMOVIDO', 'PROMOTED') : tr('REVERTIDO', 'ROLLED BACK')}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {page === 'evolution' && <EvolutionCenter lang={lang} notify={(msg, kind = 'info') => showToast(kind, msg)} />}
         {updateOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <div className="card" style={{ width: 480, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 10 }}>

@@ -423,7 +423,7 @@ pub async fn install_local_ai(ws: &Path) -> Result<String> {
 }
 
 /// Frees VRAM held by Ollama before generating images (best effort).
-async fn unload_ollama() {
+pub(crate) async fn unload_ollama() {
     let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return };
     let Ok(r) = c.get("http://127.0.0.1:11434/api/ps").send().await else { return };
     let Ok(j) = r.json::<serde_json::Value>().await else { return };
@@ -451,11 +451,14 @@ pub fn clean_ai_prompt(p: &str) -> String {
             (None, c) => out.push(c),
         }
     }
-    let banned = ["text", "title", "titles", "caption", "captions", "logo", "logos", "sign", "signs", "label", "labels", "words", "letters", "lettering", "typography", "font", "watermark", "vórtica", "vortica"];
+    // counters, ticks and speech asked for in the script are drawn by the renderer: the image model
+    // would write them again, badly ("PPERO ESPERA", "2/4")
+    let is_counter = |w: &str| w.split_once('/').map(|(a, b)| !a.is_empty() && !b.is_empty() && (a.to_string() + b).chars().all(|c| c.is_ascii_digit())).unwrap_or(false);
+    let banned = ["counter", "contador", "checkmark", "tick", "speech", "bubble", "subtitle", "subtitles", "headline", "says", "saying", "written", "writing", "number", "numbers", "text", "title", "titles", "caption", "captions", "logo", "logos", "sign", "signs", "label", "labels", "words", "letters", "lettering", "typography", "font", "watermark", "vórtica", "vortica"];
     out.split_whitespace()
         .filter(|w| {
             let l = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-            !banned.contains(&l.as_str())
+            !banned.contains(&l.as_str()) && !is_counter(w.trim_matches(|c: char| !c.is_ascii_digit() && c != '/'))
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -489,7 +492,7 @@ fn sd_time_limit(vram_mb: u64) -> Duration {
 
 /// Draws one picture. If another program (usually the text model) takes the card's memory in the
 /// middle, the attempt is dropped, the memory freed and the picture tried once more.
-async fn run_sd(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
+pub(crate) async fn run_sd(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, vram_mb: u64) -> Result<()> {
     unload_ollama().await;
     match run_sd_once(ws, full, out, seed, steps, vram_mb).await {
         Err(e) if !stop_drawing() => {
@@ -877,8 +880,7 @@ pub async fn fetch_scene_images(db: &DbPool, ws: &Path, title: &str, scenes: &mu
     if !cfg.enabled {
         return notes;
     }
-    // A primary skill is drawn in motion 2D whatever the image style says.
-    if cfg.style == "motion2d" || crate::skills::primary(db).is_some() {
+    if cfg.style == "motion2d" {
         return motion2d_scenes(db, ws, title, scenes, &cfg, look).await;
     }
     let pending: Vec<usize> = scenes.iter().enumerate().filter(|(_, s)| s.clip_path.is_none()).map(|(i, _)| i).collect();
@@ -1052,7 +1054,10 @@ pub async fn plan_cards(db: &DbPool, ws: &Path, title: &str, scenes: &[SceneSpec
          GUÍA DE ESTILO DEL DUEÑO:\n{}\n\
          DIRECCIÓN DE ARTE DE ESTE EPISODIO (única, no uses otra): técnica «{}»; protagonista: {} ({}); escenario: {}. Idea visual: {}\n\
          Layouts posibles: title, list, compare, counter, stat, flow, stamp, character, cta.{role_guide}\n\
-         Campos: layout; headline (máx 6 palabras, en español); highlight (UNA palabra del headline); subtitle (opcional, corto); \
+         MUY IMPORTANTE: los subtítulos ya escriben en pantalla TODO lo que dice la frase. headline, subtitle, say, left, right e items solo sirven para AÑADIR algo que la frase no dice \
+         (el nombre de la cosa, una cifra, un contraste); si repetirían la frase, deja headline vacío y usa layout title. La mayoría de las escenas son solo dibujo y subtítulos. \
+         flow y compare llevan SIEMPRE left y right con texto distinto. Máximo 1 de cada 3 escenas con list, compare, flow, counter o stat.\n\
+         Campos: layout; headline (máx 4 palabras, en español, o vacío); highlight (UNA palabra del headline); subtitle (opcional, corto); \
          items (solo list, 2-5 elementos de máx 4 palabras); left y right (compare: malo/bueno; flow: origen/destino); number y unit (counter/stat, \
          usa la cifra que dice la frase); verdict (stamp: good|bad); mood (neutral|happy|surprised|thinking|worried); say (character: lo que dice el protagonista, máx 10 palabras); \
          badge (1-3 letras, opcional); keyword (solo cta: la palabra a comentar); illustration (EN INGLÉS, máx 30 palabras: UNA acción concreta y exagerada que muestre LITERALMENTE lo que dice la frase, con objetos \
@@ -1203,9 +1208,8 @@ pub fn apply_skill_roles(cards: &mut [crate::motion2d::CardScene], scenes: &[Sce
             }
             "cta" => {
                 c.layout = "cta".into();
-                if c.keyword.trim().is_empty() {
-                    c.keyword = cta_keyword(&s.narration);
-                }
+                // the word typed in the box is the one the voice asks for, whatever the model wrote
+                c.keyword = crate::production::cta_word(&s.narration).unwrap_or_else(|| cta_keyword(&s.narration));
             }
             "remate" if c.layout != "character" && c.layout != "title" => c.layout = "title".into(),
             _ => {}
@@ -1274,6 +1278,11 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
     if !planned {
         notes.push("motion2d: el director de arte no respondió; se usaron tarjetas automáticas".into());
     }
+    let level = crate::tuning::current().screen_text;
+    let mut cards = cards;
+    for (c, s) in cards.iter_mut().zip(scenes.iter()) {
+        c.declutter(&s.narration, level);
+    }
     let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let dir = ws.join("motion2d").join(&batch);
     // One illustration per scene (two for long ones), all in the drawing style of the episode.
@@ -1290,12 +1299,31 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         }
     };
     let wanted: Vec<usize> = (0..scenes.len()).filter(|i| scenes[*i].clip_path.is_none()).collect();
-    if cfg.local_ai_enabled && local_ai_ready(ws) {
+    if cfg.prefer == "photos" && cfg.photos_enabled {
+        let mut used = Vec::new();
+        for (n, i) in wanted.iter().copied().enumerate() {
+            if n as u32 >= cfg.max_images_per_video || crate::operation::cancel_requested() {
+                break;
+            }
+            crate::operation::stage("Escenas", &format!("Buscando foto real {}/{}", n + 1, wanted.len()));
+            let out = dir.join(format!("illus_{}.png", i + 1));
+            let q = crate::media::stock_query(&prompt_of(i).replace("HERO", ""));
+            let two: String = q.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+            if let Ok(credit) = find_photo_any(ws, cfg, &[q, two], &mut used, &out).await {
+                if normalize_png(&ff, &out) {
+                    illus.insert(i, vec![out]);
+                    notes.push(format!("credit: {credit}"));
+                }
+            }
+        }
+    }
+    let to_draw: Vec<usize> = wanted.iter().copied().filter(|i| !illus.contains_key(i)).collect();
+    if cfg.local_ai_enabled && local_ai_ready(ws) && !to_draw.is_empty() {
         unload_ollama().await;
         let vram = crate::hardware::detect_hardware(None).map(|h| h.vram_mb).unwrap_or(0);
         // first shot of every scene, then a second one for the longest scenes while the budget lasts
-        let mut jobs: Vec<(usize, bool)> = wanted.iter().map(|i| (*i, false)).collect();
-        jobs.extend(wanted.iter().filter(|i| scenes[**i].duration_sec >= 3.2).map(|i| (*i, true)));
+        let mut jobs: Vec<(usize, bool)> = to_draw.iter().map(|i| (*i, false)).collect();
+        jobs.extend(to_draw.iter().filter(|i| scenes[**i].duration_sec >= 3.2).map(|i| (*i, true)));
         jobs.truncate(cfg.max_images_per_video as usize);
         let total = jobs.len();
         let mut failed = 0;
@@ -1354,6 +1382,16 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         }
     }
     let drawn = illus.len();
+    // The poster and split layouts reserve a band for a headline: without headlines it would be an
+    // empty strip, so those episodes use the whole frame.
+    if drawn > 0 {
+        let mut t = crate::motion2d::theme();
+        let titled = wanted.iter().filter(|i| !cards[**i].headline.is_empty()).count();
+        if matches!(t.composition.as_str(), "poster" | "split") && titled * 10 < wanted.len() * 7 {
+            t.composition = "full".into();
+            crate::motion2d::set_theme(Some(t));
+        }
+    }
     if drawn == 0 {
         // nothing to show in the picture area: use the layout made for cards and character
         let mut t = crate::motion2d::theme();
@@ -1374,31 +1412,14 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         }
     }
     notes.push(format!("look: {} · {} · {drawn}/{} escenas con imagen", look.style_label, look.hero, wanted.len()));
+    let first_prompts: Vec<String> = (0..scenes.len().min(8)).map(&prompt_of).collect();
+    notes.extend(kling_first_scenes(db, ws, title, scenes, &illus, &dir, look, &first_prompts).await);
     crate::operation::stage("Escenas", "Animando las escenas");
-    let jobs: Vec<(usize, crate::motion2d::CardScene, f32, Vec<PathBuf>)> = scenes
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.clip_path.is_none())
-        .map(|(i, s)| (i, cards[i].clone(), (s.duration_sec as f32).clamp(1.2, 12.0), illus.get(&i).cloned().unwrap_or_default()))
-        .collect();
-    let dir2 = dir.clone();
-    let results = tokio::task::spawn_blocking(move || {
-        std::thread::scope(|sc| {
-            let handles: Vec<_> = jobs
-                .iter()
-                .map(|(i, card, dur, img)| {
-                    let (ff, dir) = (ff.clone(), dir2.clone());
-                    sc.spawn(move || {
-                        let out = dir.join(format!("scene_{}.mp4", i + 1));
-                        (*i, card.layout.clone(), crate::motion2d::render_scene_clip_with(&ff, card, *dur, 1000 + *i as u64, &dir, &out, img))
-                    })
-                })
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect::<Vec<_>>()
-        })
-    })
-    .await
-    .unwrap_or_default();
+    for (i, s) in scenes.iter_mut().enumerate() {
+        s.card = serde_json::to_value(&cards[i]).ok();
+        s.shots = illus.get(&i).map(|v| v.iter().map(|p| p.to_string_lossy().to_string()).collect()).unwrap_or_default();
+    }
+    let results = render_cards(&ff, &dir, scenes).await;
     for (i, layout, res) in results {
         match res {
             Ok(p) => {
@@ -1409,6 +1430,112 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         }
     }
     notes
+}
+
+/// Kling animates the drawing of the first scenes (the hook), so its clip has the same protagonist
+/// and style as the rest. Off, out of budget or failing: the scene keeps its own animation.
+async fn kling_first_scenes(
+    db: &DbPool,
+    ws: &Path,
+    title: &str,
+    scenes: &mut [SceneSpec],
+    illus: &std::collections::HashMap<usize, Vec<PathBuf>>,
+    dir: &Path,
+    look: &crate::art_direction::Look,
+    prompts: &[String],
+) -> Vec<String> {
+    let cfg = crate::kling::get_config(db);
+    let mut notes = Vec::new();
+    if !cfg.enabled || !crate::kling::credentials_set(ws) {
+        return notes;
+    }
+    for i in 0..prompts.len().min(cfg.clips_per_video as usize) {
+        if scenes[i].clip_path.is_some() || crate::operation::cancel_requested() {
+            continue;
+        }
+        crate::operation::stage("Escenas", &format!("Kling anima la escena {}", i + 1));
+        let what = clean_ai_prompt(&prompts[i]).replacen("HERO", &look.hero_prompt, 1).replace("HERO", "the same character");
+        let prompt = format!("{what}. Lively character motion, smooth camera, keep the drawing style, the character and the colours of the first frame. No text. Topic: {title}");
+        let out = dir.join(format!("kling_{}.mp4", i + 1));
+        let first = illus.get(&i).and_then(|v| v.first()).cloned();
+        match crate::kling::generate_clip_from(db, ws, None, Some(i + 1), &prompt, first.as_deref(), &out).await {
+            Ok(p) => {
+                scenes[i].clip_path = Some(p.to_string_lossy().to_string());
+                notes.push(format!("kling: scene {} ok", i + 1));
+            }
+            Err(e) => {
+                notes.push(format!("kling: scene {} skipped ({e})", i + 1));
+                break;
+            }
+        }
+    }
+    notes
+}
+
+/// Animates the card of every scene that has no clip yet, each one starting from the picture the
+/// scene before left on screen. A few at a time: every one draws full-HD frames.
+async fn render_cards(ff: &Path, dir: &Path, scenes: &[SceneSpec]) -> Vec<(usize, String, Result<PathBuf>)> {
+    struct Job {
+        i: usize,
+        card: crate::motion2d::CardScene,
+        dur: f32,
+        shots: Vec<PathBuf>,
+        before: Option<(PathBuf, f32, usize)>,
+    }
+    let paths = |s: &SceneSpec| s.shots.iter().map(PathBuf::from).filter(|p| p.exists()).collect::<Vec<_>>();
+    let jobs: Vec<Job> = scenes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.clip_path.is_none())
+        .filter_map(|(i, s)| {
+            let card = serde_json::from_value(s.card.clone()?).ok()?;
+            let before = (i > 0 && scenes[i - 1].clip_path.is_none()).then(|| &scenes[i - 1]).and_then(|p| {
+                let v = paths(p);
+                v.last().cloned().map(|l| (l, p.duration_sec as f32, v.len()))
+            });
+            Some(Job { i, card, dur: s.duration_sec as f32, shots: paths(s), before })
+        })
+        .collect();
+    let (ff, dir) = (ff.to_path_buf(), dir.to_path_buf());
+    tokio::task::spawn_blocking(move || {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let out = std::sync::Mutex::new(Vec::new());
+        let workers = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(4).clamp(2, 10);
+        std::thread::scope(|sc| {
+            for _ in 0..workers {
+                sc.spawn(|| loop {
+                    let Some(j) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) else { break };
+                    let file = dir.join(format!("scene_{}.mp4", j.i + 1));
+                    let r = crate::motion2d::render_scene_clip_after(&ff, &j.card, j.dur, 1000 + j.i as u64, &dir, &file, &j.shots, j.before.clone());
+                    out.lock().unwrap().push((j.i, j.card.layout.clone(), r));
+                });
+            }
+        });
+        let mut v = out.into_inner().unwrap();
+        v.sort_by_key(|(i, _, _)| *i);
+        v
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Draws the scenes again with their saved cards and pictures, for a new narration (re-render).
+pub fn redraw_cards(ws: &Path, scenes: &mut [SceneSpec]) {
+    let Some(ff) = crate::runtime_tools::resolve_ffmpeg(ws) else { return };
+    let dir = ws.join("motion2d").join(&uuid::Uuid::new_v4().simple().to_string()[..10]);
+    for i in 0..scenes.len() {
+        let Some(card) = scenes[i].card.clone().and_then(|c| serde_json::from_value::<crate::motion2d::CardScene>(c).ok()) else { continue };
+        let shots: Vec<PathBuf> = scenes[i].shots.iter().map(PathBuf::from).filter(|p| p.exists()).collect();
+        if shots.is_empty() {
+            continue; // its pictures are gone: the clip it already has is kept
+        }
+        let mut card = card;
+        card.declutter(&scenes[i].narration, crate::tuning::current().screen_text);
+        let file = dir.join(format!("scene_{}.mp4", i + 1));
+        if crate::motion2d::render_scene_clip_with(&ff, &card, scenes[i].duration_sec as f32, 1000 + i as u64, &dir, &file, &shots).is_ok() {
+            scenes[i].clip_path = Some(file.to_string_lossy().to_string());
+        }
+    }
 }
 
 /// Owner preview: one image from the chosen source, composed as a final 9:16 frame.

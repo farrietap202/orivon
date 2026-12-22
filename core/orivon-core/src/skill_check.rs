@@ -1121,3 +1121,57 @@ CHEQUEO: palabras=…";
         assert_eq!(parse(&tighten(ok)).blocks[0].voz, parse(ok).blocks[0].voz);
     }
 }
+
+/// Small models leave a word in capitals and go on shouting ("Comenta SUCCIÓN Y TE MANDO EL
+/// EXPERIMENTO"), or stop in the middle of a word ("Flota como bur."). Only the first capital word
+/// stays in capitals; a cut word is completed with the whole one used elsewhere in the script.
+pub fn tidy_words(voz: &str, script_text: &str) -> String {
+    let core = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
+    let shout = |w: &str| { let c = core(w); c.chars().filter(|x| x.is_alphabetic()).count() >= 2 && c.chars().all(|x| !x.is_lowercase()) };
+    let words: Vec<&str> = voz.split_whitespace().collect();
+    let first = words.iter().position(|w| shout(w));
+    // acronyms (IA, ADN) are short and alone; a shout is a run of capitals
+    let run = first.map(|i| words[i + 1..].iter().take_while(|w| shout(w) || core(w).chars().count() <= 1).filter(|w| shout(w)).count()).unwrap_or(0);
+    let known: Vec<String> = script_text.split_whitespace().map(|w| core(w).to_lowercase()).filter(|w| w.chars().count() > 4).collect();
+    let mut out: Vec<String> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let mut w = w.to_string();
+        if run >= 2 && Some(i) != first && first.map(|f| i > f).unwrap_or(false) {
+            w = w.to_lowercase();
+        }
+        let ends = w.ends_with(['.', '!', '?']);
+        let c = core(&w).to_lowercase();
+        if ends && (3..=5).contains(&c.chars().count()) && !known.contains(&c) {
+            let whole: Vec<&String> = known.iter().filter(|k| k.starts_with(&c) && k.chars().count() >= c.chars().count() + 3).collect();
+            // a real short word ("luz", "sol") also starts longer ones: complete only consonant-ended cuts
+            let cut = c.chars().last().map(|x| "bcdfgjkpqtvrlmn".contains(x)).unwrap_or(false) && !SHORT_WORDS.contains(&c.as_str());
+            if let (true, Some(k)) = (cut, whole.first()) {
+                let tail: String = w.chars().rev().take_while(|x| !x.is_alphanumeric()).collect::<Vec<_>>().into_iter().rev().collect();
+                w = format!("{k}{tail}");
+            }
+        }
+        out.push(w);
+    }
+    out.join(" ")
+}
+
+const SHORT_WORDS: &[&str] = &[
+    "sol", "mar", "sal", "pan", "tren", "color", "calor", "amor", "dolor", "olor", "sabor", "valor", "papel", "nivel", "metal", "final", "total", "real", "igual", "mal", "bien", "gran", "ser", "ver", "ir",
+    "dar", "poder", "comer", "hacer", "poner", "tener", "saber", "salir", "abrir", "vivir", "subir", "mejor", "peor", "menor", "mayor", "ayer", "mujer", "joven", "orden", "común", "avión", "jabón", "razón",
+    "motor", "actor", "autor", "error", "terror", "señal", "canal", "móvil", "fácil", "árbol", "azul", "miel", "piel", "hotel", "cartel", "reloj", "club", "chef", "robot", "chat", "bot", "web", "red", "edad",
+];
+
+#[cfg(test)]
+mod tidy_tests {
+    use super::*;
+
+    #[test]
+    fn shouting_and_cut_words_are_repaired() {
+        let all = "El aire te empuja y flotas como una burbuja gigante invisible.";
+        assert_eq!(tidy_words("Flota como bur.", all), "Flota como burbuja.");
+        assert_eq!(tidy_words("Comenta SUCCIÓN Y TE MANDO EL EXPERIMENTO PARA PROBARLO EN CASA.", all), "Comenta SUCCIÓN y te mando el experimento para probarlo en casa.");
+        assert_eq!(tidy_words("Comenta ATAJOS y te mando la lista.", all), "Comenta ATAJOS y te mando la lista.");
+        assert_eq!(tidy_words("La IA lee tu ADN en segundos.", all), "La IA lee tu ADN en segundos.");
+        assert_eq!(tidy_words("Brilla más que el sol.", "La solución está en el solar"), "Brilla más que el sol.");
+    }
+}

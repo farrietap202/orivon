@@ -39,7 +39,7 @@
 <div class="cover">
   <h1>Orivon — Manual de uso</h1>
   <p>Tu empresa de agentes de IA que crea videos y los publica en redes de forma autónoma.</p>
-  <p>Canal: <b>Vórtica</b> · Versión 0.3.9 · Windows, Mac y Android</p>
+  <p>Canal: <b>Vórtica</b> · Versión 0.4.0 · Windows, Mac y Android</p>
   <span class="tag">Guía rápida y completa</span>
 </div>
 
@@ -50,7 +50,7 @@
   <tr><th>Pieza</th><th>Qué es</th><th>Dónde corre</th></tr>
   <tr><td><b>App de escritorio</b></td><td>El cerebro y la fábrica: produce, revisa y publica.</td><td>Tu PC (Windows o Mac)</td></tr>
   <tr><td><b>App Android (CEO Remote)</b></td><td>Control remoto: ver la oficina, operar, detener, aprobar y calificar.</td><td>Tu celular</td></tr>
-  <tr><td><b>IA local (Ollama)</b></td><td>Modelo Qwen 3.5 que escribe, ve imágenes y aprende. Gratis y privado.</td><td>Tu tarjeta gráfica</td></tr>
+  <tr><td><b>IA local (Ollama)</b></td><td>Dos modelos gratis y privados: <b>Gemma 4</b> escribe, critica y aprende; <b>Qwen 3.5</b> mira los videos.</td><td>Tu tarjeta gráfica</td></tr>
   <tr><td><b>Claude / Gemini</b> (opcional)</td><td>Cerebros externos más potentes para guion, crítica y estrategia.</td><td>Tu suscripción / clave</td></tr>
 </table>
 
@@ -64,7 +64,7 @@
 
 <h2>3. Primeros pasos (una sola vez)</h2>
 <ol class="steps">
-  <li><b>Ollama (IA local).</b> Instálalo desde ollama.com. Orivon lo enciende solo y descarga el modelo <code>qwen3.5:9b</code> la primera vez. Tus modelos están en <code>H:\Ollama\models</code>.</li>
+  <li><b>Ollama (IA local).</b> Instálalo desde ollama.com. Orivon lo enciende solo y descarga los modelos la primera vez: <code>qwen3.5:9b</code> y, con 12 GB de tarjeta gráfica o más, <code>gemma4:12b-it-qat</code>. Tus modelos están en <code>H:\Ollama\models</code>.</li>
   <li><b>Carpeta de datos.</b> En <i>Centro de Hardware → Almacenamiento</i> elige dónde se guardan videos, modelos y caché (recomendado: disco H). La app copia todo y reinicia.</li>
   <li><b>Generador de imágenes.</b> En <i>Calidad de video → Imágenes de las escenas</i> pulsa <b>Instalar generador de imágenes</b> (~7,7 GB, una vez). Es lo que hace que cada video se vea distinto. Si ya está en otra carpeta de Orivon lo reutiliza, y si falta y hay 20 GB libres lo instala solo al producir.</li>
   <li><b>Voz.</b> En <i>Calidad de video → Voz del narrador</i> instala una voz Piper. Opcional: <b>Tu voz</b> (ver sección 7).</li>
@@ -78,14 +78,14 @@
   <tr><td>Oficina</td><td>La empresa en vista isométrica de 3 pisos: ves a cada agente trabajar. Clic en un agente = su ficha.</td></tr>
   <tr><td>Panel CEO</td><td>Estado general, episodios por día y actualización.</td></tr><tr><td>Centro de Hardware</td><td>GPU, modelos y carpeta de datos (almacenamiento).</td></tr><tr><td>Centro de Seguridad</td><td>Vincular el celular (QR), parada de emergencia y registro de auditoría.</td></tr>
   <tr><td><b>Modo prueba</b></td><td>Entrenamiento: producir sin publicar, auditar, comparar nichos y calificar (sección 6).</td></tr>
-  <tr><td><b>Skills</b></td><td>Tu biblia de estilo y otras skills: cuál manda en los videos, sus versiones mejoradas y un validador de guiones (sección 6b).</td></tr>
+  <tr><td><b>Skills</b></td><td>Tus biblias de estilo: cuáles se turnan para hacer los videos, sus versiones mejoradas y un validador de guiones (sección 6b).</td></tr>
   <tr><td>Estudio / Calendario</td><td>Episodios producidos y la programación de publicaciones.</td></tr>
   <tr><td>Laboratorio analítico</td><td>Todos los episodios con QA, auditores, tus estrellas, vistas y likes; ranking de nichos.</td></tr>
   <tr><td>Tendencias</td><td>Señales de Google Trends, Wikipedia y YouTube; botón <b>Elegir nicho viral con IA</b>.</td></tr>
   <tr><td>Calidad de video</td><td>Voz, tu voz clonada, estilo de animación, guía de estilo, imágenes, música y subtítulos.</td></tr>
   <tr><td>Publicación</td><td>Conectar redes, cola de publicaciones, horarios y aprobación.</td></tr>
   <tr><td>Cerebro IA</td><td>Qué IA hace cada tarea: local, Claude, Gemini, Kling (sección 5).</td></tr>
-  <tr><td>Aprendizaje</td><td>El playbook (reglas aprendidas), episodios ejemplo y el modelo propio <code>orivon-writer</code>.</td></tr>
+  <tr><td><b>Aprendizaje</b></td><td>Si los videos mejoran, qué cambió por tus comentarios o los auditores, y si ayudó (sección 6c).</td></tr><tr><td>Evolución</td><td>Versiones de las skills que compiten y reglas ya comprobadas.</td></tr>
   <tr><td>Aprobaciones</td><td>Todo lo que espera tu decisión: publicaciones, autorizaciones y episodios por calificar.</td></tr>
 </table>
 
@@ -110,13 +110,13 @@
 </table>
 <div class="box ok"><b>Cómo aprende la IA local de Claude:</b> cada guion aprobado, cada crítica y cada corrección de los auditores se guarda en el <b>playbook</b> y como <b>episodio ejemplo</b>. El modelo de la casa <code>orivon-writer</code> se reconstruye con esas reglas y ejemplos, así la IA local escribe cada vez más como el equipo completo. (No se reentrenan pesos con textos de Claude: lo prohíben sus términos.)</div>
 <div class="box tip"><b>Si Claude llega a su límite</b> o se vence la sesión, Orivon pausa a Claude 15 minutos y la IA local sigue sola. La app te avisa en español qué pasó y cómo volver a iniciar sesión.</div>
-<p class="small">Gemini: crea una clave gratis en aistudio.google.com/apikey, pégala en Cerebro IA → Gemini y márcalo Activado. Kling (video con IA) es de pago aparte y viene apagado.</p>
+<p class="small">Gemini: crea una clave gratis en aistudio.google.com/apikey, pégala en Cerebro IA → Gemini y márcalo Activado. Kling (video con IA) es de pago aparte y viene apagado; cuando está activo anima el dibujo de la primera escena, así conserva al protagonista.</p>
 
 <h2>6. Modo prueba: entrenar a la empresa sin publicar</h2>
 <ol class="steps">
   <li>Ve a <b>Modo prueba</b> y sube tus <b>videos de referencia</b> (puedes agregar más cuando quieras).</li>
   <li>Pulsa <b>🧪 Modo prueba</b>. Cambia a <b>“Ejecutando modo prueba · ronda N”</b> con el nicho y la etapa actual.</li>
-  <li>En cada ronda el equipo: propone nichos virales → elige uno → crea un título con gancho → produce el video completo siguiendo la <b>skill principal</b> → crítico y QA → <b>6 auditores</b> lo revisan → sus correcciones pasan al playbook y a la skill.</li>
+  <li>En cada ronda el equipo: propone nichos virales → elige uno → crea un título con gancho → produce el video completo con la skill a la que le toca → <b>7 auditores</b> lo revisan → el equipo aprende de sus notas.</li>
   <li>Califica los episodios con <b>1 a 5 estrellas</b> y un comentario (en la PC o en el celular). Tu calificación es la señal que más pesa.</li>
   <li>En <b>Nichos explorados</b> ves cuál rinde mejor. Cuando te convenza, pulsa <b>Usar en el canal</b>.</li>
   <li>Pulsa <b>■ Detener modo prueba</b> cuando quieras. También lo detiene “Detener todo”.</li>
@@ -128,30 +128,41 @@
   <tr><td>🖼️ Imágenes</td><td>Estilo coherente entre escenas, relación con lo narrado, sin deformaciones.</td></tr>
   <tr><td>🔤 Subtítulos y texto</td><td>Pocas palabras por subtítulo, palabra resaltada, ortografía, español natural.</td></tr>
   <tr><td>📘 Auditor de la skill</td><td>Mide el video terminado con los números de la skill: palabras por minuto, gancho, CTA, pausas, volumen y ritmo visual.</td></tr>
+  <tr><td>🔧 Técnico</td><td>Lo que se puede contar: cuadros vacíos, tarjetas sin texto, texto repetido, imagen y sonido desfasados. Una falla grave impide publicar.</td></tr>
   <tr><td>🎲 Variedad</td><td>Compara el video con los últimos 6 (técnica, protagonista, colores, letra…) y comprueba que cada escena tenga su imagen.</td></tr>
 </table>
-<div class="box warn">Lo que se hace en Modo prueba <b>nunca se publica</b>: la cola de publicación rechaza esos videos. Funciona cualquier día de la semana y no cuenta para la cuota diaria.</div>
+<div class="box warn">Lo que se hace en Modo prueba <b>nunca se publica</b>: la cola de publicación rechaza esos videos. Funciona cualquier día de la semana. Los videos normales también pasan por los auditores y enseñan a la empresa.</div>
 
-<h2>6b. Skills: tu biblia de estilo</h2>
-<p>Orivon trae instalada la skill <b>biblia-reels</b> (la que creaste con tus 6 reels de referencia). Es la <b>skill principal</b>: desde ella salen todos los videos.</p>
+<h2>6b. Skills: tus dos biblias de estilo</h2>
+<p>Orivon trae dos skills hechas con tus videos y <b>las turna: un video con cada una</b>.</p>
+<table>
+  <tr><th>Skill</th><th>Qué video hace</th></tr>
+  <tr><td><b>biblia-reels</b></td><td>Reel narrado de ~60 s (gancho, ítems, giro, CTA, remate), con una técnica de dibujo, protagonista y colores distintos cada vez (14 técnicas).</td></tr>
+  <tr><td><b>biblia-sketches</b></td><td>Sketch cómico de 10 a 27 s: dos personajes animados dialogan, el chiste cae en la última línea y remata un silencio incómodo. Reparto, ropa y lugar nuevos en cada episodio; los labios se mueven con la voz.</td></tr>
+</table>
+<ul>
+  <li><b>Turnarse o fija:</b> en <i>Skills → Qué skill hace cada video</i> eliges «Turnarse» o «Solo la principal». La casilla <b>Se turna</b> decide cuáles participan. También se cambia desde el celular.</li>
+  <li><b>Agregar otra:</b> botón <b>Agregar skill</b> (<code>.skill</code> o <code>.zip</code>). Si define un formato propio entra al turno; si no, se suma como guía.</li>
+  <li><b>Mejora sola:</b> en Modo prueba cada skill propone una versión nueva cada 3 rondas y la hace competir con la vigente. Solo gana si iguala o supera su nota. Los archivos originales no se modifican.</li>
+</ul>
+<div class="box">Orivon solo lee el texto y los objetivos de una skill; <b>nunca ejecuta sus scripts</b>.</div>
+
+<h2>6c. Cómo aprende (y cómo comprobarlo)</h2>
 <ol class="steps">
-  <li><b>Guion:</b> el guionista escribe con su plantilla de 60 s (gancho, 2–5 ítems, giro, CTA, remate). Su validador lo mide (palabras, gancho de 12–15 palabras, CTA al 85–94 %…) y le devuelve las correcciones hasta 3 veces.</li>
-  <li><b>Formato:</b> la app va rotando las 4 plantillas de la skill (lista, tutorial-truco, herramienta nueva y humor) para no repetir siempre la misma.</li>
-  <li><b>Imagen:</b> una ilustración por frase, contador 1/4 en las listas, X roja en el problema y ✓ verde en la solución, crash zoom en los remates (nunca zoom lento) y firma @vortica abajo. El <b>director creativo</b> elige para cada video una técnica (papel, plastilina, cómic, 3D, acuarela, píxel… 14 en total), protagonista, mundo, colores, letra y composición, sin repetir los últimos. Tus estrellas deciden qué técnicas salen más.</li>
-  <li><b>Español:</b> un corrector de estilo revisa el guion antes de narrarlo: sin frases cortadas, sin relleno y sin leer instrucciones de edición.</li>
-  <li><b>Voz y subtítulos:</b> cifras, siglas y nombres en inglés se pronuncian como suenan; voz continua (sin pausas de más de 0,5 s), −14 LUFS, subtítulos de 1–3 palabras con la palabra activa resaltada.</li>
-  <li><b>Modo prueba:</b> cada 3 rondas propone una <b>versión candidata</b> (ajustes extra y objetivos movidos solo dentro de los rangos medidos) y la prueba 3 rondas. Solo queda vigente si iguala o supera a la actual. Tus estrellas cuentan tanto como todo lo demás junto.</li>
+  <li><b>Tus comentarios mandan.</b> Califica con estrellas y escribe, por ejemplo, «salen subtítulos dobles» o «las transiciones son bruscas». La IA lo convierte en un <b>cambio real</b> (menos texto en pantalla, transiciones más suaves…) y, si hace falta, en una regla.</li>
+  <li><b>Los auditores necesitan dos votos.</b> Lo que pide un auditor solo se aplica cuando otro video pide lo mismo, y nunca en contra de lo que tú pediste.</li>
+  <li><b>Todo se comprueba.</b> Tres o cuatro videos después se compara la nota de antes y de después. Si no ayudó, se deshace solo y no se vuelve a intentar.</li>
+  <li><b>Tú lo ves.</b> En <i>Aprendizaje</i> está la gráfica de notas, cada cambio con su motivo y su resultado, y un botón <b>Deshacer</b>. También puedes mover los valores a mano.</li>
 </ol>
-<p>En <b>Skills</b> puedes: agregar otra skill (<code>.skill</code> o <code>.zip</code>), activar o desactivar, elegir cuál es la principal, ver sus archivos, volver a la versión original y validar cualquier guion.</p>
-<div class="box">Orivon solo lee el texto y los objetivos de una skill; <b>nunca ejecuta sus scripts</b>. Los archivos originales no se modifican: las mejoras se guardan aparte.</div>
+<p class="small">La <b>nota mínima para publicar</b> (80 de fábrica) se cambia ahí mismo. Desde la 0.4.0 la nota usa las mediciones de los auditores; antes, cuatro de sus partes eran fijas.</p>
 
 <h2>7. Tu voz clonada (la opción más natural)</h2>
 <ol class="steps">
   <li><i>Calidad de video → Tu voz →</i> <b>Instalar motor de voz</b> (~6 GB, una vez, en segundo plano).</li>
   <li><b>Grabar mi voz:</b> lee el texto en pantalla 15–25 s, en un lugar silencioso y con tu tono natural (o sube un audio).</li>
-  <li>Marca <b>Narrar los videos con mi voz</b> y pulsa <b>Escuchar muestra</b> para oír el resultado.</li>
+  <li>Usa el <b>interruptor</b> de arriba para activarla o desactivarla cuando quieras, en la PC o en el celular. <b>Escuchar muestra</b> te deja oír el resultado.</li>
 </ol>
-<p class="small">Todo corre en tu PC (Chatterbox, licencia MIT). Si falla, se narra con Piper. El audio generado lleva una marca de agua inaudible.</p>
+<p class="small">Todo corre en tu PC (Chatterbox, licencia MIT). Si la instalación se corta, la app la termina sola al abrirse. En los sketches tu voz hace a un personaje y otra voz al segundo. Si algo falla, se narra con Piper y la app te dice por qué. El audio generado lleva una marca de agua inaudible.</p>
 
 <h2>8. Operar, detener y publicar</h2>
 <ul>
@@ -165,11 +176,11 @@
 <div class="two">
   <div><ul>
     <li><b>Oficina:</b> la misma oficina isométrica que en la PC.</li>
-    <li><b>Inicio:</b> Operar ahora, Detener todo / Reanudar y el <b>Modo prueba</b> (iniciar y detener).</li>
+    <li><b>Inicio:</b> Operar ahora, Detener todo / Reanudar, <b>Modo prueba</b>, tu voz, el turno de skills y lo último que aprendió.</li>
   </ul></div>
   <div><ul>
     <li><b>Aprobaciones:</b> ver cada video, aprobar, publicar ya o cancelar.</li>
-    <li><b>Calificar episodios:</b> ▶ Ver, comentario y toca de 1 a 5 ★.</li>
+    <li><b>Calificar episodios:</b> ▶ Ver, comentario y toca de 1 a 5 ★. Cada comentario se convierte en cambios.</li>
   </ul></div>
 </div>
 
@@ -184,8 +195,10 @@
   <tr><td>YouTube sube los videos como privados</td><td>Normal hasta que Google audite tu proyecto; hazlos públicos en YouTube Studio.</td></tr>
   <tr><td>Videos parecidos entre sí o sin imágenes</td><td>Falta el generador: mira el aviso amarillo en Calidad de video e instálalo ahí.</td></tr>
   <tr><td>La oficina no se ve en el celular</td><td>Actualiza la app a la 0.3.9 o superior. Si el visor web del teléfono falla, sale la lista de empleados con el botón Reintentar: actualiza «Android System WebView» en Play Store.</td></tr>
+  <tr><td>Un cambio aprendido no me gusta</td><td>Aprendizaje → <b>Qué cambió</b> → Deshacer. No se vuelve a intentar.</td></tr>
+  <tr><td>Mi voz no suena en los videos</td><td>Calidad de video → Tu voz: mira que el interruptor esté verde. Si hubo un problema, ahí aparece el motivo.</td></tr>
   <tr><td>La producción automática no arranca</td><td>Mira si está activo “Detener todo” (pulsa Reanudar) o si hay muchas publicaciones esperando tu aprobación: con la cola llena no produce más.</td></tr>
 </table>
-<p class="small" style="margin-top:14px">Orivon · Vórtica — Manual generado para la versión 0.3.9.</p>
+<p class="small" style="margin-top:14px">Orivon · Vórtica — Manual generado para la versión 0.4.0.</p>
 </body>
 </html>

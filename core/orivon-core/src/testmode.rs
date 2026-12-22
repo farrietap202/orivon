@@ -271,31 +271,10 @@ async fn one_round(db: &DbPool, ws: &Path, round: u32) -> anyhow::Result<String>
         niche.name, niche.promise
     );
     let proj = crate::production::run_full_production(db, ws, &title, &niche.name, "es", Some(&notes)).await?;
-    crate::production::set_demo(db, &proj.id, true)?;
-    crate::operation::stage("Calidad", "Revisión de calidad y crítico");
-    let qa = crate::quality::evaluate_project(db, &proj, true, 85.0)?;
-    let _ = crate::knowledge::learn_from_review(db, &proj, &qa);
+    let done = crate::pipeline::review_and_learn(db, ws, &proj, true).await?;
     crate::operation::checkpoint()?;
-    let audit = crate::auditors::audit_project(db, ws, &proj).await;
-    crate::operation::stage("Aprendizaje", "Actualizando el playbook, la skill y el modelo de la casa");
-    // The skill keeps its own record: compliance (skill auditor), the other auditors and QA.
-    let skill = proj.script.get("skill").cloned().unwrap_or_default();
-    let mut skill_note = String::new();
-    if let (Some(sid), Some(rev)) = (skill.get("id").and_then(|v| v.as_str()), skill.get("rev").and_then(|v| v.as_i64())) {
-        let (compliance, others) = match &audit {
-            Ok(a) => {
-                let comp = a.results.iter().find(|r| r.auditor == "skill").map(|r| r.score);
-                let rest: Vec<f64> = a.results.iter().filter(|r| r.auditor != "skill").map(|r| r.score).collect();
-                (comp, (!rest.is_empty()).then(|| rest.iter().sum::<f64>() / rest.len() as f64))
-            }
-            Err(_) => (None, None),
-        };
-        let _ = crate::skills::record_run(db, &proj.id, sid, rev, true, compliance, others, Some(qa.total_score));
-        if let Some(n) = crate::skills::evolve(db, ws).await {
-            skill_note = format!(" · {n}");
-        }
-    }
-    let _ = crate::knowledge::maybe_distill(db, ws).await;
+    let (qa, audit) = (done.qa, done.audit);
+    let skill_note = if done.notes.is_empty() { String::new() } else { format!(" · {}", done.notes.join(" · ")) };
     Ok(match audit {
         Ok(a) => format!("Ronda {round}: «{}» · auditores {:.0}/100 · QA {:.0}/100{skill_note}", proj.title, a.overall, qa.total_score),
         Err(e) => format!("Ronda {round}: «{}» · QA {:.0}/100 (auditoría falló: {e}){skill_note}", proj.title, qa.total_score),

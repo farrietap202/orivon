@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '../lib/api';
+import { LearningPanel } from './LearningPanel';
 
 type Config = {
   inject_enabled: boolean;
@@ -8,8 +9,9 @@ type Config = {
   examples_in_prompt: number;
   auto_build_local_model: boolean;
   local_base_model: string;
+  two_models: boolean;
 };
-type Rule = { id: string; area: string; rule: string; evidence: string; confidence: number; origin: string; active: boolean; created_at: string };
+type Rule = { id: string; area: string; rule: string; evidence: string; confidence: number; origin: string; active: boolean; created_at: string; hits: number; result: string; outcome: string };
 type Example = {
   project_id: string;
   title: string;
@@ -99,8 +101,8 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
         <h2 style={{ marginTop: 0 }}>{tr('Aprendizaje continuo', 'Continuous learning')}</h2>
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>
           {tr(
-            'Cada episodio se guarda con la nota del crítico, quién lo escribió y, cuando hay métricas, cómo le fue. Cada pocos episodios el cerebro destila un playbook de reglas que todos los agentes siguen, y la IA local recibe un modelo propio con ese playbook y los mejores guiones.',
-            'Every episode is stored with the critic score, who wrote it and, once metrics exist, how it performed. Every few episodes the brain distills a playbook all agents follow, and the local AI gets a house model built from that playbook and the best scripts.'
+            'Cada episodio lo miden los auditores. Tus comentarios se convierten en cambios reales de producción; lo que piden los auditores solo se aplica si dos episodios coinciden, y a los pocos videos se comprueba si ayudó: lo que no mejora la nota se deshace solo.',
+            'Auditors measure every episode. Your comments become real production changes; what the auditors ask for is applied only when two episodes agree, and a few videos later it is checked: what does not improve the score is undone.'
           )}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 12 }}>
@@ -160,6 +162,8 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
         </div>
       </div>
 
+      <LearningPanel lang={lang} notify={notify} />
+
       <div className="card">
         <h3 style={{ marginTop: 0 }}>{tr('Ajustes', 'Settings')}</h3>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
@@ -181,6 +185,10 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
             <input type="number" style={{ width: 55 }} value={cfg.distill_every} onChange={(e) => setCfg({ ...cfg, distill_every: Number(e.target.value) })} onBlur={() => save(cfg)} />{' '}
             {tr('episodios (0 = manual)', 'episodes (0 = manual)')}
           </span>
+          <label title={tr('Gemma 4 escribe mejor en español; Qwen 3.5 lee mejor los cuadros del video', 'Gemma 4 writes better Spanish; Qwen 3.5 reads video frames better')}>
+            <input type="checkbox" checked={cfg.two_models} disabled={busy !== null} onChange={() => save({ ...cfg, two_models: !cfg.two_models })} />{' '}
+            {tr('Dos IA locales: Gemma 4 escribe y Qwen 3.5 mira los videos', 'Two local AIs: Gemma 4 writes, Qwen 3.5 watches the videos')}
+          </label>
           <span>
             {tr('Modelo base local', 'Local base model')}{' '}
             <input style={{ width: 130 }} value={cfg.local_base_model} onChange={(e) => setCfg({ ...cfg, local_base_model: e.target.value })} onBlur={() => save(cfg)} />
@@ -205,9 +213,16 @@ export function KnowledgeCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (
                   onChange={() => run('rule', async () => { await apiPost('/api/v1/knowledge/rule', { id: r.id, active: !r.active }); })}
                 />
                 <span className="badge">{r.area}</span>
-                <span style={{ flex: 1 }}>{r.rule}</span>
+                <span style={{ flex: 1 }}>
+                  {r.rule}
+                  {(r.result || r.origin === 'owner:comentario') && (
+                    <span style={{ fontSize: 11, marginLeft: 6, color: r.result === 'funciona' ? '#22c55e' : r.result === 'no_ayudo' ? '#ef4444' : 'var(--muted)' }}>
+                      {r.result === 'funciona' ? `✓ ${tr('comprobada', 'proven')} (${r.outcome})` : r.result === 'no_ayudo' ? `✗ ${tr('no ayudó', 'did not help')} (${r.outcome})` : tr('de tu comentario', 'from your comment')}
+                    </span>
+                  )}
+                </span>
                 <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                  {r.origin === 'owner' ? tr('tuya', 'yours') : writerName(r.origin)} · {Math.round(r.confidence * 100)}%
+                  {r.origin.startsWith('owner') ? tr('tuya', 'yours') : writerName(r.origin)} · {Math.round(r.confidence * 100)}%
                 </span>
               </div>
             ))}

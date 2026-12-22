@@ -22,6 +22,10 @@ type Skill = {
   version_label: string;
   enabled: boolean;
   primary: boolean;
+  in_rotation: boolean;
+  drives_format: boolean;
+  kind: string;
+  episodes: number;
   builtin: boolean;
   has_targets: boolean;
   has_compact_prompt: boolean;
@@ -43,14 +47,18 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
   const [revs, setRevs] = useState<Revision[]>([]);
   const [file, setFile] = useState<{ path: string; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [mode, setMode] = useState<'rotate' | 'fixed'>('rotate');
+  const [next, setNext] = useState<string | null>(null);
   const [script, setScript] = useState('');
   const [report, setReport] = useState<Report | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function load() {
     try {
-      const j = await apiGet<{ skills: Skill[] }>('/api/v1/skills');
+      const j = await apiGet<{ skills: Skill[]; mode: 'rotate' | 'fixed'; next: string | null }>('/api/v1/skills');
       setSkills(j.skills);
+      setMode(j.mode);
+      setNext(j.next);
       const cur = j.skills.find((s) => s.id === sel) || j.skills.find((s) => s.primary) || j.skills[0];
       if (cur && cur.id !== sel) setSel(cur.id);
     } catch (e: any) {
@@ -136,8 +144,8 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
             <h2 style={{ margin: 0 }}>📘 {tr('Skills', 'Skills')}</h2>
             <div style={{ fontSize: 13, color: 'var(--muted)', maxWidth: 680 }}>
               {tr(
-                'Una skill es conocimiento empaquetado que sigue todo el equipo. La skill PRINCIPAL define cómo se hacen los videos: el guionista escribe en su formato, su validador mide cada guion, el director de arte usa su paleta y sus reglas visuales, y el Auditor de la skill mide el video terminado. Las demás skills activas se suman como guía extra.',
-                'A skill is packaged know-how the whole team follows. The PRIMARY skill defines how videos are made: the writer uses its format, its validator measures every script, the art director uses its palette and visual rules, and the Skill auditor measures the finished video. Other enabled skills are added as extra guidance.'
+                'Una skill es conocimiento empaquetado que sigue todo el equipo. Cada video lo dirige UNA skill: el guionista escribe en su formato, su validador mide el guion y el Auditor de la skill mide el video terminado. Si activas «Turnarse», se alternan. Las skills que no definen un formato propio se suman como guía extra.',
+                'A skill is packaged know-how the whole team follows. ONE skill leads each video: the writer uses its format, its validator measures the script and the Skill auditor measures the finished video. With “Take turns” they alternate. Skills without a format of their own are added as extra guidance.'
               )}
             </div>
           </div>
@@ -154,6 +162,26 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
       </div>
 
       <div className="card">
+        <h3 style={{ marginTop: 0 }}>🔁 {tr('Qué skill hace cada video', 'Which skill makes each video')}</h3>
+        <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 14 }}>
+          <label>
+            <input type="radio" name="skill-mode" checked={mode === 'rotate'} disabled={busy !== null} onChange={() => act('mode', () => apiPost('/api/v1/skills/mode', { mode: 'rotate' }), tr('Las skills se turnan: una por video', 'Skills take turns: one per video'))} />{' '}
+            <b>{tr('Turnarse', 'Take turns')}</b> — {tr('un video con cada una', 'one video each')}
+          </label>
+          <label>
+            <input type="radio" name="skill-mode" checked={mode === 'fixed'} disabled={busy !== null} onChange={() => act('mode', () => apiPost('/api/v1/skills/mode', { mode: 'fixed' }), tr('Todos los videos usan la skill principal', 'Every video uses the primary skill'))} />{' '}
+            <b>{tr('Solo la principal', 'Primary only')}</b>
+          </label>
+        </div>
+        {mode === 'rotate' && next && (
+          <div style={{ marginTop: 8, fontSize: 13 }}>
+            {tr('El próximo video lo hace', 'The next video is made by')} <b>«{skills.find((k) => k.id === next)?.name || next}»</b>.{' '}
+            <span style={{ color: 'var(--muted)' }}>{tr('Marca abajo cuáles entran en el turno.', 'Tick below which ones take part.')}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
         <h3 style={{ marginTop: 0 }}>{tr('Instaladas', 'Installed')}</h3>
         <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
           <thead>
@@ -161,6 +189,7 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
               <th>{tr('Skill', 'Skill')}</th>
               <th>{tr('Versión', 'Version')}</th>
               <th>{tr('Activa', 'Enabled')}</th>
+              <th>{tr('Se turna', 'In turn')}</th>
               <th>{tr('Principal', 'Primary')}</th>
               <th />
             </tr>
@@ -169,7 +198,9 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
             {skills.map((k) => (
               <tr key={k.id} style={{ borderTop: '1px solid var(--border)', background: k.id === sel ? 'rgba(56,189,248,0.06)' : undefined, cursor: 'pointer' }} onClick={() => setSel(k.id)}>
                 <td style={{ padding: '6px 4px' }}>
-                  <b>{k.name}</b> {k.builtin && <span style={{ fontSize: 11, color: 'var(--muted)' }}>· {tr('incluida', 'bundled')}</span>}
+                  <b>{k.name}</b>{' '}
+                  <span className="badge">{k.kind === 'sketch' ? tr('sketch de dos personajes', 'two-character sketch') : k.kind === 'narrado' ? tr('video narrado', 'narrated video') : tr('guía', 'guide')}</span>{' '}
+                  {k.episodes > 0 && <span style={{ fontSize: 11, color: 'var(--muted)' }}>{k.episodes} {tr('videos', 'videos')}</span>} {k.builtin && <span style={{ fontSize: 11, color: 'var(--muted)' }}>· {tr('incluida', 'bundled')}</span>}
                   <div style={{ fontSize: 12, color: 'var(--muted)', maxWidth: 520 }}>{k.description.slice(0, 180)}{k.description.length > 180 ? '…' : ''}</div>
                 </td>
                 <td>
@@ -178,6 +209,13 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
                   <input type="checkbox" checked={k.enabled} disabled={busy !== null} onChange={(e) => act('en', () => apiPost(`/api/v1/skills/${k.id}/enable`, { enabled: e.target.checked }))} />
+                </td>
+                <td onClick={(e) => e.stopPropagation()}>
+                  {k.drives_format ? (
+                    <input type="checkbox" checked={k.in_rotation && k.enabled} disabled={busy !== null || !k.enabled || mode !== 'rotate'} onChange={(e) => act('rot', () => apiPost(`/api/v1/skills/${k.id}/rotation`, { enabled: e.target.checked }))} />
+                  ) : (
+                    <span style={{ color: 'var(--muted)' }}>—</span>
+                  )}
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
                   <input type="radio" name="primary-skill" checked={k.primary} disabled={busy !== null} onChange={() => act('pr', () => apiPost(`/api/v1/skills/${k.id}/primary`, {}), tr(`«${k.name}» define ahora los videos`, `«${k.name}» now drives the videos`))} />
@@ -253,7 +291,7 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
                           </ul>
                           {Object.keys(r.targets || {}).length > 0 && (
                             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                              {tr('Objetivos', 'Targets')}: {Object.entries(r.targets).map(([k, v]) => `${k.replace('guion.', '')} → ${v}`).join(' · ')}
+                              {tr('Objetivos', 'Targets')}: {Object.entries(r.targets).map(([k, v]) => `${k.replace(/^(guion|sketch)\./, '')} → ${v}`).join(' · ')}
                             </div>
                           )}
                           {r.rationale && <div style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>{r.rationale}</div>}
@@ -282,7 +320,7 @@ export function SkillsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (m: 
         </div>
       )}
 
-      {s && s.primary && s.has_targets && (
+      {s && s.primary && s.kind === 'narrado' && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>✅ {tr('Validar un guion con la skill', 'Check a script with the skill')}</h3>
           <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 6 }}>

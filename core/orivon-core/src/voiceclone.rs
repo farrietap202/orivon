@@ -33,25 +33,85 @@ fn uv_bundle() -> Option<(&'static str, &'static str)> {
 }
 
 const SCRIPT: &str = r#"
-import json, sys, os
+import json, sys, inspect
+from pathlib import Path
 import torch, torchaudio as ta
-from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+from huggingface_hub import hf_hub_download
+import chatterbox.mtl_tts as m
 
 job = json.load(open(sys.argv[1], encoding="utf-8"))
 device = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")
-model = ChatterboxMultilingualTTS.from_pretrained(device=device, t3_model="v3")
+V3 = "t3_mtl23ls_v3.safetensors"
+TTS = m.ChatterboxMultilingualTTS
+if "t3_model" in inspect.signature(TTS.from_pretrained).parameters:
+    model = TTS.from_pretrained(device=device, t3_model="v3")
+else:
+    # chatterbox-tts 0.1.7 only knows the v2 weights: same network, so the newer ones are loaded in their place
+    files = [hf_hub_download(m.REPO_ID, f) for f in ["ve.pt", V3, "s3gen.pt", "grapheme_mtl_merged_expanded_v1.json", "conds.pt", "Cangjie5_TC.json"]]
+    load = m.load_safetensors
+    m.load_safetensors = lambda p, *a, **k: load(str(p).replace("t3_mtl23ls_v2.safetensors", V3), *a, **k)
+    model = TTS.from_local(Path(files[0]).parent, device)
 print("loaded", device, flush=True)
 if job.get("warmup"):
     sys.exit(0)
-for j in job["jobs"]:
-    wav = model.generate(
-        j["text"],
-        language_id=job.get("lang", "es"),
-        audio_prompt_path=job["ref"],
-        exaggeration=float(job.get("exaggeration", 0.5)),
-        cfg_weight=float(job.get("cfg_weight", 0.5)),
-    )
-    ta.save(j["out"], wav, model.sr)
+# Its watchdog (it ends a line when the text is finished) fails on texts of up to five tokens
+# ("¿Qué?") and leaves its hooks behind on every line, which slows down each one a little more.
+import torch.nn as nn
+from chatterbox.models.t3.inference import alignment_stream_analyzer as asa
+_step, _spy = asa.AlignmentStreamAnalyzer.step, asa.AlignmentStreamAnalyzer._add_attention_spy
+def safe_step(self, logits, *a, **k):
+    try:
+        return _step(self, logits, *a, **k)
+    except IndexError:
+        A = self.alignment
+        done = self.completed_at is not None and float(A[self.completed_at:, -3:].sum(dim=0).max()) >= 5
+        self.curr_frame_pos += 1
+        if done:
+            logits = -(2**15) * torch.ones_like(logits)
+            logits[..., self.eos_idx] = 2**15
+        return logits
+def clean_spy(self, tfmr, buffer_idx, layer_idx, head_idx):
+    if buffer_idx == 0:
+        for layer in tfmr.layers:
+            layer.self_attn._forward_hooks.clear()
+    return _spy(self, tfmr, buffer_idx, layer_idx, head_idx)
+asa.AlignmentStreamAnalyzer.step = safe_step
+asa.AlignmentStreamAnalyzer._add_attention_spy = clean_spy
+
+# speech tokens a text can need (25 per second): without a limit a babbling line lasts 40 seconds
+_inference = model.t3.inference
+LIMIT = [1000]
+def limited(*a, **k):
+    k["max_new_tokens"] = LIMIT[0]
+    return _inference(*a, **k)
+model.t3.inference = limited
+
+def spoken_seconds(wav, sr):
+    w = wav.abs().squeeze()
+    loud = (w > max(0.02, float(w.max()) * 0.06)).nonzero()
+    return 0.0 if len(loud) == 0 else float(loud[-1] - loud[0]) / sr
+
+last = None
+for i, j in enumerate(job["jobs"]):
+    ex = float(j.get("exaggeration", job.get("exaggeration", 0.5)))
+    if (job["ref"], ex) != last:
+        model.prepare_conditionals(job["ref"], exaggeration=ex)
+        last = (job["ref"], ex)
+    # a line that comes out far too long (babble) or too short (cut) is said again
+    letters = max(4, sum(c.isalpha() for c in j["text"]))
+    lo, hi = letters * 0.028, letters * 0.105 + 0.9
+    LIMIT[0] = int((hi + 0.8) * 25) + 10
+    best = None
+    for attempt in range(4):
+        torch.manual_seed(int(job.get("seed", 7)) + i + attempt * 101)
+        wav = model.generate(j["text"], language_id=job.get("lang", "es"), exaggeration=ex, cfg_weight=float(job.get("cfg_weight", 0.5)))
+        d = spoken_seconds(wav, model.sr)
+        off = max(lo - d, d - hi, 0.0)
+        if best is None or off < best[0]:
+            best = (off, wav)
+        if off == 0.0:
+            break
+    ta.save(j["out"], best[1].clamp(-1, 1), model.sr, encoding="PCM_S", bits_per_sample=16)
     print("done", j["out"], flush=True)
 "#;
 
@@ -94,6 +154,14 @@ pub fn ready(ws: &Path) -> bool {
 }
 
 static PROGRESS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// Why the last installation or narration with the owner's voice failed (shown in the app).
+static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub fn set_error(e: Option<String>) {
+    *LAST_ERROR.lock().unwrap() = e;
+}
+pub fn last_error() -> Option<String> {
+    LAST_ERROR.lock().unwrap().clone()
+}
 fn progress(s: Option<String>) {
     *PROGRESS.lock().unwrap() = s;
 }
@@ -105,6 +173,7 @@ pub struct VoiceCloneStatus {
     pub reference_ready: bool,
     pub reference_secs: f64,
     pub install_progress: Option<String>,
+    pub last_error: Option<String>,
 }
 
 pub fn status(ws: &Path) -> VoiceCloneStatus {
@@ -115,6 +184,7 @@ pub fn status(ws: &Path) -> VoiceCloneStatus {
         reference_ready: reference_ready(ws),
         reference_secs: (secs * 10.0).round() / 10.0,
         install_progress: PROGRESS.lock().unwrap().clone(),
+        last_error: last_error(),
     }
 }
 
@@ -142,6 +212,18 @@ fn run(mut c: std::process::Command, what: &str) -> Result<()> {
 
 fn has_nvidia() -> bool {
     crate::hardware::quiet_cmd("nvidia-smi").arg("-L").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+}
+
+fn write_script(ws: &Path) -> Result<PathBuf> {
+    let script = root(ws).join("orivon_voice.py");
+    std::fs::write(&script, SCRIPT)?;
+    Ok(script)
+}
+
+/// The owner asked for the engine but the installation was cut or failed (it did in 0.3.9 and
+/// earlier): with the recording saved and the environment created, it is finished on its own.
+pub fn needs_repair(ws: &Path) -> bool {
+    !engine_ready(ws) && venv_python(ws).exists() && reference_ready(ws)
 }
 
 /// One-click install (≈5–7 GB with CUDA PyTorch and the model). Idempotent; run in the background.
@@ -199,10 +281,10 @@ pub async fn install(ws: &Path) -> Result<String> {
                     "torchaudio==2.6.0",
                 ]);
             }
-            c.arg("chatterbox-tts==0.1.7");
+            // its watermark library still needs pkg_resources, which newer setuptools no longer have
+            c.args(["chatterbox-tts==0.1.7", "setuptools<81"]);
             run(c, "instalar Chatterbox")?;
-            let script = root(&ws).join("orivon_voice.py");
-            std::fs::write(&script, SCRIPT)?;
+            let script = write_script(&ws)?;
             progress(Some("Descargando el modelo de voz (~2 GB) y probándolo…".into()));
             let job = root(&ws).join("warmup.json");
             std::fs::write(&job, serde_json::to_string(&serde_json::json!({ "warmup": true }))?)?;
@@ -217,6 +299,7 @@ pub async fn install(ws: &Path) -> Result<String> {
     }
     .await;
     progress(None);
+    set_error(result.as_ref().err().map(|e| e.to_string()));
     result?;
     Ok("Voz clonada lista: graba o sube tu voz para usarla".into())
 }
@@ -259,23 +342,37 @@ pub fn save_reference(ws: &Path, bytes: &[u8], ext: &str) -> Result<f64> {
     Ok(secs)
 }
 
-/// Renders every (text, out.wav) with the owner's voice in one Python run.
-pub fn synthesize(ws: &Path, items: &[(String, PathBuf)], lang: &str) -> Result<()> {
+/// One line to say: text, output file and how expressive it is (0.3 calm – 0.9 very expressive).
+pub struct Line {
+    pub text: String,
+    pub out: PathBuf,
+    pub exaggeration: f64,
+}
+
+/// Renders every line with the owner's voice in one Python run.
+pub fn synthesize(ws: &Path, items: &[Line], lang: &str) -> Result<()> {
+    let r = synthesize_lines(ws, items, lang);
+    set_error(r.as_ref().err().map(|e| e.to_string()));
+    r
+}
+
+fn synthesize_lines(ws: &Path, items: &[Line], lang: &str) -> Result<()> {
     anyhow::ensure!(ready(ws), "la voz clonada no está lista");
+    // the script on disk may come from an older version
+    let script = write_script(ws)?;
     let job_path = root(ws).join(format!("job_{}.json", uuid::Uuid::new_v4().simple()));
     let job = serde_json::json!({
         "lang": lang,
         "ref": reference_path(ws),
-        "exaggeration": 0.55,
-        "cfg_weight": 0.45,
-        "jobs": items.iter().map(|(t, o)| serde_json::json!({ "text": t, "out": o })).collect::<Vec<_>>(),
+        "cfg_weight": 0.5,
+        "jobs": items.iter().map(|l| serde_json::json!({ "text": l.text, "out": l.out, "exaggeration": l.exaggeration })).collect::<Vec<_>>(),
     });
     std::fs::write(&job_path, serde_json::to_string(&job)?)?;
     let mut c = cmd(&venv_python(ws), ws);
-    c.arg(root(ws).join("orivon_voice.py")).arg(&job_path);
+    c.arg(&script).arg(&job_path);
     let res = run(c, "narrar con tu voz");
     let _ = std::fs::remove_file(&job_path);
     res?;
-    anyhow::ensure!(items.iter().all(|(_, o)| o.exists()), "faltan audios de la voz clonada");
+    anyhow::ensure!(items.iter().all(|l| l.out.exists()), "faltan audios de la voz clonada");
     Ok(())
 }

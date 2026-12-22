@@ -486,6 +486,17 @@ pub async fn think(db: &DbPool, workspace_dir: &Path, req: BrainRequest) -> Brai
             skipped: vec!["emergency stop active".into()],
         };
     }
+    if crate::agents::is_off(db, &req.agent_id) {
+        return BrainResponse {
+            ok: false,
+            provider: "off".into(),
+            model: String::new(),
+            content: String::new(),
+            latency_ms: 0,
+            cost_usd: None,
+            skipped: vec!["empleado desactivado por el dueño".into()],
+        };
+    }
     let cfg = get_config(db);
     let mut skipped = Vec::new();
     for provider in cfg.route_for(req.task) {
@@ -510,7 +521,11 @@ pub async fn think(db: &DbPool, workspace_dir: &Path, req: BrainRequest) -> Brai
             "gemini_api" => call_gemini_api(&cfg, workspace_dir, &req).await,
             "antigravity_cli" => call_antigravity_cli(&cfg, workspace_dir, &req).await,
             "claude_api" => call_claude_api(db, workspace_dir, &cfg, &req).await,
-            _ => call_local(&cfg, &req).await,
+            _ => {
+                // refreshes which local model writes (it depends on what is installed)
+                let _ = crate::knowledge::get_config(db);
+                call_local(&cfg, &req).await
+            }
         };
         let ms = t0.elapsed().as_millis() as u64;
         match res {
@@ -574,11 +589,22 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
 
 async fn call_local(cfg: &BrainConfig, req: &BrainRequest) -> Result<ProviderAnswer> {
     local_llm::ensure_ollama().await;
-    let mut r = local_llm::generate_local_reasoning_opts("ollama", &cfg.local_model, &req.system, &req.prompt, req.want_json, req.schema.as_ref()).await;
-    if !r.live_daemon_used && cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME {
+    let temp = match req.agent_id.as_str() {
+        "comedy_writer" => 0.95,
+        "creative_director" => 0.8,
+        _ if req.want_json => 0.35,
+        _ => 0.7,
+    };
+    let ask = |model: String| async move { local_llm::generate_local_reasoning_at("ollama", &model, &req.system, &req.prompt, req.want_json, req.schema.as_ref(), temp).await };
+    let base = crate::knowledge::get_config_base_model();
+    // the house model carries the script-writing prompt and examples: the other jobs use its base
+    let house = cfg.local_model == crate::knowledge::LOCAL_MODEL_NAME || cfg.local_model == local_llm::PREFERRED_MODEL;
+    let scripts = matches!(req.task, TaskKind::Script) && req.agent_id != "comedy_writer";
+    let model = if house && !scripts { base.clone() } else { cfg.local_model.clone() };
+    let mut r = ask(model.clone()).await;
+    if !r.live_daemon_used && model != base {
         // The house model may have been removed from Ollama: fall back to its base model.
-        let base = crate::knowledge::get_config_base_model();
-        r = local_llm::generate_local_reasoning_opts("ollama", &base, &req.system, &req.prompt, req.want_json, req.schema.as_ref()).await;
+        r = ask(base).await;
     }
     anyhow::ensure!(r.live_daemon_used, "Ollama not reachable on 127.0.0.1:11434");
     Ok(ProviderAnswer { model: r.model, content: r.content, cost_usd: None })

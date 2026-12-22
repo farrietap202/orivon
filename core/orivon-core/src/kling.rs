@@ -275,6 +275,47 @@ fn rejects_silent(error: &str) -> bool {
     e.contains("audio") && e.contains("not supported")
 }
 
+/// Body of an image-to-video request: the clip starts exactly on our own drawing.
+fn image_body(cfg: &KlingConfig, prompt: &str, first_frame_b64: &str, silent: bool) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "contents": [
+            { "type": "prompt", "text": prompt.chars().take(2400).collect::<String>() },
+            { "type": "first_frame", "url": first_frame_b64 }
+        ],
+        "settings": { "resolution": cfg.resolution, "duration": cfg.duration_sec, "multi_shot": false },
+        "options": { "watermark_info": { "enabled": false } }
+    });
+    if silent {
+        body["settings"]["audio"] = "off".into();
+    }
+    body
+}
+
+/// Starts a clip from a picture. A refused request costs nothing, so the fields a model does not
+/// know are dropped one by one.
+async fn create_image_to_video(cfg: &KlingConfig, auth: &str, prompt: &str, picture: &Path) -> Result<String> {
+    let b64 = crate::auditors::b64(&std::fs::read(picture)?);
+    let mut body = image_body(cfg, prompt, &b64, !cfg.model.contains("4."));
+    let mut last = anyhow::anyhow!("sin respuesta");
+    for _ in 0..3 {
+        match submit_to(cfg, auth, "image-to-video", &body).await {
+            Ok(id) => return Ok(id),
+            Err(e) => {
+                let m = e.to_string().to_lowercase();
+                let field = ["audio", "multi_shot"].into_iter().find(|f| m.contains(f) && body["settings"].get(f).is_some());
+                last = e;
+                match field {
+                    Some(f) => {
+                        body["settings"].as_object_mut().unwrap().remove(f);
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    Err(last)
+}
+
 async fn create_text_to_video(cfg: &KlingConfig, auth: &str, prompt: &str) -> Result<String> {
     // a rejected request costs nothing, so asking again without the field is free
     match submit(cfg, auth, &request_body(cfg, prompt, !cfg.model.contains("4."))).await {
@@ -284,7 +325,11 @@ async fn create_text_to_video(cfg: &KlingConfig, auth: &str, prompt: &str) -> Re
 }
 
 async fn submit(cfg: &KlingConfig, auth: &str, body: &serde_json::Value) -> Result<String> {
-    let url = format!("{BASE_URL}/text-to-video/{}", cfg.model);
+    submit_to(cfg, auth, "text-to-video", body).await
+}
+
+async fn submit_to(cfg: &KlingConfig, auth: &str, kind: &str, body: &serde_json::Value) -> Result<String> {
+    let url = format!("{BASE_URL}/{kind}/{}", cfg.model);
     let resp = client()?.post(&url).bearer_auth(auth).json(body).send().await?;
     let status = resp.status();
     let v: serde_json::Value = resp.json().await.unwrap_or_default();
@@ -329,6 +374,20 @@ pub async fn generate_clip(
     prompt: &str,
     out_path: &Path,
 ) -> Result<PathBuf> {
+    generate_clip_from(db, workspace_dir, project_id, scene_index, prompt, None, out_path).await
+}
+
+/// Same, starting on one of our own pictures when there is one: the clip keeps the protagonist and
+/// the drawing style of the episode (from text alone Kling invents another character).
+pub async fn generate_clip_from(
+    db: &DbPool,
+    workspace_dir: &Path,
+    project_id: Option<&str>,
+    scene_index: Option<usize>,
+    prompt: &str,
+    first_frame: Option<&Path>,
+    out_path: &Path,
+) -> Result<PathBuf> {
     anyhow::ensure!(!security::is_emergency_stop(db).unwrap_or(false), "Emergency stop active");
     let cfg = get_config(db);
     anyhow::ensure!(cfg.enabled, "Kling is disabled");
@@ -361,7 +420,11 @@ pub async fn generate_clip(
         )?;
     }
 
-    let task_id = match create_text_to_video(&cfg, &auth, prompt).await {
+    let created = match first_frame.filter(|p| p.exists()) {
+        Some(p) => create_image_to_video(&cfg, &auth, prompt, p).await,
+        None => create_text_to_video(&cfg, &auth, prompt).await,
+    };
+    let task_id = match created {
         Ok(t) => t,
         Err(e) => {
             update_job(db, &job_id, "", "failed", None, &e.to_string());

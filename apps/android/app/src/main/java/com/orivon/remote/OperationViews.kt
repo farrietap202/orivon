@@ -19,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -327,9 +328,117 @@ fun RateEpisodesCard(client: OrivonClient, onMsg: (String) -> Unit) {
                         value = note,
                         onValueChange = { note = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Comentario (opcional), luego toca las estrellas") },
-                        singleLine = true
+                        placeholder = { Text("Qué te gustó o qué cambiarías") },
+                        maxLines = 4
                     )
+                    if (stars > 0 && note.isNotBlank() && note.trim() != e.optString("note").trim()) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                try {
+                                    client.postJson("/api/v1/episodes/$id/rate", JSONObject().put("stars", stars).put("note", note.trim()))
+                                    onMsg("Comentario enviado: la IA lo convierte en cambios")
+                                } catch (ex: Exception) {
+                                    onMsg(ex.message ?: "Error")
+                                }
+                                tick++
+                            }
+                        }) { Text("Enviar comentario") }
+                    } else if (stars == 0 && note.isNotBlank()) {
+                        Text("Toca las estrellas para enviarlo", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The owner's voice, whose turn it is among the skills, and what the company learned lately. */
+@Composable
+fun CompanyControlsCard(client: OrivonClient, onMsg: (String) -> Unit) {
+    var voice by remember { mutableStateOf<JSONObject?>(null) }
+    var skills by remember { mutableStateOf<JSONObject?>(null) }
+    var learned by remember { mutableStateOf<JSONObject?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(tick) {
+        while (true) {
+            // an older PC version does not have some of these: each one is optional
+            try { voice = client.getJson("/api/v1/voiceclone") } catch (_: Exception) {}
+            try { skills = client.getJson("/api/v1/skills") } catch (_: Exception) {}
+            try { learned = client.getJson("/api/v1/learning") } catch (_: Exception) {}
+            delay(15000L)
+        }
+    }
+
+    fun post(path: String, body: JSONObject, ok: String) {
+        scope.launch {
+            try {
+                client.postJson(path, body)
+                onMsg(ok)
+            } catch (e: Exception) {
+                onMsg(e.message ?: "Error")
+            }
+            tick++
+        }
+    }
+
+    val muted = Color(0xFF94A3B8)
+    val v = voice
+    val s = skills
+    val l = learned
+    if (v == null && s == null && l == null) return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (v != null) {
+                val ready = v.optBoolean("engine_ready") && v.optBoolean("reference_ready")
+                val on = ready && v.optString("tts_engine") == "clone"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("🎙️ Mi voz en los videos", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (on) "Activada" else if (ready) "Desactivada: narra la voz local" else "Se graba e instala en la PC: Calidad de video → Tu voz",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted
+                        )
+                    }
+                    Switch(checked = on, enabled = ready, onCheckedChange = { x ->
+                        post("/api/v1/voiceclone/enable", JSONObject().put("enabled", x), if (x) "Los videos usarán tu voz" else "Tu voz quedó desactivada")
+                    })
+                }
+            }
+            if (s != null && s.has("mode")) {
+                val rotate = s.optString("mode") == "rotate"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("🔁 Skills por turnos", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (rotate) "Próximo video: ${s.optString("next")}" else "Siempre la skill principal",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted
+                        )
+                    }
+                    Switch(checked = rotate, onCheckedChange = { x ->
+                        post("/api/v1/skills/mode", JSONObject().put("mode", if (x) "rotate" else "fixed"), if (x) "Las skills se turnan" else "Solo la skill principal")
+                    })
+                }
+            }
+            val changes = l?.optJSONArray("changes")
+            if (l != null && changes != null) {
+                Text("🧠 Lo último que aprendió", fontWeight = FontWeight.Bold)
+                val waiting = l.optInt("pending_comments")
+                if (waiting > 0) Text("$waiting comentarios tuyos por leer", style = MaterialTheme.typography.bodySmall, color = Color(0xFFFBBF24))
+                if (changes.length() == 0) Text("Califica un video y deja un comentario: aquí verás qué cambia.", style = MaterialTheme.typography.bodySmall, color = muted)
+                for (i in 0 until minOf(4, changes.length())) {
+                    val c = changes.getJSONObject(i)
+                    val state = when (c.optString("status")) {
+                        "active" -> "probándose"
+                        "kept" -> "se queda"
+                        "reverted" -> "deshecho"
+                        else -> "espera confirmarse"
+                    }
+                    Text("• ${c.optString("label")}: ${c.optString("from")} → ${c.optString("to")} ($state)", style = MaterialTheme.typography.bodySmall)
+                    Text("  «${c.optString("reason")}»", style = MaterialTheme.typography.labelSmall, color = muted)
                 }
             }
         }

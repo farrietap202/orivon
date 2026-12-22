@@ -106,7 +106,7 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
         <span style={small}>
           {cfg.style === 'motion2d'
             ? tr('Para cada video la IA elige técnica (papel, plastilina, cómic, 3D, acuarela, píxel… 14 en total), protagonista, mundo, colores, letra y composición, sin repetir los últimos. Se genera en tu PC, gratis.', 'For every video the AI picks a technique (paper, clay, comic, 3D, watercolour, pixel… 14 in all), protagonist, world, colours, type and layout, avoiding the latest ones. Made on your PC, free.')
-            : tr('Cada escena usa una imagen de IA local o una foto libre.', 'Each scene uses a local AI image or a free photo.')}
+            : tr('Cada escena usa una imagen de IA local, una foto libre o un clip real, con movimiento de cámara. Se aplica a los videos narrados; los sketches siempre son dibujos animados.', 'Each scene uses a local AI image, a free photo or real footage with camera moves. Applies to narrated videos; sketches are always cartoons.')}
         </span>
       </div>
       <div style={{ fontSize: 13, fontWeight: 600 }}>{tr('Guía de estilo (la IA la sigue y aprende de ella)', 'Style guide (the AI follows and learns from it)')}</div>
@@ -180,7 +180,7 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
           {tr('Imágenes por video', 'Images per video')}{' '}
           <input type="number" min={1} max={40} style={{ width: 60 }} value={cfg.max_images_per_video} onChange={(e) => setCfg({ ...cfg, max_images_per_video: Number(e.target.value) })} onBlur={() => save({ ...cfg, max_images_per_video: Math.min(40, Math.max(1, cfg.max_images_per_video || 26)) })} />
         </label>
-        <label><input type="checkbox" checked={cfg.brand_grade} onChange={(e) => save({ ...cfg, brand_grade: e.target.checked })} /> {tr('Color Vórtica', 'Vórtica grade')}</label>
+        <label><input type="checkbox" checked={cfg.brand_grade} onChange={(e) => save({ ...cfg, brand_grade: e.target.checked })} /> {tr('Color Vórtica (solo en el estilo de fotos)', 'Vórtica grade (photo style only)')}</label>
       </div>
 
       <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

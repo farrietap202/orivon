@@ -48,6 +48,18 @@ fn inspect_srt(path_opt: &Option<String>) -> bool {
     txt.contains("-->") && txt.trim().len() > 12
 }
 
+/// The owner's minimum quality for publishing (0–100).
+pub fn threshold(db: &DbPool) -> f64 {
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT quality_threshold FROM company_state WHERE id = 1", [], |r| r.get::<_, i64>(0)).map(|v| v as f64).unwrap_or(80.0)
+}
+
+pub fn set_threshold(db: &DbPool, value: i64) -> Result<()> {
+    let conn = db.lock().unwrap();
+    conn.execute("UPDATE company_state SET quality_threshold = ?1 WHERE id = 1", [value.clamp(50, 95)])?;
+    Ok(())
+}
+
 /// Independent Quality Intelligence Engine (agent `av_evaluator` + `compliance_officer`).
 /// Enforces non-compensable legal/rights gate + 9 weighted categories totaling 100 points.
 pub fn evaluate_project(
@@ -84,7 +96,17 @@ pub fn evaluate_project(
     }
 
     let scene_count = project.storyboard.len();
-    let visual_score = if mp4_16_ok && png_ok { 14.0 } else { 4.0 };
+    // The auditors' marks, when they already saw the episode. Before v0.4.0 four of these categories
+    // were fixed numbers, so the quality score could not go down whatever the video looked like.
+    let audits = crate::auditors::audits_for(db, &project.id);
+    let mark = |ids: &[&str]| -> Option<f64> {
+        let v: Vec<f64> = audits.iter().filter(|a| ids.contains(&a.auditor.as_str())).map(|a| a.score / 100.0).collect();
+        (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
+    };
+    if audits.is_empty() {
+        feedback.push("Sin auditoría: la imagen, el sonido y la edición no se midieron".into());
+    }
+    let visual_score = if mp4_16_ok && png_ok { 15.0 * mark(&["visual", "images"]).unwrap_or(0.8) } else { 4.0 };
     // Creative categories come from the AI critic's review when there is one (brain router:
     // Claude / Gemini / local). Without a critic only structural heuristics are available,
     // and the feedback says so.
@@ -119,11 +141,16 @@ pub fn evaluate_project(
     if let Some(issues) = critic.and_then(|c| c.get("issues")).and_then(|i| i.as_array()) {
         feedback.extend(issues.iter().filter_map(|i| i.as_str()).take(5).map(|i| format!("Critic: {i}")));
     }
-    let audio_score = 9.0;
-    let editing_score = if mp4_16_ok { 9.0 } else { 3.0 };
-    let brand_score = 9.0;
+    let audio_score = if clipped_samples > 2000 { 4.0 } else { 10.0 * mark(&["audio"]).unwrap_or(0.8) };
+    let editing_score = if mp4_16_ok { 10.0 * mark(&["tecnico"]).unwrap_or(0.8) } else { 3.0 };
+    let brand_score = 10.0 * mark(&["skill", "variety"]).unwrap_or(0.8);
     let platform_score = if mp4_16_ok && mp4_9_ok { 5.0 } else { 2.0 };
-    let subtitle_score = if srt_ok { 5.0 } else { 0.0 };
+    let subtitle_score = if srt_ok { 5.0 * mark(&["text"]).unwrap_or(0.9) } else { 0.0 };
+    // a serious technical fault is not compensated by a good script
+    let broken = mark(&["tecnico"]).map(|m| m < 0.6).unwrap_or(false);
+    if broken {
+        feedback.push("El auditor técnico encontró fallas graves: revisar antes de publicar".into());
+    }
 
     let total_score = visual_score
         + originality_score
@@ -137,7 +164,7 @@ pub fn evaluate_project(
 
     let verdict = if !legal_compliant {
         "blocked_legal"
-    } else if total_score >= min_threshold && mp4_16_ok && mp4_9_ok && png_ok && srt_ok && !accuracy_high {
+    } else if total_score >= min_threshold && mp4_16_ok && mp4_9_ok && png_ok && srt_ok && !accuracy_high && !broken {
         "approved"
     } else if project.regen_count >= 2 {
         "fallback_reserve"

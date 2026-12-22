@@ -24,6 +24,7 @@ fn read_wav_mono_f32(path: &Path) -> Option<(u32, Vec<f32>)> {
     let mut sample_rate = 22050u32;
     let mut channels = 1u16;
     let mut bits_per_sample = 16u16;
+    let mut float = false;
     let mut data_slice: Option<&[u8]> = None;
 
     while pos + 8 <= bytes.len() {
@@ -35,6 +36,9 @@ fn read_wav_mono_f32(path: &Path) -> Option<(u32, Vec<f32>)> {
             channels = u16::from_le_bytes([bytes[body_start + 2], bytes[body_start + 3]]);
             sample_rate = u32::from_le_bytes(bytes[body_start + 4..body_start + 8].try_into().ok()?);
             bits_per_sample = u16::from_le_bytes([bytes[body_start + 14], bytes[body_start + 15]]);
+            // 3 = IEEE float; 0xFFFE = extensible, whose real format is in the first bytes of its GUID
+            let tag = u16::from_le_bytes([bytes[body_start], bytes[body_start + 1]]);
+            float = tag == 3 || (tag == 0xFFFE && sz >= 26 && bytes.get(body_start + 24) == Some(&3));
         } else if id == b"data" {
             data_slice = Some(&bytes[body_start..body_end]);
             break;
@@ -43,10 +47,18 @@ fn read_wav_mono_f32(path: &Path) -> Option<(u32, Vec<f32>)> {
     }
 
     let data = data_slice?;
-    if bits_per_sample != 16 || channels == 0 {
+    if channels == 0 {
         return None;
     }
     let ch = channels as usize;
+    // the cloned voice arrives as 32-bit float
+    if float && bits_per_sample == 32 {
+        let one = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        return Some((sample_rate, data.chunks_exact(4 * ch).map(|f| f.chunks_exact(4).map(one).sum::<f32>() / ch as f32).collect()));
+    }
+    if bits_per_sample != 16 {
+        return None;
+    }
     let frame_bytes = 2 * ch;
     let mut out = Vec::with_capacity(data.len() / frame_bytes);
     for frame in data.chunks_exact(frame_bytes) {
@@ -311,6 +323,9 @@ fn mix_and_write(
     })
 }
 
+/// Measurements per second of the voice level (used to move the mouths).
+pub const ENVELOPE_HZ: usize = 50;
+
 /// Voice track built scene by scene: exact per-scene durations and spoken windows.
 #[derive(Debug, Clone)]
 pub struct SceneVoiceTrack {
@@ -320,6 +335,8 @@ pub struct SceneVoiceTrack {
     /// (start, end) of the spoken part of each scene, for captions.
     pub windows: Vec<(f64, f64)>,
     pub report: AudioMixReport,
+    /// Voice level over time, ENVELOPE_HZ values per second.
+    pub envelope: Vec<f32>,
 }
 
 /// Band-limited resampling (Hann-windowed sinc, 32 taps). Linear interpolation dulled the voice.
@@ -374,6 +391,78 @@ fn trim_silence(pcm: &[f32], sr: u32) -> Vec<f32> {
     out
 }
 
+/// One thing to say (or a silence, with an empty text).
+#[derive(Debug, Clone)]
+pub struct SpokenLine {
+    pub text: String,
+    /// Pause after it. For a silence, how long it lasts.
+    pub gap_after: f64,
+    /// 1 = the voice as it is; a second character is the same or another voice at a different pitch.
+    pub pitch: f64,
+    /// How expressive the cloned voice is (0.3–0.9).
+    pub exaggeration: f64,
+    /// Piper voice for this line; empty = the one in the settings.
+    pub piper_voice: String,
+    /// Said by the owner's cloned voice when it is on (a second character may use another one).
+    pub own_voice: bool,
+    /// Small synthetic sound at the start of a silence: grillos | boing | "" (none).
+    pub sfx: String,
+}
+
+impl SpokenLine {
+    pub fn new(text: &str, gap_after: f64) -> Self {
+        Self { text: text.into(), gap_after, pitch: 1.0, exaggeration: 0.5, piper_voice: String::new(), own_voice: true, sfx: String::new() }
+    }
+}
+
+/// Crickets of an awkward silence, or the spring of a bad joke. Quiet on purpose.
+fn sound_effect(kind: &str, secs: f64, sr: u32) -> Vec<f32> {
+    let n = (secs * sr as f64) as usize;
+    let tau = std::f32::consts::TAU;
+    match kind {
+        "grillos" => (0..n)
+            .map(|i| {
+                let t = i as f32 / sr as f32;
+                // three fast chirps, then a rest
+                let cycle = t % 0.95;
+                let on = (0..3).any(|k| { let a = 0.08 + k as f32 * 0.13; (a..a + 0.075).contains(&cycle) });
+                let edge = ((t.min(0.4) / 0.4) * ((secs as f32 - t) / 0.5).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+                if on { (tau * 4300.0 * t).sin() * (0.6 + 0.4 * (tau * 62.0 * t).sin()) * 0.028 * edge } else { 0.0 }
+            })
+            .collect(),
+        "boing" => (0..n.min((0.7 * sr as f64) as usize))
+            .map(|i| {
+                let t = i as f32 / sr as f32;
+                let f = 190.0 + 90.0 * (tau * 11.0 * t).sin() * (-3.0 * t).exp();
+                (tau * f * t).sin() * (-5.0 * t).exp() * 0.12
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Changes pitch and speed of a voice file in place (FFmpeg). Best effort.
+fn reshape(ff: &Path, wav: &Path, sr: u32, pitch: f64, tempo: f64) {
+    if (pitch - 1.0).abs() < 0.015 && (tempo - 1.0).abs() < 0.015 {
+        return;
+    }
+    let tmp = wav.with_extension("shape.wav");
+    let af = format!("asetrate={},aresample={sr},atempo={:.4}", (sr as f64 * pitch).round(), (tempo / pitch).clamp(0.5, 2.0));
+    let ok = crate::hardware::quiet_cmd(ff)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(wav)
+        .args(["-af", &af, "-ac", "1", "-c:a", "pcm_s16le"])
+        .arg(&tmp)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok {
+        let _ = std::fs::rename(&tmp, wav);
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
 /// Synthesizes every scene separately (Piper neural voice when available, else the OS voice),
 /// so the video can cut exactly where each line ends. Returns None if any scene fails, and the
 /// caller falls back to the single-pass narration.
@@ -387,66 +476,131 @@ pub fn synthesize_scene_voices(
     // pause after each scene (seconds); empty = the default rhythm
     gaps: &[f64],
 ) -> Option<SceneVoiceTrack> {
-    if texts.is_empty() {
+    let lines: Vec<SpokenLine> = texts.iter().enumerate().map(|(i, t)| SpokenLine::new(t, gaps.get(i).copied().unwrap_or(0.45))).collect();
+    // with explicit gaps (a skill) the first word sounds at once: cold open
+    synthesize_lines(workspace_dir, out_wav_path, &lines, language, cfg, pad_enabled, if gaps.is_empty() { 0.30 } else { 0.06 }, 0.55)
+}
+
+/// The voice track of an episode: one file per line, in the owner's voice, Piper or the OS voice.
+#[allow(clippy::too_many_arguments)]
+pub fn synthesize_lines(
+    workspace_dir: &Path,
+    out_wav_path: &Path,
+    lines: &[SpokenLine],
+    language: &str,
+    cfg: &crate::media::MediaConfig,
+    pad_enabled: bool,
+    lead: f64,
+    tail: f64,
+) -> Option<SceneVoiceTrack> {
+    if lines.is_empty() {
         return None;
     }
     let lang = if language.starts_with("es") { "es" } else { "en" };
-    let piper_voice = crate::media::voice(&cfg.piper_voice)
-        .filter(|v| v.language == lang && crate::media::voice_installed(workspace_dir, v.id))
-        .or_else(|| crate::media::VOICES.iter().find(|v| v.language == lang && crate::media::voice_installed(workspace_dir, v.id)));
+    let installed = |id: &str| crate::media::voice(id).filter(|v| v.language == lang && crate::media::voice_installed(workspace_dir, v.id));
+    let piper_voice = installed(&cfg.piper_voice).or_else(|| crate::media::VOICES.iter().find(|v| v.language == lang && crate::media::voice_installed(workspace_dir, v.id)));
     let use_piper = cfg.tts_engine != "os" && crate::media::piper_exe(workspace_dir).is_some() && piper_voice.is_some();
     if cfg.tts_engine == "piper" && !use_piper {
         return None;
     }
+    let ff = crate::runtime_tools::resolve_ffmpeg(workspace_dir);
+    let tempo = crate::tuning::current().voice_speed;
+    // two productions or samples at once must not share files
+    let run = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
     // what is said: figures, acronyms and English names written as they sound
-    let spoken: Vec<String> = texts.iter().map(|t| crate::speech::speakable(t, lang)).collect();
-    // The owner's cloned voice: one batch run for every scene (model loaded once).
+    let spoken: Vec<String> = lines.iter().map(|l| if l.text.trim().is_empty() { String::new() } else { crate::speech::speakable(&l.text, lang) }).collect();
+    // The owner's cloned voice, only while it is switched on: one batch run (model loaded once).
     let mut cloned: Option<Vec<PathBuf>> = None;
-    if (cfg.tts_engine == "clone" || cfg.tts_engine == "auto") && crate::voiceclone::ready(workspace_dir) {
-        let items: Vec<(String, PathBuf)> = spoken.iter().enumerate().map(|(i, t)| (t.clone(), workspace_dir.join(format!("tmp_clone_voice_{i}.wav")))).collect();
+    // a character with another voice needs that voice installed; otherwise it is the owner's, higher
+    let by_clone = |l: &SpokenLine| l.own_voice || !use_piper || installed(&l.piper_voice).is_none();
+    if cfg.tts_engine == "clone" && lines.iter().any(|l| by_clone(l) && !l.text.trim().is_empty()) {
+        let files: Vec<PathBuf> = (0..lines.len()).map(|i| workspace_dir.join(format!("tmp_clone_{run}_{i}.wav"))).collect();
+        let items: Vec<crate::voiceclone::Line> = spoken
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| !t.trim().is_empty() && by_clone(&lines[*i]))
+            .map(|(i, t)| crate::voiceclone::Line { text: t.clone(), out: files[i].clone(), exaggeration: lines[i].exaggeration })
+            .collect();
         match crate::voiceclone::synthesize(workspace_dir, &items, lang) {
-            Ok(()) => cloned = Some(items.into_iter().map(|(_, p)| p).collect()),
-            Err(e) => tracing::warn!("voz clonada falló, uso la voz local: {e}"),
+            Ok(()) => cloned = Some(files),
+            Err(e) => {
+                tracing::warn!("voz clonada falló, uso la voz local: {e}");
+                for f in files {
+                    let _ = std::fs::remove_file(f);
+                }
+            }
         }
     }
     const SR: u32 = 24000;
-    // with explicit gaps (a skill) the first word sounds at once: cold open
-    let lead = if gaps.is_empty() { 0.30 } else { 0.06 };
-    let gap = 0.45;
-    let tail = 0.55;
     let mut track: Vec<f32> = vec![0.0; (SR as f64 * lead) as usize];
     let mut windows = Vec::new();
     let mut engine = String::new();
+    let mut failed = 0;
     for (i, text) in spoken.iter().enumerate() {
-        let tmp = workspace_dir.join(format!("tmp_scene_voice_{i}.wav"));
-        let ok_engine = if let Some(files) = &cloned {
+        let l = &lines[i];
+        let now = track.len() as f64 / SR as f64;
+        if text.trim().is_empty() {
+            windows.push((now, now));
+            let mut quiet = vec![0.0f32; (SR as f64 * l.gap_after) as usize];
+            for (a, b) in quiet.iter_mut().zip(sound_effect(&l.sfx, l.gap_after, SR)) {
+                *a = b;
+            }
+            track.extend(quiet);
+            continue;
+        }
+        let tmp = workspace_dir.join(format!("tmp_voice_{run}_{i}.wav"));
+        let mut speed = 1.0;
+        let mut pitch = l.pitch;
+        let ok_engine = if let Some(files) = cloned.as_ref().filter(|f| f[i].exists()) {
+            if !l.own_voice {
+                pitch *= 1.5; // meant for a voice that is not installed
+            }
             let _ = std::fs::rename(&files[i], &tmp);
+            speed = tempo;
             Some("clone:owner".to_string())
         } else if use_piper {
-            let v = piper_voice.unwrap();
-            crate::media::piper_synthesize(workspace_dir, v.id, cfg.speech_length_scale, text, &tmp)
+            let v = installed(&l.piper_voice).or(piper_voice).unwrap();
+            crate::media::piper_synthesize(workspace_dir, v.id, (cfg.speech_length_scale / tempo).max(crate::media::MIN_LENGTH_SCALE * 0.95), text, &tmp)
                 .ok()
                 .map(|_| format!("piper:{}", v.id))
         } else {
+            speed = tempo;
             try_native_os_tts(workspace_dir, text, language, &tmp)
         };
-        let pcm = ok_engine.as_ref().and_then(|_| read_wav_mono_f32(&tmp));
+        let raw = ok_engine.as_ref().and_then(|_| read_wav_mono_f32(&tmp));
+        let raw = match (&raw, &ff) {
+            (Some((sr, _)), Some(ff)) if (pitch - 1.0).abs() > 0.015 || (speed - 1.0).abs() > 0.015 => {
+                reshape(ff, &tmp, *sr, pitch, speed);
+                read_wav_mono_f32(&tmp)
+            }
+            _ => raw,
+        };
         let _ = std::fs::remove_file(&tmp);
-        let (sr, pcm) = pcm?;
-        if pcm.len() < sr as usize / 5 {
-            return None;
+        // one line that could not be said must not cost the whole episode
+        let Some((sr, pcm)) = raw.filter(|(sr, pcm)| pcm.len() > *sr as usize / 14) else {
+            tracing::warn!("no se pudo decir la línea {}: «{text}»", i + 1);
+            failed += 1;
+            if failed * 3 > lines.len() {
+                return None;
+            }
+            windows.push((now, now + 0.5));
+            track.extend(std::iter::repeat(0.0).take((SR as f64 * (0.5 + l.gap_after)) as usize));
+            continue;
+        };
+        if engine.is_empty() {
+            engine = ok_engine.unwrap_or_default();
         }
-        engine = ok_engine.unwrap_or_default();
         let pcm = resample(&trim_silence(&pcm, sr), sr, SR);
         // every line at the same level: engines render short lines louder or softer
         let rms = (pcm.iter().map(|x| x * x).sum::<f32>() / pcm.len().max(1) as f32).sqrt();
         let k = if rms > 0.003 { (0.11 / rms).clamp(0.4, 3.0) } else { 1.0 };
-        let pcm: Vec<f32> = pcm.iter().map(|x| x * k).collect();
-        let start = track.len() as f64 / SR as f64;
-        track.extend(pcm);
-        let end = track.len() as f64 / SR as f64;
-        windows.push((start, end));
-        track.extend(std::iter::repeat(0.0).take((SR as f64 * if i + 1 == texts.len() { tail } else { gaps.get(i).copied().unwrap_or(gap) }) as usize));
+        track.extend(pcm.iter().map(|x| x * k));
+        windows.push((now, track.len() as f64 / SR as f64));
+        let after = if i + 1 == lines.len() { tail } else { l.gap_after };
+        track.extend(std::iter::repeat(0.0).take((SR as f64 * after) as usize));
+    }
+    for f in cloned.iter().flatten() {
+        let _ = std::fs::remove_file(f);
     }
     // Normalize the voice to ~0.78 peak.
     let peak = track.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
@@ -456,6 +610,7 @@ pub fn synthesize_scene_voices(
             *s = (*s * k).clamp(-0.92, 0.92);
         }
     }
+    let envelope: Vec<f32> = track.chunks(SR as usize / ENVELOPE_HZ).map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()).collect();
     // Scene i spans from the end of the previous gap to the end of its own gap.
     let total = track.len() as f64 / SR as f64;
     let mut durations = Vec::new();
@@ -466,13 +621,54 @@ pub fn synthesize_scene_voices(
         prev = boundary;
     }
     let report = mix_and_write(out_wav_path, SR, track, true, engine.clone(), pad_enabled).ok()?;
-    Some(SceneVoiceTrack { engine, scene_durations: durations, windows, report })
+    Some(SceneVoiceTrack { engine, scene_durations: durations, windows, report, envelope })
 }
 
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Hears the lines with the real engines: ORIVON_LAB_WS=<data> ORIVON_LAB_SAY="text|text" ORIVON_LAB_ENGINE=clone|piper
+    #[test]
+    #[ignore]
+    fn lab_voice() {
+        let ws = PathBuf::from(std::env::var("ORIVON_LAB_WS").unwrap());
+        let cfg = crate::media::MediaConfig { tts_engine: std::env::var("ORIVON_LAB_ENGINE").unwrap_or("clone".into()), ..Default::default() };
+        let lines: Vec<SpokenLine> = std::env::var("ORIVON_LAB_SAY")
+            .unwrap()
+            .split('|')
+            .enumerate()
+            .map(|(i, t)| SpokenLine { own_voice: i % 2 == 0, pitch: if i % 2 == 0 { 1.06 } else { 1.1 }, piper_voice: if i % 2 == 0 { "es_MX-ald-medium" } else { "es_MX-claude-high" }.into(), ..SpokenLine::new(t, 0.25) })
+            .collect();
+        for l in &lines {
+            println!("piper «{}»: {:?}", l.text, crate::media::piper_synthesize(&ws, &l.piper_voice, 0.95, &crate::speech::speakable(&l.text, "es"), &ws.join("lab_line.wav")).map(|_| read_wav_mono_f32(&ws.join("lab_line.wav")).map(|w| w.1.len() as f64 / w.0 as f64)));
+        }
+        let t = std::time::Instant::now();
+        let r = synthesize_lines(&ws, &ws.join("lab_voice.wav"), &lines, "es", &cfg, false, 0.1, 0.1);
+        println!("{:.0} s · error {:?}", t.elapsed().as_secs_f32(), crate::voiceclone::last_error());
+        println!("{:?}", r.map(|r| (r.engine, r.windows)));
+    }
+
+    #[test]
+    fn float_voice_files_are_read() {
+        let s: Vec<f32> = (0..2400).map(|i| (i as f32 * 0.05).sin() * 0.4).collect();
+        let data: Vec<u8> = s.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let mut w = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        w.extend(16u32.to_le_bytes());
+        w.extend([3, 0, 1, 0]);
+        w.extend(24000u32.to_le_bytes());
+        w.extend(96000u32.to_le_bytes());
+        w.extend([4, 0, 32, 0]);
+        w.extend(b"data");
+        w.extend((data.len() as u32).to_le_bytes());
+        w.extend(data);
+        let p = std::env::temp_dir().join(format!("orivon_float_{}.wav", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&p, w).unwrap();
+        let (sr, back) = read_wav_mono_f32(&p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        assert!(sr == 24000 && back.len() == 2400 && (back[100] - s[100]).abs() < 1e-6);
+    }
 
     #[test]
     fn resampling_keeps_the_tone_and_trimming_keeps_the_words() {

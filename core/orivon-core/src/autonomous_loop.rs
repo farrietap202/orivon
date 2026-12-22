@@ -1,7 +1,6 @@
 use crate::db::DbPool;
 use crate::orchestrator;
 use crate::production;
-use crate::quality;
 use crate::scheduler;
 use crate::security;
 use crate::vector_store;
@@ -286,14 +285,9 @@ pub async fn run_autonomous_tick(
     let _ = vector_store::index_document(db, "scripts", &proj.id, &format!("{final_title} — {}", proj.script));
 
     crate::operation::checkpoint()?;
-    crate::operation::stage("Calidad", "Revisión de calidad y aprendizaje");
-    let qa = quality::evaluate_project(db, &proj, true, 85.0)?;
-    // Phase 3: remember this episode and, every few episodes, rewrite the playbook.
-    if crate::knowledge::learn_from_review(db, &proj, &qa).is_ok() {
-        if let Some(rep) = crate::knowledge::maybe_distill(db, workspace_dir).await {
-            tracing::info!("playbook distillation: {} ({} rules)", rep.message, rep.rules_added);
-        }
-    }
+    let done = crate::pipeline::review_and_learn(db, workspace_dir, &proj, false).await?;
+    crate::operation::checkpoint()?;
+    let qa = done.qa;
     let mut sched_plat = None;
     // Phase 6: approved episodes go to the real publishing queue (one post per enabled network,
     // at that network's next posting slot; the owner approves them unless approval_mode = auto).
@@ -333,6 +327,15 @@ pub async fn run_autonomous_tick(
 }
 
 pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
+    // The owner recorded a voice but the engine never finished installing: finish it.
+    if crate::voiceclone::needs_repair(&workspace_dir) {
+        let (db2, ws2) = (db.clone(), workspace_dir.clone());
+        tokio::spawn(async move {
+            let r = crate::voiceclone::install(&ws2).await;
+            let msg = r.as_ref().map(|m| m.clone()).unwrap_or_else(|e| e.to_string());
+            let _ = crate::security::record_audit(&db2, "orivon", "repair_voice_clone", "chatterbox", r.is_ok(), &msg);
+        });
+    }
     tokio::spawn(async move {
         // Local brain ready from the start (Ollama often does not launch by itself after a reboot).
         if crate::local_llm::ensure_ollama().await {
@@ -340,6 +343,7 @@ pub fn spawn_autonomous_daemon(db: DbPool, workspace_dir: PathBuf) {
             tokio::spawn(async move {
                 // Better local model + rebuild the house model on top of it (once per new base).
                 if crate::local_llm::ensure_preferred_model().await {
+                    crate::local_llm::refresh_writer(crate::knowledge::get_config(&db2).two_models).await;
                     crate::knowledge::upgrade_house_model_if_needed(&db2, &ws2).await;
                 }
             });

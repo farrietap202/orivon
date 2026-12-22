@@ -7,6 +7,7 @@ type CloneStatus = {
   reference_ready: boolean;
   reference_secs: number;
   install_progress: string | null;
+  last_error: string | null;
   tts_engine: string;
 };
 
@@ -15,7 +16,7 @@ const READ_TEXT =
   '¿Te imaginas lo que podrías lograr si las conocieras a fondo? Quédate, porque esto te va a sorprender.';
 
 /** Record (or upload) the owner's voice and narrate the videos with a local clone of it. */
-export function VoiceClonePanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg: string, kind?: 'ok' | 'err' | 'info') => void }) {
+export function VoiceClonePanel({ lang, notify, onChange }: { lang: 'es' | 'en'; notify: (msg: string, kind?: 'ok' | 'err' | 'info') => void; onChange?: () => void }) {
   const tr = (es: string, en: string) => (lang === 'es' ? es : en);
   const [st, setSt] = useState<CloneStatus | null>(null);
   const [recording, setRecording] = useState(false);
@@ -116,10 +117,10 @@ export function VoiceClonePanel({ lang, notify }: { lang: 'es' | 'en'; notify: (
   async function useMyVoice(on: boolean) {
     setBusy('engine');
     try {
-      const media = await apiGet<{ config: any }>('/api/v1/media');
-      await apiPost('/api/v1/media', { ...media.config, tts_engine: on ? 'clone' : 'auto' });
-      notify(on ? tr('Los videos se narrarán con tu voz', 'Videos will be narrated with your voice') : tr('Volví a la voz automática', 'Back to the automatic voice'), 'ok');
+      await apiPost('/api/v1/voiceclone/enable', { enabled: on });
+      notify(on ? tr('Los videos se narrarán con tu voz', 'Videos will be narrated with your voice') : tr('Tu voz quedó desactivada: narra la voz local', 'Your voice is off: the local voice narrates'), 'ok');
       await load();
+      onChange?.();
     } catch (e: any) {
       notify(e.message || String(e), 'err');
     } finally {
@@ -129,9 +130,41 @@ export function VoiceClonePanel({ lang, notify }: { lang: 'es' | 'en'; notify: (
 
   if (!st) return null;
   const installing = !!st.install_progress;
+  const ready = st.engine_ready && st.reference_ready;
+  const on = st.tts_engine === 'clone' && ready;
+  const missing = !st.reference_ready
+    ? tr('Primero graba tu voz (abajo).', 'Record your voice first (below).')
+    : installing
+      ? st.install_progress
+      : !st.engine_ready
+        ? tr('Tu grabación está guardada. Falta terminar de instalar el motor de voz.', 'Your recording is saved. The voice engine still has to be installed.')
+        : null;
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>🎙️ {tr('Tu voz', 'Your voice')}</h3>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', padding: 12, borderRadius: 10, marginBottom: 12, background: on ? 'rgba(34,197,94,0.12)' : 'rgba(127,127,127,0.10)' }}>
+        <button
+          role="switch"
+          aria-checked={on}
+          aria-label={tr('Narrar los videos con mi voz', 'Narrate videos with my voice')}
+          disabled={busy !== null || (!ready && !on)}
+          onClick={() => useMyVoice(!on)}
+          style={{ width: 58, height: 32, borderRadius: 16, border: 'none', cursor: ready ? 'pointer' : 'not-allowed', background: on ? '#22c55e' : '#64748b', position: 'relative', opacity: ready ? 1 : 0.5 }}
+        >
+          <span style={{ position: 'absolute', top: 4, left: on ? 30 : 4, width: 24, height: 24, borderRadius: 12, background: '#fff', transition: 'left .15s' }} />
+        </button>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <b>{on ? tr('Activada: los videos se narran con tu voz', 'On: videos are narrated with your voice') : tr('Desactivada: narra la voz local', 'Off: the local voice narrates')}</b>
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{missing || tr('Puedes activarla o desactivarla cuando quieras; se aplica desde el próximo video.', 'Switch it on or off any time; it applies from the next video.')}</div>
+        </div>
+        {!st.engine_ready && st.supported && (
+          <button className="btn btn-primary" disabled={busy !== null || installing} onClick={install}>
+            {(installing || busy === 'install') && <span className="btn-spin" />}
+            {installing ? tr('Instalando…', 'Installing…') : tr('Instalar motor de voz (~6 GB)', 'Install voice engine (~6 GB)')}
+          </button>
+        )}
+      </div>
+      {st.last_error && <div style={{ fontSize: 12, color: '#f59e0b', marginBottom: 8 }}>⚠️ {tr('Último problema con tu voz', 'Last problem with your voice')}: {st.last_error.slice(0, 300)}</div>}
       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
         {tr(
           'Graba 15–25 segundos leyendo el texto con tu tono natural, en un lugar silencioso. La IA local (Chatterbox, en tu tarjeta gráfica) aprende tu timbre y narra los videos con tu voz. No sale de tu PC.',
@@ -172,24 +205,7 @@ export function VoiceClonePanel({ lang, notify }: { lang: 'es' | 'en'; notify: (
         )}
         {refUrl && <audio src={refUrl} controls autoPlay style={{ height: 32 }} />}
       </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10, fontSize: 13 }}>
-        {!st.supported ? (
-          <span>⚠️ {tr('La clonación de voz no está disponible en este equipo', 'Voice cloning is not available on this computer')}</span>
-        ) : st.engine_ready ? (
-          <span>✅ {tr('Motor de clonación instalado', 'Cloning engine installed')}</span>
-        ) : (
-          <button className="btn btn-primary" disabled={busy !== null || installing} onClick={install}>
-            {(installing || busy === 'install') && <span className="btn-spin" />}
-            {installing ? st.install_progress : tr('Instalar motor de voz (~6 GB)', 'Install voice engine (~6 GB)')}
-          </button>
-        )}
-        {st.engine_ready && st.reference_ready && (
-          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <input type="checkbox" checked={st.tts_engine === 'clone'} disabled={busy !== null} onChange={(e) => useMyVoice(e.target.checked)} />
-            {tr('Narrar los videos con mi voz', 'Narrate videos with my voice')}
-          </label>
-        )}
-      </div>
+      {!st.supported && <div style={{ marginTop: 10, fontSize: 13 }}>⚠️ {tr('La clonación de voz no está disponible en este equipo', 'Voice cloning is not available on this computer')}</div>}
       {st.engine_ready && st.reference_ready && (
         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
           {tr('Usa "Escuchar muestra" (arriba) para oír cómo suena tu voz clonada. Tarda más la primera vez.', 'Use "Play sample" (above) to hear your cloned voice. The first time takes longer.')}

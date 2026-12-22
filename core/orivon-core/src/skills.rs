@@ -24,8 +24,25 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 pub const BUILTIN_ID: &str = "biblia-reels";
+pub const SKETCH_ID: &str = "biblia-sketches";
 
-/// The owner's style bible, bundled so it is installed on every platform from the first run.
+/// The owner's style bibles, bundled so they are installed on every platform from the first run.
+fn builtins() -> [(&'static str, &'static [(&'static str, &'static str)]); 2] {
+    [(BUILTIN_ID, &BUILTIN_FILES), (SKETCH_ID, &SKETCH_FILES)]
+}
+
+const SKETCH_FILES: [(&str, &str); 8] = [
+    ("SKILL.md", include_str!("../skills/biblia-sketches/SKILL.md")),
+    ("PROMPT_SISTEMA.md", include_str!("../skills/biblia-sketches/PROMPT_SISTEMA.md")),
+    ("README.md", include_str!("../skills/biblia-sketches/README.md")),
+    ("assets/objetivos.json", include_str!("../skills/biblia-sketches/assets/objetivos.json")),
+    ("references/biblia.md", include_str!("../skills/biblia-sketches/references/biblia.md")),
+    ("references/plantillas.md", include_str!("../skills/biblia-sketches/references/plantillas.md")),
+    ("scripts/metricas_sketch.py", include_str!("../skills/biblia-sketches/scripts/metricas_sketch.py")),
+    ("scripts/guion_turnos.json", include_str!("../skills/biblia-sketches/scripts/guion_turnos.json")),
+];
+
+/// The tech/explainer bible.
 const BUILTIN_FILES: [(&str, &str); 16] = [
     ("SKILL.md", include_str!("../skills/biblia-reels/SKILL.md")),
     ("PROMPT_SISTEMA.md", include_str!("../skills/biblia-reels/PROMPT_SISTEMA.md")),
@@ -77,6 +94,12 @@ pub struct SkillInfo {
     pub version: String,
     pub enabled: bool,
     pub primary: bool,
+    /// Takes turns with the others when the skills alternate.
+    pub in_rotation: bool,
+    /// Drives a whole video format (has measured script targets): only these can alternate.
+    pub drives_format: bool,
+    pub kind: String,
+    pub episodes: i64,
     pub builtin: bool,
     pub has_targets: bool,
     pub has_compact_prompt: bool,
@@ -110,6 +133,14 @@ impl ActiveSkill {
     pub fn has_script_targets(&self) -> bool {
         self.targets.get("guion").map(|g| g.is_object()).unwrap_or(false)
     }
+    /// Comedy sketches of two characters (own writer, animation and checks).
+    pub fn is_sketch(&self) -> bool {
+        is_sketch(&self.targets)
+    }
+}
+
+fn is_sketch(targets: &Value) -> bool {
+    targets.pointer("/formato/tipo").and_then(|t| t.as_str()) == Some("sketch")
 }
 
 pub fn skills_dir(ws: &Path) -> PathBuf {
@@ -264,15 +295,22 @@ fn upsert(db: &DbPool, id: &str, l: &Loaded, builtin: bool, make_primary: bool) 
     Ok(())
 }
 
-/// Installs (or refreshes) the bundled style bible. Called at startup; keeps the owner's
+/// Installs (or refreshes) the bundled style bibles. Called at startup; keeps the owner's
 /// enabled/primary choices and the learned revisions.
 pub fn ensure_builtin(db: &DbPool, ws: &Path) -> Result<()> {
-    let dir = skills_dir(ws).join(BUILTIN_ID);
-    let bundled = hash(&BUILTIN_FILES.iter().map(|(_, c)| *c).collect::<Vec<_>>());
+    for (id, bundle) in builtins() {
+        ensure_bundle(db, ws, id, bundle)?;
+    }
+    Ok(())
+}
+
+fn ensure_bundle(db: &DbPool, ws: &Path, id: &str, bundle: &[(&str, &str)]) -> Result<()> {
+    let dir = skills_dir(ws).join(id);
+    let bundled = hash(&bundle.iter().map(|(_, c)| *c).collect::<Vec<_>>());
     let marker = dir.join(".orivon-bundle");
     let fresh = std::fs::read_to_string(&marker).map(|m| m.trim() == bundled).unwrap_or(false);
     if !fresh {
-        for (rel, content) in BUILTIN_FILES {
+        for (rel, content) in bundle {
             let p = dir.join(rel);
             if let Some(parent) = p.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -283,12 +321,12 @@ pub fn ensure_builtin(db: &DbPool, ws: &Path) -> Result<()> {
     }
     let first_time = {
         let conn = db.lock().unwrap();
-        conn.query_row("SELECT COUNT(*) FROM skills WHERE id = ?1", [BUILTIN_ID], |r| r.get::<_, i64>(0)).unwrap_or(0) == 0
+        conn.query_row("SELECT COUNT(*) FROM skills WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap_or(0) == 0
     };
     if first_time || !fresh {
         let mut l = load_dir(&dir)?;
         l.files.retain(|f| f != ".orivon-bundle");
-        upsert(db, BUILTIN_ID, &l, true, first_time)?;
+        upsert(db, id, &l, true, first_time && id == BUILTIN_ID)?;
     }
     Ok(())
 }
@@ -360,7 +398,7 @@ pub fn install_package(db: &DbPool, ws: &Path, file_name: &str, bytes: &[u8]) ->
             let _ = std::fs::remove_dir_all(&staging);
         })
     })?;
-    upsert(db, &id, &loaded, id == BUILTIN_ID, false)?;
+    upsert(db, &id, &loaded, builtins().iter().any(|(b, _)| *b == id), false)?;
     get(db, &id).ok_or_else(|| anyhow::anyhow!("no se pudo registrar la skill"))
 }
 
@@ -450,7 +488,8 @@ pub fn get(db: &DbPool, id: &str) -> Option<SkillInfo> {
     let mut info = {
         let conn = db.lock().unwrap();
         conn.query_row(
-            "SELECT id, name, description, version, enabled, is_primary, builtin, targets_json, files_json, prompt, skill_md, installed_at, updated_at FROM skills WHERE id = ?1",
+            "SELECT id, name, description, version, enabled, is_primary, builtin, targets_json, files_json, prompt, skill_md, installed_at, updated_at, in_rotation,
+                    (SELECT COUNT(*) FROM projects p WHERE json_extract(p.script_json, '$.skill.id') = skills.id) FROM skills WHERE id = ?1",
             [id],
             |r| {
                 let targets: String = r.get(7)?;
@@ -465,6 +504,10 @@ pub fn get(db: &DbPool, id: &str) -> Option<SkillInfo> {
                     version: r.get(3)?,
                     enabled: r.get::<_, i64>(4)? == 1,
                     primary: r.get::<_, i64>(5)? == 1,
+                    in_rotation: r.get::<_, i64>(13)? == 1,
+                    drives_format: is_sketch(&t) || t.get("guion").map(|g| g.is_object()).unwrap_or(false),
+                    kind: if is_sketch(&t) { "sketch" } else if t.get("guion").is_some() { "narrado" } else { "guia" }.into(),
+                    episodes: r.get(14)?,
                     builtin: r.get::<_, i64>(6)? == 1,
                     has_targets: t.as_object().map(|o| !o.is_empty()).unwrap_or(false),
                     has_compact_prompt: !prompt.is_empty() && prompt != front_matter(&md).3,
@@ -546,15 +589,82 @@ pub fn apply_targets(base: &Value, adj: &Value) -> Value {
     t
 }
 
-/// The primary skill as the agents should use it now: the candidate revision while the test mode
+/// Skill in charge of the episode being made or audited (None = the main one).
+static TURN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Puts a skill in charge until `end_turn` (the auditors use the one that made the episode).
+pub fn take_turn(id: &str) {
+    *TURN.lock().unwrap() = Some(id.to_string());
+}
+
+pub fn end_turn() {
+    *TURN.lock().unwrap() = None;
+}
+
+/// rotate | fixed
+pub fn mode(db: &DbPool) -> String {
+    let conn = db.lock().unwrap();
+    conn.query_row("SELECT skill_mode FROM company_state WHERE id = 1", [], |r| r.get(0)).unwrap_or_else(|_| "rotate".into())
+}
+
+pub fn set_mode(db: &DbPool, mode: &str) -> Result<()> {
+    anyhow::ensure!(["rotate", "fixed"].contains(&mode), "modo no válido");
+    let conn = db.lock().unwrap();
+    conn.execute("UPDATE company_state SET skill_mode = ?1 WHERE id = 1", [mode])?;
+    Ok(())
+}
+
+pub fn set_in_rotation(db: &DbPool, id: &str, on: bool) -> Result<()> {
+    let conn = db.lock().unwrap();
+    let n = conn.execute("UPDATE skills SET in_rotation = ?2 WHERE id = ?1", params![id, on as i64])?;
+    anyhow::ensure!(n > 0, "esa skill no existe");
+    Ok(())
+}
+
+/// Whose turn is it: among the enabled skills that drive a format, the one whose last episode is
+/// the oldest (one that never made any goes first; the main one breaks ties).
+pub fn next_in_turn(db: &DbPool) -> Option<String> {
+    let rows: Vec<(String, String, Option<String>)> = {
+        let conn = db.lock().unwrap();
+        conn.prepare(
+            "SELECT s.id, s.targets_json, (SELECT MAX(p.created_at) FROM projects p WHERE json_extract(p.script_json, '$.skill.id') = s.id)
+             FROM skills s WHERE s.enabled = 1 AND s.in_rotation = 1 ORDER BY s.is_primary DESC, s.builtin DESC, s.name",
+        )
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|it| it.flatten().collect()))
+        .unwrap_or_default()
+    };
+    rows.into_iter()
+        .filter(|(_, t, _)| serde_json::from_str::<Value>(t).map(|t| is_sketch(&t) || t.get("guion").map(|g| g.is_object()).unwrap_or(false)).unwrap_or(false))
+        .min_by(|a, b| a.2.cmp(&b.2))
+        .map(|(id, _, _)| id)
+}
+
+/// Decides the skill of the next episode and puts it in charge.
+pub fn begin_turn(db: &DbPool) -> Option<ActiveSkill> {
+    end_turn();
+    if mode(db) == "rotate" {
+        if let Some(id) = next_in_turn(db) {
+            take_turn(&id);
+        }
+    }
+    let sk = primary(db);
+    if let Some(s) = &sk {
+        crate::operation::stage("Skill", &format!("Este video lo hace la skill «{}»", s.name));
+    }
+    sk
+}
+
+/// The skill in charge as the agents should use it now: the candidate revision while the test mode
 /// is evaluating it, the champion otherwise.
 pub fn primary(db: &DbPool) -> Option<ActiveSkill> {
     let evaluating = crate::testmode::in_round();
+    let turn = TURN.lock().unwrap().clone().unwrap_or_default();
     let (id, name, version, prompt, templates, targets): (String, String, String, String, String, String) = {
         let conn = db.lock().unwrap();
         conn.query_row(
-            "SELECT id, name, version, prompt, templates, targets_json FROM skills WHERE is_primary = 1 AND enabled = 1 LIMIT 1",
-            [],
+            "SELECT id, name, version, prompt, templates, targets_json FROM skills
+             WHERE enabled = 1 AND (id = ?1 OR is_primary = 1) ORDER BY (id = ?1) DESC LIMIT 1",
+            [&turn],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()
@@ -569,7 +679,7 @@ pub fn primary(db: &DbPool) -> Option<ActiveSkill> {
         candidate: rev.status == "candidate",
         rev: rev.rev,
         targets: apply_targets(&base, &rev.targets),
-        rules: rev.rules,
+        rules: rev.rules.into_iter().filter(|r| crate::knowledge::usable_rule(r)).collect(),
         id,
         name,
         prompt,
@@ -646,6 +756,26 @@ pub const ORIVON_NOTES: &str = "ADAPTACIÓN A ORIVON (obligatoria): todo lo que 
 [DATO: …], corchetes, emojis ni acotaciones en la VOZ; si no tienes una cifra verificable, no la uses. Orivon no envía archivos a quien comenta: \
 si el CTA es «Comenta [PALABRA]…», promete algo que el canal sí publica (la parte 2, el siguiente video) o pide una opinión. La firma del canal es @vortica.";
 
+/// The part of the skill an auditor judges with: script and subtitle rules, never its palette (each
+/// episode has its own art direction).
+pub fn rules_for_auditor(db: &DbPool, task: TaskKind) -> String {
+    let Some(sk) = primary(db) else { return String::new() };
+    let want = |h: &str| {
+        let h = h.to_uppercase();
+        if h.contains("COLOR") || h.contains("CHEQUEO") {
+            return false;
+        }
+        match task {
+            TaskKind::Critic => h.contains("GUION") || h.contains("SONIDO") || h.contains("SUBT") || h.contains("REMATE") || h.contains("VOZ"),
+            _ => h.contains("VISUAL") || h.contains("SUBT"),
+        }
+    };
+    let text: String = sections(&sk.prompt).into_iter().filter(|(h, _)| want(h)).map(|(_, b)| b).collect::<Vec<_>>().join("\n");
+    // lines that fix colours, signature or effects the renderer applies on its own
+    let text: String = text.lines().filter(|l| !["#", "azul noche", "@usuario", "crash zoom", "mascota"].iter().any(|b| l.to_lowercase().contains(b) && !l.starts_with('#'))).collect::<Vec<_>>().join("\n");
+    if text.trim().is_empty() { String::new() } else { format!("\n\nREGLAS DEL FORMATO («{}»):\n{}\n", sk.name, text.chars().take(2600).collect::<String>()) }
+}
+
 /// Text appended to every agent's system prompt (via knowledge::context_for).
 pub fn context_for(db: &DbPool, task: TaskKind) -> String {
     let mut out = String::new();
@@ -666,7 +796,7 @@ pub fn context_for(db: &DbPool, task: TaskKind) -> String {
         if !ts.is_empty() && !matches!(task, TaskKind::Light) {
             out.push_str(&format!("Objetivos vigentes: {ts}.\n"));
         }
-        if matches!(task, TaskKind::Script | TaskKind::Critic) {
+        if matches!(task, TaskKind::Script | TaskKind::Critic) && !sk.is_sketch() {
             out.push_str(ORIVON_NOTES);
             out.push('\n');
         }
@@ -675,7 +805,7 @@ pub fn context_for(db: &DbPool, task: TaskKind) -> String {
     if matches!(task, TaskKind::Script | TaskKind::Critic | TaskKind::Strategy) {
         let extra: Vec<(String, String)> = {
             let conn = db.lock().unwrap();
-            conn.prepare("SELECT name, prompt FROM skills WHERE enabled = 1 AND is_primary = 0 ORDER BY name")
+            conn.prepare("SELECT name, prompt FROM skills WHERE enabled = 1 AND is_primary = 0 AND json_extract(targets_json, '$.guion') IS NULL AND json_extract(targets_json, '$.formato.tipo') IS NULL ORDER BY name")
                 .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|it| it.flatten().collect()))
                 .unwrap_or_default()
         };
@@ -784,10 +914,10 @@ fn clean_rules(rules: &[String]) -> Vec<String> {
     for r in rules {
         let r = r.trim().trim_start_matches(['-', '*', '•', ' ']).trim().to_string();
         let n = r.chars().count();
-        if !(12..=240).contains(&n) {
+        if !(12..=240).contains(&n) || !crate::knowledge::usable_rule(&r) {
             continue;
         }
-        if !out.iter().any(|o| o.eq_ignore_ascii_case(&r)) {
+        if !out.iter().any(|o| crate::knowledge::same_rule(o, &r)) {
             out.push(r);
         }
     }
@@ -871,7 +1001,8 @@ fn evidence(db: &DbPool, skill_id: &str, rev: i64) -> String {
 pub async fn evolve(db: &DbPool, ws: &Path) -> Option<String> {
     let (id, name, prompt, base_targets): (String, String, String, String) = {
         let conn = db.lock().unwrap();
-        conn.query_row("SELECT id, name, prompt, targets_json FROM skills WHERE is_primary = 1 AND enabled = 1 LIMIT 1", [], |r| {
+        let turn = TURN.lock().unwrap().clone().unwrap_or_default();
+        conn.query_row("SELECT id, name, prompt, targets_json FROM skills WHERE enabled = 1 AND (id = ?1 OR is_primary = 1) ORDER BY (id = ?1) DESC LIMIT 1", [&turn], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })
         .optional()
@@ -904,13 +1035,14 @@ pub async fn evolve(db: &DbPool, ws: &Path) -> Option<String> {
     // Ask the skill editor (Claude in hybrid mode, the local model otherwise) for a refinement.
     let ev = evidence(db, &id, champion.rev);
     let current_rules = if champion.rules.is_empty() { "(ninguno todavía)".to_string() } else { champion.rules.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n") };
+    let group = if is_sketch(&base) { "sketch" } else { "guion" };
     let adjustable: Vec<String> = base
-        .get("guion")
+        .get(group)
         .and_then(|g| g.as_object())
         .map(|g| {
             g.iter()
                 .filter(|(_, v)| v.get("min").is_some() && v.get("max").is_some())
-                .map(|(k, v)| format!("guion.{k} (objetivo {}, rango {}–{})", v.get("objetivo").map(|o| o.to_string()).unwrap_or("—".into()), v["min"], v["max"]))
+                .map(|(k, v)| format!("{group}.{k} (objetivo {}, rango {}–{})", v.get("objetivo").map(|o| o.to_string()).unwrap_or("—".into()), v["min"], v["max"]))
                 .collect()
         })
         .unwrap_or_default();
@@ -920,7 +1052,7 @@ pub async fn evolve(db: &DbPool, ws: &Path) -> Option<String> {
          concretos que la complementan y, si los datos lo justifican, mueves objetivos numéricos DENTRO de su rango medido.\n\
          SKILL (no se modifica):\n{}\n\
          Responde SOLO JSON: {{\"rules\": [\"hasta 4 ajustes imperativos y concretos, cada uno de una frase\"], \
-         \"targets\": {{\"guion.clave\": número}}, \"rationale\": \"por qué, en una frase\"}}. Si no hay nada que mejorar, devuelve listas vacías.",
+         \"targets\": {{\"{group}.clave\": número}}, \"rationale\": \"por qué, en una frase\"}}. Si no hay nada que mejorar, devuelve listas vacías.",
         excerpt(&prompt, TaskKind::Critic).chars().take(6000).collect::<String>()
     );
     let user = format!(
@@ -1007,6 +1139,10 @@ mod tests {
 
     #[test]
     fn reads_the_bundled_front_matter() {
+        let (sketch, _, _, _) = front_matter(SKETCH_FILES[0].1);
+        assert_eq!(sketch, SKETCH_ID);
+        let t: Value = serde_json::from_str(SKETCH_FILES[3].1).unwrap();
+        assert!(is_sketch(&t));
         let (name, desc, version, body) = front_matter(BUILTIN_FILES[0].1);
         assert_eq!(name, "biblia-reels");
         assert!(desc.starts_with("Biblia de estilo"));

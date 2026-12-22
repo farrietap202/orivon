@@ -87,6 +87,10 @@ pub fn set_config(db: &DbPool, cfg: &MediaConfig, actor: &str) -> Result<MediaCo
     c.speech_length_scale = c.speech_length_scale.clamp(MIN_LENGTH_SCALE, 1.3);
     c.music_volume = c.music_volume.clamp(0.0, 0.6);
     c.stock_max_per_video = c.stock_max_per_video.min(8);
+    // the slider of the owner is also what the learning starts from
+    if actor == "owner" && (c.music_volume - get_config(db).music_volume).abs() > 0.004 {
+        crate::tuning::set_value(db, "music", c.music_volume);
+    }
     {
         let conn = db.lock().unwrap();
         conn.execute(
@@ -469,6 +473,34 @@ pub fn caption_chunks(text: &str) -> Vec<String> {
     out
 }
 
+/// Captions of a sketch: one or two words, first letter in capitals, no loose punctuation.
+pub fn sketch_chunks(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    for w in text.split_whitespace() {
+        let long = |v: &[&str]| v.iter().map(|x| x.chars().count()).sum::<usize>();
+        if !cur.is_empty() && long(&cur) + w.chars().count() > 13 {
+            out.push(cur.join(" "));
+            cur.clear();
+        }
+        cur.push(w);
+        if cur.len() == 2 || w.ends_with(['.', ',', '?', '!', ';', ':', '…']) {
+            out.push(cur.join(" "));
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur.join(" "));
+    }
+    out.iter()
+        .map(|c| {
+            let c = c.trim_end_matches([',', '.', ';', ':']);
+            let mut done = false;
+            c.chars().map(|x| if !done && x.is_alphabetic() { done = true; x.to_uppercase().next().unwrap_or(x) } else { x }).collect()
+        })
+        .collect()
+}
+
 /// Short-form captions: 2–3 word chunks with a pop-in, timed inside each scene's voice window
 /// proportionally to their length. `scene_windows` = (start, end, text) of the spoken part.
 pub fn write_karaoke_ass(path: &Path, scene_windows: &[(f64, f64, String)], width: u32, height: u32) -> Result<()> {
@@ -493,7 +525,7 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
     let th = crate::motion2d::theme();
     let (family, k) = crate::motion2d::font_family(&th.font).unwrap_or(("Poppins ExtraBold", 1.0));
     let style = th.caption_style.as_str();
-    let font_size = (if vertical { height as f64 * 0.050 } else { height as f64 * 0.075 } * k as f64).round();
+    let font_size = (if vertical { height as f64 * 0.050 } else { height as f64 * 0.075 } * k as f64 * crate::tuning::current().caption_scale).round();
     // the composition of the episode decides where the captions live, so they never cover the subject
     let (align, margin_v) = match th.composition.as_str() {
         "poster" if vertical => (2, (height as f64 * 0.185).round()),
@@ -509,6 +541,7 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
     let (border_style, outline, back, outline_w) = match style {
         "box" => (3, bgr(th.caption_outline), "&HFF000000".to_string(), (font_size * 0.20).round()),
         "marker" => (1, line.clone(), "&HFF000000".to_string(), (font_size * 0.05).round()),
+        "sketch" => (1, line.clone(), "&HFF000000".to_string(), (font_size * 0.13).round()),
         _ => (1, line.clone(), "&H96000000".to_string(), (font_size * 0.09).round()),
     };
     let shadow = if matches!(style, "box" | "marker") { 0.0 } else { (font_size * 0.05).round() };
@@ -526,7 +559,20 @@ pub fn write_karaoke_ass_at(path: &Path, scene_windows: &[(f64, f64, String)], w
          Style: Pop,{family},{font_size},{primary},{accent},{outline},{back},0,0,0,0,100,100,0,0,{border_style},{outline_w},{shadow},{align},60,60,{margin_v},1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
     );
-    for (start, end, text) in scene_windows {
+    let sketch = style == "sketch";
+    for (start, end, text) in scene_windows.iter().filter(|w| !w.2.trim().is_empty()) {
+        if sketch {
+            // comedy: one or two words, as written, without highlighting any of them
+            let chunks = sketch_chunks(text);
+            let total: usize = chunks.iter().map(|c| c.chars().count() + 1).sum();
+            let mut t = *start;
+            for c in &chunks {
+                let e = t + (end - start).max(0.2) * (c.chars().count() + 1) as f64 / total.max(1) as f64;
+                s.push_str(&format!("Dialogue: 0,{},{},Pop,,0,0,0,,{{\\fscx88\\fscy88\\t(0,70,\\fscx100\\fscy100)}}{}\n", ass_time(t), ass_time(e + 0.02), ass_escape(c)));
+                t = e;
+            }
+            continue;
+        }
         let chunks = caption_chunks(text);
         let total: usize = chunks.iter().map(|c| c.chars().count().max(1)).sum();
         let span = (end - start).max(0.3);

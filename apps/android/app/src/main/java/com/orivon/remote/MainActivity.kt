@@ -76,7 +76,6 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
     var quickPin by remember { mutableStateOf("") }
     var quickBusy by remember { mutableStateOf(false) }
     var qrInput by remember { mutableStateOf("") }
-    val reviewNotes = remember { mutableStateMapOf<String, String>() }
 
     val scope = rememberCoroutineScope()
 
@@ -181,6 +180,7 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                         if (connected) {
                             item { OperationCard(client) { m -> statusMsg = m } }
                             item { TestModeCard(client) { m -> statusMsg = m } }
+                            item { CompanyControlsCard(client) { m -> statusMsg = m } }
                         }
                         if (!connected) {
                             item {
@@ -324,32 +324,11 @@ fun OrivonRemoteApp(client: OrivonClient, startTab: Int = 0) {
                                             }) { Text("Audio", maxLines = 1) }
                                         }
                                         Spacer(Modifier.height(6.dp))
-                                        OutlinedTextField(
-                                            value = reviewNotes[pid].orEmpty(),
-                                            onValueChange = { reviewNotes[pid] = it },
-                                            label = { Text("Comentario del propietario") },
-                                            modifier = Modifier.fillMaxWidth()
+                                        Text(
+                                            "Califícalo con estrellas y comentario en la pestaña Aprobar.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF94A3B8)
                                         )
-                                        Spacer(Modifier.height(6.dp))
-                                        Button(onClick = {
-                                            scope.launch {
-                                                try {
-                                                    val body = JSONObject()
-                                                        .put("project_id", pid)
-                                                        .put("overall_score", 9).put("visual_score", 9)
-                                                        .put("narrative_score", 9).put("audio_score", 8)
-                                                        .put("voice_score", 8).put("pacing_score", 9)
-                                                        .put("thumbnail_score", 9).put("originality_score", 9)
-                                                        .put("comment", reviewNotes[pid].orEmpty().ifBlank { "Aprobado desde Android CEO" })
-                                                        .put("is_permanent", true)
-                                                    client.postJson("/api/v1/reviews/human", body)
-                                                    reviewNotes.remove(pid)
-                                                    statusMsg = "Evaluación enviada y aprendida"
-                                                } catch (e: Exception) {
-                                                    statusMsg = e.message ?: "Error"
-                                                }
-                                            }
-                                        }) { Text("Enviar Evaluación") }
                                     }
                                 }
                             }

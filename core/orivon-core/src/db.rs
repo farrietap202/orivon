@@ -611,6 +611,39 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_skill_runs_rev ON skill_runs (skill_id, rev);",
     )?;
+    // Measured learning and alternating skills (v0.4.0)
+    let first_time = conn.execute("ALTER TABLE company_state ADD COLUMN tuning_json TEXT NOT NULL DEFAULT '{}'", []).is_ok();
+    // rotate = one skill per episode, taking turns | fixed = always the main one
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN skill_mode TEXT NOT NULL DEFAULT 'rotate'", []);
+    let _ = conn.execute("ALTER TABLE skills ADD COLUMN in_rotation INTEGER NOT NULL DEFAULT 1", []);
+    let _ = conn.execute("ALTER TABLE script_examples ADD COLUMN note_learned INTEGER NOT NULL DEFAULT 0", []);
+    let _ = conn.execute("ALTER TABLE learnings ADD COLUMN hits INTEGER NOT NULL DEFAULT 1", []);
+    let _ = conn.execute("ALTER TABLE learnings ADD COLUMN baseline REAL", []);
+    let _ = conn.execute("ALTER TABLE learnings ADD COLUMN applied_at TEXT NOT NULL DEFAULT ''", []);
+    // '' (not measured yet) | funciona | no_ayudo
+    let _ = conn.execute("ALTER TABLE learnings ADD COLUMN result TEXT NOT NULL DEFAULT ''", []);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS tuning_changes (
+            id TEXT PRIMARY KEY,
+            knob TEXT NOT NULL,
+            from_value REAL NOT NULL,
+            to_value REAL NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL,
+            project_id TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            before_score REAL,
+            after_score REAL,
+            status TEXT NOT NULL
+        );",
+    )?;
+    if first_time {
+        // The auditors' old rules were accepted without a second opinion and repeated each other
+        // ("crash zoom" four times): they start again under the new system. The owner's stay.
+        let _ = conn.execute("UPDATE learnings SET active = 0 WHERE origin LIKE 'auditor:%'", []);
+        // The quality score had four fixed marks; now they are measured, so the scale is stricter.
+        let _ = conn.execute("UPDATE company_state SET quality_threshold = 80 WHERE id = 1 AND quality_threshold = 85", []);
+    }
     Ok(())
 }
 

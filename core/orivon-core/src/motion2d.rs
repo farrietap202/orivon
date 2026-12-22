@@ -138,6 +138,22 @@ impl CardScene {
         if self.layout == "compare" && (self.left.trim().is_empty() || self.right.trim().is_empty()) {
             self.layout = "title".into();
         }
+        // causa → efecto needs both boxes: with one of them missing an empty card was drawn
+        let blank = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count() < 2;
+        if self.layout == "flow" {
+            if blank(&self.left) && !blank(&self.headline) && !blank(&self.right) {
+                self.left = self.headline.clone();
+            }
+            if blank(&self.left) || blank(&self.right) || same_text(&self.left, &self.right) {
+                self.layout = "title".into();
+            }
+        }
+        if self.layout == "compare" && (blank(&self.left) || blank(&self.right) || same_text(&self.left, &self.right)) {
+            self.layout = "title".into();
+        }
+        if self.layout == "list" && self.items.len() < 2 {
+            self.layout = "title".into();
+        }
         if matches!(self.layout.as_str(), "counter" | "stat") && self.number == 0.0 {
             self.layout = "title".into();
         }
@@ -172,6 +188,64 @@ pub(crate) fn short_chars(s: &str, n: usize) -> String {
         _ => t.as_str(),
     };
     format!("{}…", whole.trim_end().trim_end_matches([',', ';', ':']))
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    let k = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect::<String>();
+    k(a) == k(b)
+}
+
+/// The words of a text that carry meaning, without accents or endings.
+fn key_words(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() > 3 || w.chars().any(|c| c.is_ascii_digit()))
+        .map(|w| w.chars().take(6).collect::<String>())
+        .collect()
+}
+
+/// The text says what the narration (already written word by word in the subtitles) says.
+pub fn repeats(text: &str, narration: &str) -> bool {
+    let (t, n) = (key_words(text), key_words(narration));
+    if t.is_empty() {
+        return true;
+    }
+    let shared = t.iter().filter(|w| n.contains(w)).count();
+    shared * 2 >= t.len()
+}
+
+impl CardScene {
+    /// Removes the on-screen text that only repeats the subtitles, which is what made two texts
+    /// fight for the eye. `level`: 0 nothing but diagrams, 1 only what adds something, 2 everything.
+    pub fn declutter(&mut self, narration: &str, level: f64) {
+        if level >= 1.5 {
+            return;
+        }
+        let drop = |s: &mut String| {
+            if level < 0.5 || repeats(s, narration) {
+                s.clear();
+            }
+        };
+        drop(&mut self.headline);
+        drop(&mut self.subtitle);
+        drop(&mut self.say);
+        if self.headline.is_empty() {
+            self.highlight.clear();
+        }
+        // a diagram whose boxes only repeat the sentence is the same text a third time
+        let boxes = format!("{} {}", self.left, self.right);
+        if matches!(self.layout.as_str(), "flow" | "compare") && level < 0.5 && repeats(&boxes, narration) {
+            self.layout = "title".into();
+        }
+    }
+    /// There is something to draw besides the picture.
+    pub fn has_text(&self) -> bool {
+        match self.layout.as_str() {
+            "list" | "compare" | "flow" | "counter" | "stat" | "cta" => true,
+            "character" => !self.say.is_empty(),
+            _ => !self.headline.is_empty(),
+        }
+    }
 }
 
 fn short_words(s: &str, n: usize) -> String {
@@ -1073,7 +1147,7 @@ fn stage(comp: &str, surface: &str, seed: u64) -> Stage {
     match comp {
         "poster" => Stage { pic: (0.0, 410.0, w, h - 410.0), tilt: 0.0, widget_bottom: 1370.0, widget_max_h: 620.0, headline: Some((170.0, 84.0)) },
         "split" => Stage { pic: (0.0, 0.0, w, 1230.0), tilt: 0.0, widget_bottom: 1680.0, widget_max_h: 410.0, headline: Some((1310.0, 88.0)) },
-        "frame" => Stage { pic: (90.0, 490.0, 900.0, 980.0), tilt: [-2.0, 1.4, -1.2, 2.0][seed as usize % 4], widget_bottom: 1690.0, widget_max_h: 560.0, headline: Some((1520.0, 80.0)) },
+        "frame" => Stage { pic: (80.0, 440.0, 920.0, 1050.0), tilt: [-1.6, 1.2, -1.0, 1.6][seed as usize % 4], widget_bottom: 1690.0, widget_max_h: 560.0, headline: Some((1520.0, 80.0)) },
         _ => Stage { pic: (0.0, 0.0, w, h), tilt: 0.0, widget_bottom: 1670.0, widget_max_h: 540.0, headline: (surface == "none").then_some((1370.0, 96.0)) },
     }
 }
@@ -1135,32 +1209,54 @@ fn trim_margin(img: Pixmap) -> Pixmap {
     rect.and_then(|r| img.clone_rect(r)).unwrap_or(img)
 }
 
-fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t_in: f32, t: f32, seed: u64, zoom: f32) {
+/// Draws the picture inside its rectangle (cover crop) at a zoom and opacity. The hand-made styles
+/// keep a hint of stop-motion.
+fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t: f32, seed: u64, zoom: f32, alpha: f32) {
+    if alpha <= 0.004 {
+        return;
+    }
     let th = theme();
     let (x, y, w, h) = st.pic;
     let (iw, ih) = (img.width() as f32, img.height() as f32);
-    let k = (t_in / 0.2).clamp(0.0, 1.0);
-    let rest = (1.0 - k).powi(3);
-    let (ox, oy) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, 0.0)][seed as usize % 4];
     let boil = th.motion == "boil";
-    let step = (t * 7.0) as u64;
+    let step = (t * 5.0) as u64;
     let j = |n: u64| if boil { ((step * 7919 + n * 104_729 + seed) % 1000) as f32 / 500.0 - 1.0 } else { 0.0 };
     let framed = th.composition == "frame";
-    let cover = (w / iw).max(h / ih) * if boil { 1.02 } else { 1.0 } * (1.0 + 0.10 * rest) * zoom;
+    let cover = (w / iw).max(h / ih) * if boil { 1.012 } else { 1.0 } * zoom.max(1.0);
     let quality = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
     // a cropped picture keeps the upper part, where the subject is
-    let (tx, ty) = ((w - iw * cover) / 2.0 + j(1) * 3.0, (h - ih * cover) * 0.38 + j(2) * 3.0);
+    let (tx, ty) = ((w - iw * cover) / 2.0 + j(1) * 1.2, (h - ih * cover) * 0.38 + j(2) * 1.2);
     let Some(mut sub) = Pixmap::new(w as u32, h as u32) else { return };
     sub.draw_pixmap(0, 0, img.as_ref(), &quality, Transform::from_row(cover, 0.0, 0.0, cover, tx, ty), None);
-    let (px, py) = (x + ox * rest * W as f32, y + oy * rest * 700.0);
-    let rot = Transform::from_rotate_at(st.tilt + if framed { j(3) * 0.25 } else { 0.0 } + rest * 5.0 * ox, px + w / 2.0, py + h / 2.0);
+    let rot = Transform::from_rotate_at(st.tilt, x + w / 2.0, y + h / 2.0);
     if framed {
         let comic = th.surface == "comic";
         let b = if comic { 12.0 } else { 26.0 };
-        pix.fill_path(&rrect(px - b + 16.0, py - b + 22.0, w + 2.0 * b, h + 2.0 * b, 8.0), &paint_solid(Rgb(0, 0, 0), 0.30), FillRule::Winding, rot, None);
-        pix.fill_path(&rrect(px - b, py - b, w + 2.0 * b, h + 2.0 * b, 8.0), &paint_solid(if comic { Rgb(16, 16, 16) } else { PAPER }, 1.0), FillRule::Winding, rot, None);
+        pix.fill_path(&rrect(x - b + 16.0, y - b + 22.0, w + 2.0 * b, h + 2.0 * b, 8.0), &paint_solid(Rgb(0, 0, 0), 0.30 * alpha), FillRule::Winding, rot, None);
+        pix.fill_path(&rrect(x - b, y - b, w + 2.0 * b, h + 2.0 * b, 8.0), &paint_solid(if comic { Rgb(16, 16, 16) } else { PAPER }, alpha), FillRule::Winding, rot, None);
     }
-    pix.draw_pixmap(0, 0, sub.as_ref(), &quality, rot.pre_translate(px, py), None);
+    let paint = tiny_skia::PixmapPaint { opacity: alpha.min(1.0), ..quality };
+    pix.draw_pixmap(0, 0, sub.as_ref(), &paint, rot.pre_translate(x, y), None);
+}
+
+/// 0 → 1 with a soft start and end.
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Zoom of the shot `n` of a scene after `t` seconds of its `each`: a slow push in on one shot and
+/// out on the next, never a jump.
+fn shot_zoom(n: usize, t: f32, each: f32, motion: f32) -> f32 {
+    let k = smooth((t / each.max(0.5)).clamp(0.0, 1.0));
+    let far = 1.0 + 0.16 * motion;
+    if n % 2 == 0 { 1.0 + (far - 1.0) * k } else { far - (far - 1.0) * k }
+}
+
+/// The picture a scene starts from: the last one of the scene before, as it was left on screen.
+pub struct Before<'a> {
+    pub img: &'a Pixmap,
+    pub zoom: f32,
 }
 
 /// Vertical shade in the background colour, so captions and headlines stay readable on the picture.
@@ -1222,14 +1318,33 @@ pub fn render_frame(scene: &CardScene, t: f32, dur: f32, seed: u64) -> Result<Pi
     render_frame_with(scene, t, dur, seed, &[])
 }
 
+/// Shots of a scene and seconds of each one: one picture is one long shot; two dissolve into each other.
+fn shot_plan(dur: f32, pictures: usize) -> (usize, f32) {
+    let want = (dur / crate::tuning::current().shot_seconds as f32).round().max(1.0) as usize;
+    let n = want.clamp(1, pictures.max(1));
+    (n, dur / n as f32)
+}
+
+/// How the last picture of a scene is left, so the next scene can start from it.
+pub fn last_zoom(dur: f32, pictures: usize) -> f32 {
+    let (n, each) = shot_plan(dur, pictures);
+    shot_zoom(n - 1, each, each, crate::tuning::current().motion as f32)
+}
+
 /// Same as 'render_frame' over illustrations: two pictures split the scene in two shots.
 pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: &[Pixmap]) -> Result<Pixmap> {
+    render_frame_after(scene, t, dur, seed, shots, None)
+}
+
+/// Same, dissolving from the picture the scene before left on screen.
+pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: &[Pixmap], before: Option<&Before>) -> Result<Pixmap> {
     let fonts = fonts()?;
     let th = theme();
     let mut pix = Pixmap::new(W, H).context("pixmap")?;
     // one background per episode (same pattern in every scene), so scenes feel like one place
     background(&mut pix, t, 7);
-    let st = stage(&th.composition, &th.surface, seed);
+    // the panel keeps its place and tilt during the whole episode
+    let st = stage(&th.composition, &th.surface, th.bg[0][0] as u64 + th.card[1] as u64);
     let has_pic = !shots.is_empty();
     // the poster composition writes the headline in its own band on top: the card must not repeat it
     let mut poster_scene = scene.clone();
@@ -1243,25 +1358,23 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
         full_scene
     };
     if has_pic {
-        // a change of shot every ~3 s: first picture, second picture, then closer on the first one
-        let cuts = if dur > 6.0 { 3 } else { shots.len().min(2) };
-        let each = dur / cuts as f32;
+        let tune = crate::tuning::current();
+        let (motion, soft) = (tune.motion as f32, tune.transition as f32);
+        let (cuts, each) = shot_plan(dur, shots.len());
         let n = ((t / each) as usize).min(cuts - 1);
-        let shot = |n: usize| -> (&Pixmap, f32) {
-            match (n, shots.len()) {
-                (0, _) => (&shots[0], 1.0),
-                (1, 1) => (&shots[0], 1.28),
-                (1, _) => (&shots[1], 1.0),
-                (_, 1) => (&shots[0], 1.0),
-                _ => (&shots[0], 1.28),
+        let inside = t - n as f32 * each;
+        // the punchline pushes in a little more, in a quarter of a second and without a jolt
+        let punch = if scene.crash_zoom { 1.0 + 0.07 * smooth(t / 0.28) } else { 1.0 };
+        let k = if soft > 0.02 { smooth(inside / soft.min(each * 0.6)) } else { 1.0 };
+        if k < 1.0 {
+            if n > 0 {
+                draw_picture(&mut pix, &shots[n - 1], &st, t, seed, shot_zoom(n - 1, each, each, motion) * punch, 1.0);
+            } else if let Some(b) = before {
+                draw_picture(&mut pix, b.img, &st, t, seed, b.zoom, 1.0);
             }
-        };
-        if n > 0 {
-            let (img, zoom) = shot(n - 1);
-            draw_picture(&mut pix, img, &st, 9.0, t, seed, zoom);
         }
-        let (img, zoom) = shot(n);
-        draw_picture(&mut pix, img, &st, t - n as f32 * each, t, seed + n as u64, zoom);
+        let first = n == 0 && before.is_none();
+        draw_picture(&mut pix, &shots[n], &st, t, seed, shot_zoom(n, inside, each, motion) * punch, if first { 1.0 } else { k });
         if th.composition == "full" {
             shade(&mut pix, 0.0, 500.0, 0.62, 0.0);
             shade(&mut pix, 1180.0, H as f32, 0.0, 0.72);
@@ -1275,7 +1388,7 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
         }
     }
     // Scene exit: content eases out in the last 0.25 s.
-    let fade = ((dur - t) / 0.25).clamp(0.0, 1.0);
+    let fade = ((dur - t) / 0.18).clamp(0.0, 1.0);
     let mut drift = if th.slow_zoom { 1.0 + 0.025 * (t / dur.max(0.1)).clamp(0.0, 1.0) } else { 1.0 };
     // crash zoom: punch in over 6 frames (0.2 s) and hold — never a slow zoom
     if scene.crash_zoom {
@@ -1308,6 +1421,26 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
     let blink = (t % 3.1) > 2.95;
     let mood = if scene.mood.is_empty() { "happy" } else { scene.mood.as_str() };
 
+    // only the picture, the subtitles and, for a verdict or a numbered item, its badge
+    if has_pic && !scene.has_text() && !banner {
+        FX.with(|c| c.set(FrameFx { fade: fade.powf(0.7), scale: 1.0, dy: 0.0 }));
+        let (bx, by) = (st.pic.0 + 150.0, st.pic.1.max(300.0) + 170.0);
+        if scene.layout == "stamp" {
+            with_layer(&mut pix, t, (dur * 0.35).min(1.0), (bx, by), |c| {
+                c.fill(&circle(bx, by + 8.0, 104.0), paint_solid(Rgb(0, 0, 0), 0.25));
+                check_mark(c, bx, by, 96.0, scene.verdict == "good");
+            });
+        } else if !scene.badge.is_empty() {
+            with_layer(&mut pix, t, 0.15, (bx, by), |c| {
+                c.fill(&circle(bx, by, 96.0), paint_solid(PAPER, 1.0));
+                badge_circle(c, &fonts.xb, bx, by, 84.0, &scene.badge);
+            });
+        }
+        progress_chip(&mut pix, &fonts, scene);
+        FX.with(|c| c.set(FrameFx { fade: 1.0, scale: 1.0, dy: 0.0 }));
+        return Ok(pix);
+    }
+
     // plain headline of the composition (its own zone of the frame, no card)
     let plain_title = is_title && has_pic && st.headline.is_some();
     if let (true, Some((y, size))) = (has_pic && (is_title || th.composition == "poster"), st.headline) {
@@ -1324,7 +1457,8 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
         FX.with(|c| c.set(FrameFx { fade: fade.powf(0.7), scale: 1.0, dy: 0.0 }));
         with_layer(&mut pix, t, 0.0, (cx, y + size), |c| poster_text(c, &fonts.xb, size, cx, y, 960.0, text, &scene.highlight, !own_band));
         if scene.layout == "stamp" {
-            let (bx, by) = (W as f32 - 170.0, st.pic.1 + 40.0);
+            // on the left: the 2/4 chip lives on the right
+            let (bx, by) = (170.0, st.pic.1.max(300.0) + 170.0);
             with_layer(&mut pix, t, step, (bx, by), |c| {
                 c.fill(&circle(bx, by + 8.0, 112.0), paint_solid(Rgb(0, 0, 0), 0.25));
                 check_mark(c, bx, by, 104.0, scene.verdict == "good");
@@ -1459,13 +1593,12 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
                     draw_line(c, &fonts.m, 40.0, cx - sw / 2.0, top + ch - 50.0, &sub, pal().ink);
                 }
             });
-            // the verdict pops as a badge on the card corner, so it never covers the headline
-            // …nor the 2/4 chip, which lives at the right around y = 470
-            let by = if !scene.progress.is_empty() && (340.0..650.0).contains(&(top + 10.0)) { 650.0 } else { top + 10.0 };
-            let bx = cx + content_w / 2.0 - 40.0;
+            // the verdict sits on the top edge of the card, centred: it covers neither the words nor
+            // the 2/4 chip of the corner
+            let (bx, by) = (cx, top - 34.0);
             with_layer(&mut pix, t, step, (bx, by), |c| {
-                c.fill(&circle(bx, by + 8.0, 112.0), paint_solid(Rgb(0, 0, 0), 0.25));
-                check_mark(c, bx, by, 104.0, good);
+                c.fill(&circle(bx, by + 8.0, 100.0), paint_solid(Rgb(0, 0, 0), 0.25));
+                check_mark(c, bx, by, 92.0, good);
             });
         }
         "cta" => {
@@ -1539,14 +1672,19 @@ pub fn render_frame_with(scene: &CardScene, t: f32, dur: f32, seed: u64, shots: 
             with_abs_layer(&mut pix, (px, 1470.0), |c| presenter(c, px, 1470.0 + bob, size, mood, talk, blink, px < 600.0 && (t * 0.8).sin() > -0.3, t));
         }
     }
-    if !scene.progress.is_empty() && scene.layout != "list" {
-        // list progress (0/4, 1/4…) in the top-right corner, under the captions
-        with_abs_layer(&mut pix, (W as f32 - 130.0, 470.0), |c| {
-            chip(c, &fonts.xb, W as f32 - 130.0, 470.0, &scene.progress, pal().amber, pal().amber, contrast(pal().amber), 40.0);
-        });
-    }
+    progress_chip(&mut pix, &fonts, scene);
     FX.with(|c| c.set(FrameFx { fade: 1.0, scale: 1.0, dy: 0.0 }));
     Ok(pix)
+}
+
+/// List progress (1/4…) in the top-right corner, under the captions.
+fn progress_chip(pix: &mut Pixmap, fonts: &Fonts, scene: &CardScene) {
+    if scene.progress.is_empty() || scene.layout == "list" {
+        return;
+    }
+    with_abs_layer(pix, (W as f32 - 140.0, 470.0), |c| {
+        chip(c, &fonts.xb, W as f32 - 140.0, 470.0, &scene.progress, pal().amber, pal().amber, contrast(pal().amber), 50.0);
+    });
 }
 
 /// Renders a scene as an animated 9:16 MP4 at 30 fps.
@@ -1556,32 +1694,58 @@ pub fn render_scene_clip(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, 
 
 /// Renders a scene clip, optionally over one or two PNG illustrations (shots).
 pub fn render_scene_clip_with(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, work_dir: &Path, out: &Path, illustrations: &[PathBuf]) -> Result<PathBuf> {
-    let shots: Vec<Pixmap> = illustrations.iter().filter_map(|p| Pixmap::load_png(p).ok()).map(trim_margin).collect();
-    let frames_dir = work_dir.join(format!("frames_{seed}"));
-    let _ = std::fs::remove_dir_all(&frames_dir);
-    std::fs::create_dir_all(&frames_dir)?;
-    let n = ((dur.max(1.0)) * FPS as f32).ceil() as u32;
-    for i in 0..n {
-        if crate::operation::cancel_requested() {
-            let _ = std::fs::remove_dir_all(&frames_dir);
-            anyhow::bail!("Detenido por el dueño");
-        }
-        let t = i as f32 / FPS as f32;
-        let pix = render_frame_with(scene, t, dur, seed, &shots)?;
-        pix.save_png(frames_dir.join(format!("f_{i:04}.png"))).context("png")?;
-    }
+    render_scene_clip_after(ffmpeg, scene, dur, seed, work_dir, out, illustrations, None)
+}
+
+/// Same, dissolving from the last picture of the scene before: (picture, its scene's length, how many pictures it had).
+#[allow(clippy::too_many_arguments)]
+pub fn render_scene_clip_after(ffmpeg: &Path, scene: &CardScene, dur: f32, seed: u64, _work_dir: &Path, out: &Path, illustrations: &[PathBuf], before: Option<(PathBuf, f32, usize)>) -> Result<PathBuf> {
+    let load = |p: &PathBuf| Pixmap::load_png(p).ok().map(trim_margin);
+    let shots: Vec<Pixmap> = illustrations.iter().filter_map(load).collect();
+    let previous = before.and_then(|(p, d, n)| load(&p).map(|i| (i, last_zoom(d, n))));
+    let before = previous.as_ref().map(|(img, zoom)| Before { img, zoom: *zoom });
+    encode_frames(ffmpeg, dur, out, |t| render_frame_after(scene, t, dur, seed, &shots, before.as_ref()))
+}
+
+/// Encodes `dur` seconds of frames drawn by `frame` into an MP4 (straight into FFmpeg, no files).
+pub fn encode_frames(ffmpeg: &Path, dur: f32, out: &Path, mut frame: impl FnMut(f32) -> Result<Pixmap>) -> Result<PathBuf> {
+    use std::io::Write;
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let ok = crate::hardware::quiet_cmd(ffmpeg)
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-framerate", &FPS.to_string(), "-i"])
-        .arg(frames_dir.join("f_%04d.png"))
-        .args(["-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart"])
+    let mut child = crate::hardware::quiet_cmd(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{W}x{H}"), "-framerate", &FPS.to_string(), "-i", "-"])
+        .args(["-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart"])
         .arg(out)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    let _ = std::fs::remove_dir_all(&frames_dir);
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .context("FFmpeg")?;
+    let mut pipe = child.stdin.take().context("FFmpeg")?;
+    let n = (dur.max(0.2) * FPS as f32).round().max(1.0) as u32;
+    let mut res = Ok(());
+    for i in 0..n {
+        if crate::operation::cancel_requested() {
+            res = Err(anyhow::anyhow!("Detenido por el dueño"));
+            break;
+        }
+        match frame(i as f32 / FPS as f32) {
+            Ok(p) => {
+                if let Err(e) = pipe.write_all(p.data()) {
+                    res = Err(anyhow::anyhow!("FFmpeg: {e}"));
+                    break;
+                }
+            }
+            Err(e) => {
+                res = Err(e);
+                break;
+            }
+        }
+    }
+    drop(pipe);
+    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    res?;
     anyhow::ensure!(ok && out.exists(), "FFmpeg no pudo codificar la escena animada");
     Ok(out.to_path_buf())
 }

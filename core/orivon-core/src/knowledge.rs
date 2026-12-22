@@ -42,6 +42,8 @@ pub struct KnowledgeConfig {
     pub auto_build_local_model: bool,
     /// Base model for `orivon-writer`.
     pub local_base_model: String,
+    /// Two local models: Gemma 4 writes and learns, Qwen 3.5 looks at the videos.
+    pub two_models: bool,
 }
 
 impl Default for KnowledgeConfig {
@@ -53,6 +55,7 @@ impl Default for KnowledgeConfig {
             examples_in_prompt: 2,
             auto_build_local_model: true,
             local_base_model: crate::local_llm::PREFERRED_MODEL.into(),
+            two_models: true,
         }
     }
 }
@@ -66,6 +69,13 @@ pub fn get_config(db: &DbPool) -> KnowledgeConfig {
     // Upgrade installs that still point at the old default base model.
     if cfg.local_base_model == crate::local_llm::FALLBACK_MODEL {
         cfg.local_base_model = crate::local_llm::PREFERRED_MODEL.into();
+    }
+    // the writer model takes over when it is installed and fits; switching it off goes back
+    let (eyes, writer) = (crate::local_llm::PREFERRED_MODEL, crate::local_llm::WRITER_MODEL);
+    if cfg.two_models && cfg.local_base_model == eyes && crate::local_llm::writer_ready() {
+        cfg.local_base_model = writer.into();
+    } else if cfg.local_base_model == writer && !(cfg.two_models && crate::local_llm::writer_ready()) {
+        cfg.local_base_model = eyes.into();
     }
     if let Ok(mut hint) = BASE_MODEL_HINT.lock() {
         *hint = Some(cfg.local_base_model.clone());
@@ -256,7 +266,7 @@ pub fn rate_stars(db: &DbPool, project_id: &str, stars: i64, note: &str) -> Resu
     let legacy = if st >= 4 { Some(1) } else if st <= 2 { Some(-1) } else { None };
     let conn = db.lock().unwrap();
     let n = conn.execute(
-        "UPDATE script_examples SET owner_stars = ?2, owner_note = ?3, owner_rating = ?4 WHERE project_id = ?1",
+        "UPDATE script_examples SET note_learned = CASE WHEN TRIM(owner_note) = TRIM(?3) THEN note_learned ELSE 0 END, owner_stars = ?2, owner_note = ?3, owner_rating = ?4 WHERE project_id = ?1",
         params![project_id, st, note.trim(), legacy],
     )?;
     anyhow::ensure!(n > 0, "Ese episodio todavía no tiene revisión de calidad");
@@ -336,12 +346,19 @@ pub struct PlaybookRule {
     pub origin: String,
     pub active: bool,
     pub created_at: String,
+    /// Episodes that asked for it, and what happened after applying it.
+    #[serde(default)]
+    pub hits: i64,
+    #[serde(default)]
+    pub result: String,
+    #[serde(default)]
+    pub outcome: String,
 }
 
 pub fn playbook(db: &DbPool, include_inactive: bool) -> Result<Vec<PlaybookRule>> {
     let conn = db.lock().unwrap();
     let mut stmt = conn.prepare(
-        "SELECT id, category, rule_text, evidence, confidence, origin, active, created_at FROM learnings
+        "SELECT id, category, rule_text, evidence, confidence, origin, active, created_at, hits, result, observed_outcome FROM learnings
          WHERE category LIKE 'playbook:%' AND (?1 OR active = 1)
          ORDER BY active DESC, confidence DESC, created_at DESC LIMIT 200",
     )?;
@@ -357,6 +374,9 @@ pub fn playbook(db: &DbPool, include_inactive: bool) -> Result<Vec<PlaybookRule>
                 origin: r.get(5)?,
                 active: r.get::<_, i64>(6)? == 1,
                 created_at: r.get(7)?,
+                hits: r.get(8)?,
+                result: r.get(9)?,
+                outcome: r.get(10)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -371,6 +391,126 @@ pub fn set_rule_active(db: &DbPool, id: &str, active: bool) -> Result<()> {
     )?;
     anyhow::ensure!(n > 0, "Rule not found");
     Ok(())
+}
+
+/// A rule the team can follow: not a colour, mascot or signature (each episode has its own), not an
+/// effect the renderer already applies by itself, not a number the skill already measures.
+pub fn usable_rule(r: &str) -> bool {
+    let l = r.to_lowercase();
+    let n = l.split_whitespace().count();
+    let banned = [
+        "azul noche", "paleta", "fondo ", "#0", "#1", "#e", "#f", "@usuario", "firma", "crash zoom", "crash zooms", "blanco roto", "gradiente", "vorti", "mascota", "píldora", "pildora", "tercio superior",
+        "6 escenas", "seis escenas", "contador", "✓", "ppm", "p.m.", "lufs", "p/s", "segundo 5", "segundo 4", "karaoke", "%",
+    ];
+    (4..=45).contains(&n) && !banned.iter().any(|b| l.contains(b))
+}
+
+fn stems(s: &str) -> std::collections::HashSet<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3).map(|w| w.chars().take(6).collect()).collect()
+}
+
+/// Two rules that say the same with other words.
+pub fn same_rule(a: &str, b: &str) -> bool {
+    let (x, y) = (stems(a), stems(b));
+    let min = x.len().min(y.len());
+    min > 0 && x.intersection(&y).count() * 10 >= min * 6
+}
+
+/// A rule learned from a comment of the owner. False when it was already known.
+pub fn add_learned_owner_rule(db: &DbPool, area: &str, rule: &str, title: &str, note: &str) -> bool {
+    if playbook(db, false).unwrap_or_default().iter().any(|r| same_rule(&r.rule, rule)) {
+        return false;
+    }
+    learning::record_learning(
+        db,
+        LearningTier::PromptImprovement,
+        &format!("playbook:{area}"),
+        "Aprendido de tu comentario",
+        rule.trim(),
+        "owner:comentario",
+        &format!("«{title}»: {note}"),
+        1.0,
+        "playbook",
+        "",
+    )
+    .is_ok()
+}
+
+/// A fix proposed by an auditor. It becomes a rule when a second episode asks for the same thing;
+/// one that was tried and did not help is not accepted again. Returns true when it becomes active.
+pub fn propose_rule(db: &DbPool, auditor: &str, rule: &str, score: f64, title: &str) -> bool {
+    if !usable_rule(rule) {
+        return false;
+    }
+    let origin = format!("auditor:{auditor}");
+    let known: Vec<(String, String, i64, i64, String, String)> = {
+        let conn = db.lock().unwrap();
+        conn.prepare("SELECT id, rule_text, active, hits, result, evidence FROM learnings WHERE origin = ?1 ORDER BY created_at DESC LIMIT 60")
+            .and_then(|mut st| st.query_map([&origin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).map(|it| it.flatten().collect()))
+            .unwrap_or_default()
+    };
+    let now = Utc::now().to_rfc3339();
+    if let Some((id, _, active, hits, result, evidence)) = known.iter().find(|k| same_rule(&k.1, rule)) {
+        if *active == 1 || result == "no_ayudo" || evidence.contains(title) {
+            return false;
+        }
+        let conn = db.lock().unwrap();
+        // at most two active rules per auditor: the oldest makes room
+        let _ = conn.execute(
+            "UPDATE learnings SET active = 0 WHERE id IN (SELECT id FROM learnings WHERE origin = ?1 AND active = 1 ORDER BY applied_at DESC LIMIT -1 OFFSET 1)",
+            [&origin],
+        );
+        let baseline: Option<f64> = conn
+            .query_row("SELECT AVG(score) FROM (SELECT score FROM audits WHERE auditor = ?1 ORDER BY created_at DESC LIMIT 3)", [auditor], |r| r.get(0))
+            .unwrap_or(None);
+        let _ = conn.execute(
+            "UPDATE learnings SET active = 1, hits = ?2, baseline = ?3, applied_at = ?4, confidence = 0.75, evidence = ?5 WHERE id = ?1",
+            params![id, hits + 1, baseline, now, format!("{evidence}; «{title}» ({score:.0}/100)")],
+        );
+        return true;
+    }
+    if let Ok(e) = learning::record_learning(db, LearningTier::PromptImprovement, &format!("playbook:{auditor}"), "Regla del auditor", rule, &origin, &format!("«{title}» ({score:.0}/100)"), 0.5, "playbook", "") {
+        let conn = db.lock().unwrap();
+        let _ = conn.execute("UPDATE learnings SET active = 0 WHERE id = ?1", [e.id]);
+    }
+    false
+}
+
+/// Four audited episodes after a rule started: keep it if its auditor scores at least the same,
+/// retire it otherwise. This is what makes the playbook improve instead of only changing.
+pub fn evaluate_rules(db: &DbPool) -> Vec<String> {
+    let rows: Vec<(String, String, String, Option<f64>, String)> = {
+        let conn = db.lock().unwrap();
+        conn.prepare("SELECT id, rule_text, origin, baseline, applied_at FROM learnings WHERE origin LIKE 'auditor:%' AND active = 1 AND result = '' AND applied_at <> ''")
+            .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map(|it| it.flatten().collect()))
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for (id, rule, origin, baseline, applied) in rows {
+        let auditor = origin.trim_start_matches("auditor:").to_string();
+        let conn = db.lock().unwrap();
+        let (n, after): (i64, Option<f64>) = conn
+            .query_row(
+                "SELECT COUNT(*), AVG(score) FROM (SELECT score FROM audits WHERE auditor = ?1 AND created_at > ?2 ORDER BY created_at LIMIT 4)",
+                params![auditor, applied],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap_or((0, None));
+        let (4.., Some(after)) = (n, after) else { continue };
+        let good = baseline.map(|b| after >= b - 1.0).unwrap_or(true);
+        let _ = conn.execute(
+            "UPDATE learnings SET result = ?2, active = ?3, confidence = ?4, observed_outcome = ?5 WHERE id = ?1",
+            params![
+                id,
+                if good { "funciona" } else { "no_ayudo" },
+                good as i64,
+                if good { 0.9 } else { 0.2 },
+                format!("{} → {after:.0} en 4 episodios", baseline.map(|b| format!("{b:.0}")).unwrap_or("—".into()))
+            ],
+        );
+        out.push(format!("Regla {}: «{}»", if good { "comprobada" } else { "descartada, no ayudó" }, rule.chars().take(90).collect::<String>()));
+    }
+    out
 }
 
 /// Adds a rule written by the owner (highest confidence, never auto-deactivated).
@@ -398,6 +538,9 @@ pub fn add_owner_rule(db: &DbPool, area: &str, rule: &str) -> Result<PlaybookRul
         origin: "owner".into(),
         active: true,
         created_at: e.created_at,
+        hits: 1,
+        result: String::new(),
+        outcome: String::new(),
     })
 }
 
@@ -455,7 +598,8 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
     let prompt = format!(
         "REGLAS ACTUALES:\n{}\n\nMEJORES EPISODIOS:\n{}\n\nPEORES EPISODIOS:\n{}\n\nPROBLEMAS QUE MÁS REPITE EL CRÍTICO:\n{}\n\n\
          Escribe el playbook actualizado: máximo {} reglas concretas y accionables (qué hacer, no generalidades), \
-         basadas en la evidencia. Conserva las reglas actuales que sigan siendo válidas. \
+         basadas en la evidencia. Prohibido hablar de colores, paletas, fondos, mascota, firma, contadores, zooms, número de escenas o cifras de tiempo: eso ya lo controla la app. \
+         Habla de temas, ganchos, claridad, ejemplos, humor, veracidad y lenguaje. Conserva las reglas actuales que sigan siendo válidas. \
          Devuelve SOLO JSON: {{\"rules\":[{{\"area\":\"hook|structure|language|visual|accuracy|pacing|topic\",\"rule\":\"...\",\"evidence\":\"...\",\"confidence\":0.0-1.0}}]}}",
         if current.is_empty() { "(ninguna)".into() } else { current.iter().map(|r| format!("- [{}] {}", r.area, r.rule)).collect::<Vec<_>>().join("\n") },
         best.iter().map(fmt).collect::<Vec<_>>().join("\n"),
@@ -488,7 +632,7 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
         .iter()
         .filter_map(|r| {
             let rule = r.get("rule")?.as_str()?.trim().to_string();
-            (!rule.is_empty()).then(|| {
+            usable_rule(&rule).then(|| {
                 (
                     r.get("area").and_then(|a| a.as_str()).unwrap_or("general").to_lowercase(),
                     rule,
@@ -507,7 +651,7 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
     let retired = {
         let conn = db.lock().unwrap();
         conn.execute(
-            "UPDATE learnings SET active = 0 WHERE category LIKE 'playbook:%' AND active = 1 AND origin != 'owner' AND origin NOT LIKE 'auditor:%'",
+            "UPDATE learnings SET active = 0 WHERE category LIKE 'playbook:%' AND active = 1 AND origin NOT LIKE 'owner%' AND origin NOT LIKE 'auditor:%'",
             [],
         )
         .unwrap_or(0)
@@ -571,7 +715,15 @@ pub async fn maybe_distill(db: &DbPool, workspace_dir: &Path) -> Option<DistillR
 // ---------------------------------------------------------------------------------------------
 
 fn playbook_text(rules: &[PlaybookRule]) -> String {
-    rules.iter().map(|r| format!("- [{}] {}", r.area, r.rule)).collect::<Vec<_>>().join("\n")
+    rules.iter().filter(|r| r.origin.starts_with("owner") || usable_rule(&r.rule)).map(|r| format!("- [{}] {}", r.area, r.rule)).collect::<Vec<_>>().join("\n")
+}
+
+/// Episodes made as a comedy sketch: they teach other sketches, not the narrated reels, and vice versa.
+fn sketch_ids(db: &DbPool) -> std::collections::HashSet<String> {
+    let conn = db.lock().unwrap();
+    conn.prepare("SELECT id FROM projects WHERE json_extract(script_json, '$.skill.id') = ?1")
+        .and_then(|mut st| st.query_map([crate::skills::SKETCH_ID], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect()))
+        .unwrap_or_default()
 }
 
 /// Strong past scripts most similar to the topic (never the weak or rejected ones).
@@ -579,7 +731,10 @@ pub fn similar_strong_examples(db: &DbPool, topic: &str, n: usize) -> Vec<Script
     if n == 0 {
         return vec![];
     }
-    let all = list_examples(db, 300).unwrap_or_default();
+    let sketch = crate::skills::primary(db).map(|s| s.is_sketch()).unwrap_or(false);
+    let sketches = sketch_ids(db);
+    let mut all = list_examples(db, 300).unwrap_or_default();
+    all.retain(|e| sketches.contains(&e.project_id) == sketch);
     let strong: Vec<&ScriptExample> = all
         .iter()
         .filter(|e| e.strength() >= 75.0 && e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high") && e.teaches_well())
@@ -655,7 +810,8 @@ pub async fn build_local_model(db: &DbPool) -> Result<String> {
     let rules = playbook(db, false)?;
     let system = local_model_system_prompt(&rules);
     let mut examples = list_examples(db, 200)?;
-    examples.retain(|e| e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high") && e.teaches_well());
+    let sketches = sketch_ids(db);
+    examples.retain(|e| !sketches.contains(&e.project_id) && e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high") && e.teaches_well());
     examples.sort_by(|a, b| b.strength().partial_cmp(&a.strength()).unwrap_or(std::cmp::Ordering::Equal));
     let mut messages = Vec::new();
     for e in examples.iter().filter(|e| e.strength() >= 75.0).take(3) {
