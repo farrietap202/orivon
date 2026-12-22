@@ -39,4 +39,5 @@
 - [x] Todas las pantallas en el celular, con prueba automática de quitar un video
 - [x] Canal Tuanimados y logos nuevos
 - [x] El crítico de sketches, novelas y videos largos responde nueve preguntas; antes la nota era fija
+- [x] La IA local escribe con el modelo original (la copia `orivon-writer` de Ollama daba textos rotos) y descarta respuestas atascadas
 - [ ] Publicar con cuentas reales conectadas
