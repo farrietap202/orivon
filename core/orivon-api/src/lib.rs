@@ -553,6 +553,65 @@ fn check_media_auth(state: &AppState, headers: &HeaderMap, q: &MediaTokenQuery) 
     Err(err_resp(StatusCode::UNAUTHORIZED, "Missing Bearer or ?token= auth"))
 }
 
+/// "bytes=a-b", "bytes=a-" or "bytes=-n" as (first, last), both inside the file.
+fn byte_range(value: &str, size: u64) -> Option<(u64, u64)> {
+    let (a, b) = value.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let last = size.checked_sub(1)?;
+    let (from, to) = match (a.trim(), b.trim()) {
+        ("", n) => (size.saturating_sub(n.parse::<u64>().ok().filter(|n| *n > 0)?), last),
+        (a, "") => (a.parse().ok()?, last),
+        (a, b) => (a.parse().ok()?, b.parse::<u64>().ok()?.min(last)),
+    };
+    (from <= to).then_some((from, to))
+}
+
+/// A file, or the piece the player asks for: without it nobody can jump to a minute of a long video.
+fn serve_file(path: &str, content_type: &str, range: Option<&str>) -> std::io::Result<Response> {
+    use std::io::{Read, Seek, SeekFrom};
+    // pieces small enough for a phone; the player asks for the next one by itself
+    const PIECE: u64 = 4 * 1024 * 1024;
+    let mut f = std::fs::File::open(path)?;
+    let size = f.metadata()?.len();
+    let head = Response::builder().header(header::CONTENT_TYPE, content_type).header(header::ACCEPT_RANGES, "bytes");
+    let made = match range.map(|r| byte_range(r, size)) {
+        // a list of pieces is not used by players: the whole file answers it
+        Some(None) if range.is_some_and(|r| r.contains(',')) => head.body(Body::from(std::fs::read(path)?)),
+        Some(None) => head.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{size}")).body(Body::empty()),
+        Some(Some((from, to))) => {
+            let to = to.min(from + PIECE - 1);
+            let mut piece = Vec::new();
+            f.seek(SeekFrom::Start(from))?;
+            f.take(to - from + 1).read_to_end(&mut piece)?;
+            head.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {from}-{to}/{size}")).body(Body::from(piece))
+        }
+        None => head.body(Body::from(std::fs::read(path)?)),
+    };
+    made.map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn a_player_can_jump_inside_a_video() {
+        assert_eq!(byte_range("bytes=0-", 100), Some((0, 99)));
+        assert_eq!(byte_range("bytes=10-19", 100), Some((10, 19)));
+        assert_eq!(byte_range("bytes=-10", 100), Some((90, 99)));
+        assert_eq!(byte_range("bytes=90-500", 100), Some((90, 99)));
+        assert_eq!(byte_range("bytes=100-", 100), None);
+        assert_eq!(byte_range("bytes=0-", 0), None);
+        let f = std::env::temp_dir().join(format!("orivon-range-{}.bin", std::process::id()));
+        std::fs::write(&f, (0..100u8).collect::<Vec<_>>()).unwrap();
+        let r = serve_file(f.to_str().unwrap(), "video/mp4", Some("bytes=10-19")).unwrap();
+        assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(r.headers()[header::CONTENT_RANGE], "bytes 10-19/100");
+        assert_eq!(serve_file(f.to_str().unwrap(), "video/mp4", Some("bytes=200-")).unwrap().status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(serve_file(f.to_str().unwrap(), "video/mp4", None).unwrap().status(), StatusCode::OK);
+        let _ = std::fs::remove_file(f);
+    }
+}
+
 async fn stream_project_media_ep(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -577,6 +636,13 @@ async fn stream_project_media_ep(
         _ => return Err(err_resp(StatusCode::BAD_REQUEST, "Unknown media kind")),
     };
     let path = path_opt.ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Media artifact not generated"))?;
+    if content_type.starts_with("video/") || content_type.starts_with("audio/") {
+        let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok()).map(String::from);
+        return tokio::task::spawn_blocking(move || serve_file(&path, content_type, range.as_deref()))
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| err_resp(StatusCode::NOT_FOUND, e.to_string()));
+    }
     let bytes = std::fs::read(&path).map_err(|e| err_resp(StatusCode::NOT_FOUND, e.to_string()))?;
     let final_ct = if kind == "thumbnail" && (bytes.starts_with(b"<svg") || bytes.starts_with(b"<?xml")) {
         "image/svg+xml"
