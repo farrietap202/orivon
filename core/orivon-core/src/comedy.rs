@@ -842,7 +842,7 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
     let mut pool: Vec<Vec<Said>> = Vec::new();
     let mut spare: Vec<Said> = Vec::new();
     let mut fix = String::new();
-    for _ in 0..if best { 4 } else { 3 } {
+    for _ in 0..4 {
         if crate::operation::cancel_requested() || pool.len() >= if best { 2 } else { 1 } {
             break;
         }
@@ -900,7 +900,8 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
             bad.push(format!("solo tiene {total} palabras"));
         }
         if speakers.len() < 2 {
-            bad.push("solo habla una persona".into());
+            let quiet: Vec<&str> = b.here.iter().enumerate().filter(|(i, _)| !speakers.contains(i)).map(|(_, n)| n.as_str()).collect();
+            bad.push(format!("solo habla una persona: {} está ahí y tiene que contestar al menos cinco veces, en turnos alternados", quiet.join(" y ")));
         }
         if let Some(f) = vague(&lines) {
             bad.push(format!("demasiadas frases bonitas que no dicen nada ({f}): cámbialas por cosas concretas de la historia (objetos, nombres, cantidades, órdenes, preguntas directas)"));
