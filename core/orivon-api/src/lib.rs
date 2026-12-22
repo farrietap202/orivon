@@ -1944,8 +1944,8 @@ async fn reference_video_ep(
 ) -> Result<Response, (StatusCode, Json<ApiError>)> {
     check_media_auth(&st, &headers, &q)?;
     let p = orivon_core::auditors::reference_path(&st.db, &id).ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "No existe"))?;
-    let bytes = std::fs::read(p).map_err(|_| err_resp(StatusCode::NOT_FOUND, "No existe"))?;
-    Ok(Response::builder().header("content-type", "video/mp4").body(axum::body::Body::from(bytes)).unwrap())
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    serve_file(&p.to_string_lossy(), "video/mp4", range).map_err(|_| err_resp(StatusCode::NOT_FOUND, "No existe"))
 }
 
 /// Everything waiting for the owner in one place: authorisations, posts to approve, demos to rate.
