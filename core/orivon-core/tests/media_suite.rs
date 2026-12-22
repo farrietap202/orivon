@@ -58,7 +58,7 @@ fn test_brand_watermark_is_added_to_captions() {
     media::append_watermark(&p, &orivon_core::brand::name(), 1080, 1920).unwrap();
     let ass = std::fs::read_to_string(&p).unwrap();
     assert!(ass.contains("Style: Brand,"));
-    assert!(ass.lines().any(|l| l.starts_with("Dialogue: 1,") && l.ends_with("VÓRTICA")), "{ass}");
+    assert!(ass.lines().any(|l| l.starts_with("Dialogue: 1,") && l.ends_with(&orivon_core::brand::name().to_uppercase())), "{ass}");
     // The style must sit inside the styles section, before [Events].
     assert!(ass.find("Style: Brand").unwrap() < ass.find("[Events]").unwrap());
 }

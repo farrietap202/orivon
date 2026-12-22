@@ -20,6 +20,47 @@ pub const WRITER_MODEL: &str = "gemma4:12b-it-qat";
 /// Older default kept as fallback while the preferred one downloads.
 pub const FALLBACK_MODEL: &str = "qwen2.5:7b";
 
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Waits for the local AI to be free and leaves room for `model`. Two big models do not fit in one
+/// card, and Ollama can stay waiting for ever when both are asked for at once: one at a time, and
+/// the other one leaves first. Keep the guard until the answer has been read.
+pub(crate) async fn turn(model: &str) -> tokio::sync::MutexGuard<'static, ()> {
+    let guard = TURN.lock().await;
+    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return guard };
+    for wait in 0..20 {
+        let Ok(r) = c.get("http://127.0.0.1:11434/api/ps").send().await else { return guard };
+        let Ok(j) = r.json::<serde_json::Value>().await else { return guard };
+        let others: Vec<String> = j["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["name"].as_str().map(|n| (n, m["details"]["family"].as_str().unwrap_or(""))))
+            .filter(|(n, family)| !shares_memory(model, n, family))
+            .map(|(n, _)| n.to_string())
+            .collect();
+        if others.is_empty() {
+            break;
+        }
+        if wait == 0 {
+            for name in others {
+                let _ = c.post("http://127.0.0.1:11434/api/generate").json(&serde_json::json!({ "model": name, "keep_alive": 0 })).send().await;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    guard
+}
+
+/// The house writer is the writer model with other instructions: Ollama keeps one copy for both.
+fn shares_memory(wanted: &str, loaded: &str, family: &str) -> bool {
+    let tagless = |s: &str| s.trim_end_matches(":latest").to_lowercase();
+    let (w, l) = (tagless(wanted), tagless(loaded));
+    let house = crate::knowledge::LOCAL_MODEL_NAME;
+    let writer = |n: &str| n == house || n == WRITER_MODEL;
+    w == l || (writer(&w) && writer(&l) && WRITER_MODEL.starts_with(family))
+}
+
 /// Models installed in Ollama (names with tags).
 pub async fn installed_models() -> Vec<String> {
     let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return Vec::new() };
@@ -218,6 +259,7 @@ pub async fn generate_local_reasoning_at(
         if want_json {
             body["format"] = schema.cloned().unwrap_or_else(|| serde_json::json!("json"));
         }
+        let _turn = turn(model).await;
         let mut sent = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await;
         // Preferred model not downloaded yet: answer with the fallback model meanwhile.
         if matches!(&sent, Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND) && model != FALLBACK_MODEL {
@@ -278,5 +320,19 @@ pub async fn generate_local_reasoning_at(
             user_prompt.chars().take(180).collect::<String>()
         ),
         live_daemon_used: false,
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_same_model_stays_loaded() {
+        assert!(shares_memory(WRITER_MODEL, "orivon-writer:latest", "gemma4"));
+        assert!(shares_memory("orivon-writer", WRITER_MODEL, "gemma4"));
+        assert!(shares_memory(PREFERRED_MODEL, PREFERRED_MODEL, "qwen35"));
+        assert!(!shares_memory(WRITER_MODEL, PREFERRED_MODEL, "qwen35"));
+        assert!(!shares_memory(WRITER_MODEL, "orivon-writer:latest", "qwen35"));
     }
 }

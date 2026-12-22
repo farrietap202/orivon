@@ -424,6 +424,7 @@ pub async fn vision_json_as(system: &str, prompt: &str, frames: &[Vec<u8>], sche
             { "role": "user", "content": prompt, "images": frames.iter().map(|f| b64(f)).collect::<Vec<_>>() }
         ]
     });
+    let _turn = crate::local_llm::turn(VISION_MODEL).await;
     let r = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await.context("Ollama no responde")?;
     anyhow::ensure!(r.status().is_success(), "el modelo de visión respondió {}", r.status());
     let v: Value = r.json().await?;
