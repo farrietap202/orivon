@@ -307,7 +307,12 @@ pub fn random_actor(kind: &str, r: &mut impl FnMut() -> u64) -> Actor {
         kind: kind.into(),
         skin: pick(&toon::SKINS, r()),
         hair: pick(hairs, r()).into(),
-        hair_color: if old { [206, 206, 214] } else if kind == "robot" { pick(&[[168, 180, 198], [214, 150, 90], [130, 176, 160]], r()) } else { pick(&toon::HAIR_COLORS, r()) },
+        hair_color: if old { [206, 206, 214] } else if kind == "robot" { pick(&[[168, 180, 198], [214, 150, 90], [130, 176, 160]], r()) } else {
+            // children have no grey hair
+            let grey = |c: &[u8; 3]| c.iter().max().unwrap() - c.iter().min().unwrap() < 26 && c[0] > 90;
+            let v: Vec<[u8; 3]> = toon::HAIR_COLORS.iter().filter(|c| !kind.starts_with("nin") || !grey(c)).copied().collect();
+            pick(&v, r())
+        },
         top: pick(&toon::TOPS, r()),
         pants: pick(&toon::PANTS, r()),
         outfit: pick(outfits, r()).into(),
