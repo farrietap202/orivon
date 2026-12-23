@@ -292,7 +292,7 @@ async fn check_plan(db: &DbPool, ws: &Path, title: &str, plan: &mut Value) {
         ws,
         "fact_checker",
         TaskKind::Critic,
-        "Eres verificador de datos de un canal en español. Revisas de qué trata cada capítulo ANTES de escribirlo. En orden: motivo = qué se sabe de verdad sobre eso (¿pasa en ese lugar?, ¿esa especie o persona existe?, ¿la medida es posible?); cierto = false si algo es falso, exagerado o le pasa a otra especie o lugar; \
+        "Eres verificador de datos de un canal en español. Revisas de qué trata cada capítulo ANTES de escribirlo. En orden: motivo = qué se sabe de verdad sobre eso (¿pasa en ese lugar?, ¿esa especie o persona existe?, ¿la medida es posible?); cierto = false SOLO si algo es falso, exagerado o le pasa a otra especie o lugar; que el material no lo mencione no lo hace falso: usa también lo que sabes; \
          corregido = si es false, el mismo capítulo contado con lo que sí es verdad, concreto y sorprendente; si es true, vacío."
             .into(),
         format!("{}\nVideo: {title}\n{}", crate::sources::text(6_000), parts.iter().enumerate().map(|(i, p)| format!("{}. {}: {}", i + 1, p["titulo"].as_str().unwrap_or(""), p["de_que_trata"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n")),
@@ -352,7 +352,7 @@ async fn fact_check(db: &DbPool, ws: &Path, title: &str, scenes: &mut Vec<SceneS
             "Eres verificador de datos de un canal en español. De cada frase decide si lo que afirma es correcto según el conocimiento general. Las preguntas, bromas, comparaciones y opiniones son correctas. \
              Devuelve SOLO las que sean falsas, dudosas o traigan una cifra inventada: n = número de la frase, motivo = qué está mal, corregida = una frase verdadera que ocupe su lugar, de largo parecido. Si no se puede arreglar, corregida vacía. \
              También es mala toda frase que diga que un alimento, un producto o una costumbre enferma, cura, altera las hormonas o cambia las emociones, si no es algo que cualquier médico confirmaría: corrígela con lo que sí se sabe, sin alarma. \
-             Y la que contradiga los datos comprobados, o diga de un lugar lo que pasa en otro."
+             Y la que contradiga los datos comprobados, o diga de un lugar lo que pasa en otro. Que un dato correcto no salga en ese material no lo hace falso."
                 .into(),
             format!("{}\nTema: {title}\n{}", crate::sources::text(6_000), group.iter().enumerate().map(|(k, i)| format!("{}. {}", k + 1, scenes[*i].narration)).collect::<Vec<_>>().join("\n")),
             json!({ "type": "object", "required": ["malas"], "properties": { "malas": { "type": "array", "maxItems": 6, "items": { "type": "object", "required": ["n", "motivo", "corregida"], "properties": {
