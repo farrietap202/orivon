@@ -49,6 +49,7 @@ pub mod scheduler;
 pub mod score;
 pub mod security;
 pub mod social;
+pub mod sources;
 pub mod speech;
 pub mod storage;
 pub mod topics;

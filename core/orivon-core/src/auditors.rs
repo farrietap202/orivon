@@ -71,7 +71,9 @@ pub fn tech_audit(ff: &Path, video: &Path, project: &crate::production::Producti
         faults.push((14.0, format!("Tarjetas con un cuadro sin texto en las escenas {}", list(&empty))));
     }
     if crate::tuning::current().screen_text < 1.5 {
-        let twice: Vec<usize> = cards.iter().filter(|(_, c, n)| !c.headline.is_empty() && c.has_text() && crate::motion2d::repeats(&c.headline, n)).map(|c| c.0).collect();
+        let twice: Vec<usize> = cards.iter().filter(|(_, c, n)| !c.headline.is_empty() && c.has_text() && crate::motion2d::repeats(&c.headline, n)).map(|c| c.0)
+            // the card of a chapter goes without subtitles
+            .filter(|n| project.storyboard[n - 1].role != "capitulo").collect();
         if !twice.is_empty() {
             faults.push((4.0 * twice.len() as f64, format!("El texto repite el subtítulo en las escenas {}", list(&twice))));
         }
@@ -653,6 +655,37 @@ fn system_for(id: &str) -> &'static str {
     }
 }
 
+/// The sound auditor reads numbers, and sometimes complains about one that is right (−14.3 LUFS "too
+/// loud"). What is measured and inside its range is not a fault and teaches nothing.
+fn only_real_faults(mut v: Value, m: &Metrics) -> Value {
+    let volume_ok = m.lufs.map(|l| (-16.0..=-12.5).contains(&l)).unwrap_or(false);
+    let pauses_ok = (6.0..=22.0).contains(&m.pauses_per_min);
+    let wrong = |t: &str| {
+        let t = t.to_lowercase();
+        (volume_ok && (t.contains("lufs") || t.contains("volumen"))) || (pauses_ok && (t.contains("pausas") || t.contains("pausa ")))
+    };
+    let mut gone = 0;
+    if let Some(a) = v["findings"].as_array_mut() {
+        let n = a.len();
+        a.retain(|x| !wrong(x.as_str().unwrap_or("")));
+        gone = n - a.len();
+        if a.is_empty() {
+            a.push(json!("Volumen, pausas y ritmo dentro de lo correcto"));
+        }
+    }
+    if v["fix"].as_str().map(wrong).unwrap_or(false) {
+        v["fix"] = json!("");
+    }
+    if let Some(a) = v["ajustes"].as_array_mut() {
+        a.retain(|x| !wrong(x["motivo"].as_str().unwrap_or("")) && !(pauses_ok && x["ajuste"] == "pauses"));
+    }
+    if gone > 0 {
+        // each false fault had taken something from the mark
+        v["score"] = json!((score_of(&v) + 5.0 * gone as f64).min(88.0).max(score_of(&v)));
+    }
+    v
+}
+
 /// What an auditor answers. `ajustes` are the only production values it may ask to move.
 fn audit_schema() -> Value {
     let knobs: Vec<&str> = crate::tuning::KNOBS.iter().map(|k| k.id).collect();
@@ -726,6 +759,21 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
         let n = spoken.windows(2).filter(|w| w[1].0 - w[0].1 >= 0.12).count();
         metrics.pauses_per_min = (n as f64 / (metrics.duration / 60.0) * 10.0).round() / 10.0;
     }
+    // soft changes of picture escape the detector: the cuts of the storyboard are known too
+    if metrics.duration > 0.0 {
+        let real = project.storyboard.len().saturating_sub(1) as f64 / (metrics.duration / 60.0);
+        metrics.cuts_per_min = metrics.cuts_per_min.max((real * 10.0).round() / 10.0);
+    }
+    // what is being said in each of the six pictures, to compare it with what is read in them
+    let mut t = 0.0;
+    let starts: Vec<f64> = project.storyboard.iter().map(|s| { let a = t; t += s.duration_sec; a }).collect();
+    let heard: String = (0..6)
+        .map(|i| metrics.duration * (i as f64 + 0.5) / 6.0)
+        .map(|at| starts.iter().rposition(|s| *s <= at).map(|i| project.storyboard[i].narration.clone()).unwrap_or_default())
+        .enumerate()
+        .map(|(i, n)| format!("Cuadro {}: «{n}»", i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
     let (brief, refavg) = reference_brief(db);
     let brief = if brief.is_empty() { "(El dueño todavía no cargó videos de referencia: usa buenas prácticas de reels virales.)".to_string() } else { brief };
     let narration: Vec<String> = project.storyboard.iter().map(|s| s.narration.clone()).collect();
@@ -829,7 +877,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
             }
             _ => {
                 let extra = if id == "text" {
-                    format!("Subtítulos completos del episodio: {captions}\nEn pantalla salen por trozos, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
+                    format!("Lo que dice la voz en cada cuadro:\n{heard}\nComienzo de los subtítulos del episodio: {captions}\nEn pantalla salen por trozos, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
                 } else {
                     "Los subtítulos salen por trozos de frase: no los critiques, los revisa otro auditor.\n".to_string()
                 };
@@ -843,6 +891,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                 vision_json_as(&format!("{}{}", system_for(id), skill_ctx(task)), &prompt, &frames, Some(audit_schema())).await
             }
         };
+        let res = res.map(|v| if id == "audio" { only_real_faults(v, &metrics) } else { v });
         let (score, findings, fixes) = match &res {
             Ok(v) => {
                 for a in v["ajustes"].as_array().cloned().unwrap_or_default().iter().take(2) {
@@ -961,5 +1010,21 @@ mod tests {
         assert_eq!(score_of(&json!({"score": 8})), 80.0);
         assert_eq!(score_of(&json!({"score": "72"})), 72.0);
         assert_eq!(score_of(&json!({"score": 140})), 100.0);
+    }
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::*;
+
+    #[test]
+    fn a_right_measure_is_not_a_fault() {
+        let m = Metrics { lufs: Some(-14.3), pauses_per_min: 13.0, ..Default::default() };
+        let v = json!({ "findings": ["El volumen a -14.3 LUFS es alto", "Demasiadas pausas entre frases", "Repite «cómo es posible»"], "score": 68, "fix": "Reduce la cantidad de pausas entre frases", "ajustes": [] });
+        let r = only_real_faults(v.clone(), &m);
+        assert_eq!(r["findings"], json!(["Repite «cómo es posible»"]));
+        assert_eq!((score_of(&r), r["fix"].as_str()), (78.0, Some("")));
+        // and a wrong one stays
+        assert_eq!(only_real_faults(v, &Metrics { lufs: Some(-20.0), pauses_per_min: 40.0, ..Default::default() })["findings"].as_array().unwrap().len(), 3);
     }
 }

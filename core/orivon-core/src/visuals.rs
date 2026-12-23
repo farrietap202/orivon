@@ -1655,6 +1655,14 @@ pub fn credits_from_script(script: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Encyclopedia articles the script was written with.
+pub fn sources_from_script(script: &serde_json::Value) -> Vec<String> {
+    script["kling"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str()).filter_map(|s| s.strip_prefix("source: ")).map(|t| format!("«{t}»")).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

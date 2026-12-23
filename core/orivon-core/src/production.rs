@@ -1073,7 +1073,8 @@ fn render_project_media(
     // The SRT (scene level) is kept for platform uploads; the burned-in captions use ASS.
     write_srt(&srt_file, &synced_scenes)?;
     let caption_windows: Vec<(f64, f64, String)> =
-        windows.iter().zip(&synced_scenes).map(|((s, e), sc)| (*s, *e, sc.narration.clone())).collect();
+        // the card of a chapter already shows its name in big letters
+        windows.iter().zip(&synced_scenes).filter(|(_, sc)| sc.role != "capitulo").map(|((s, e), sc)| (*s, *e, sc.narration.clone())).collect();
     let ass = out_dir.join(format!("captions_{tag}.ass"));
     let karaoke = media_cfg.karaoke_captions && crate::media::write_karaoke_ass_at(&ass, &caption_windows, vw, vh, media_cfg.caption_top).is_ok();
     let _ = crate::media::install_fonts(&out_dir.join("fonts"));
@@ -1725,7 +1726,7 @@ async fn check_facts(db: &DbPool, workspace_dir: &Path, title: &str, script: &mu
                      si es correcta, repite la frase. Las bromas, preguntas, ejemplos y opiniones cuentan como correctas. \
                      Responde SOLO JSON: {\"f01\":{\"a_motivo\":\"...\",\"b_correcta\":true,\"c_corregida\":\"...\"},…}"
                 .into(),
-            prompt: format!("Tema: {title}\n{}", list.iter().enumerate().map(|(i, (_, s))| format!("{}: {s}", key(i))).collect::<Vec<_>>().join("\n")),
+            prompt: format!("{}\nTema: {title}\n{}", crate::sources::text(3_600), list.iter().enumerate().map(|(i, (_, s))| format!("{}: {s}", key(i))).collect::<Vec<_>>().join("\n")),
             want_json: true,
             schema: Some(serde_json::json!({ "type": "object", "properties": props, "required": required })),
         },
@@ -2140,6 +2141,7 @@ pub async fn run_full_production(
         crate::local_llm::refresh_writer(false).await;
     }
     let turn = crate::skills::begin_turn(db);
+    crate::sources::clear();
     crate::tuning::load(db);
     UNHURRIED.store(crate::media::get_config(db).tts_engine == "clone", std::sync::atomic::Ordering::Relaxed);
     if let Some(sk) = turn.as_ref().filter(|s| s.is_sketch()) {
@@ -2163,8 +2165,13 @@ pub async fn run_full_production(
     let mut look = crate::art_direction::design(db, workspace_dir, title, &format!("@{}", crate::brand::handle()), has_images).await;
     crate::motion2d::set_theme(Some(look.theme.clone()));
     crate::operation::checkpoint()?;
+    if language == "es" {
+        crate::sources::read_about(db, workspace_dir, title).await;
+        crate::operation::checkpoint()?;
+    }
     crate::operation::stage("Guion", "Guionista y crítico escribiendo");
-    let draft = draft_scenes_with_ai(db, workspace_dir, title, pillar, engine, language, strategy_notes).await;
+    let notes = format!("{}\n{}", strategy_notes.unwrap_or(""), crate::sources::text(2_400));
+    let draft = draft_scenes_with_ai(db, workspace_dir, title, pillar, engine, language, Some(&notes)).await;
     crate::operation::checkpoint()?;
     let mut scenes = draft
         .as_ref()
@@ -2185,6 +2192,7 @@ pub async fn run_full_production(
     crate::operation::checkpoint()?;
     crate::operation::stage("Escenas", "Director de arte y animación de escenas");
     let mut clip_notes = generate_scene_clips(db, workspace_dir, title, &mut scenes, &look).await;
+    clip_notes.extend(crate::sources::titles().into_iter().map(|t| format!("source: {t}")));
     clip_notes.extend(crate::visuals::fetch_scene_images(db, workspace_dir, title, &mut scenes, &look).await);
     if media_cfg.tts_engine == "clone" && !voice.report.tts_engine.starts_with("clone") {
         clip_notes.push(format!("voz: tu voz no se pudo usar ({}); se narró con la voz local", crate::voiceclone::last_error().unwrap_or_default()));

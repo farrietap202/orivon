@@ -74,6 +74,9 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
         crate::radar::patterns_for(db, "info"),
         crate::knowledge::owner_rules(db)
     );
+    crate::sources::read_about(db, ws, title).await;
+    crate::operation::checkpoint()?;
+    let facts = crate::sources::text(7_000);
     crate::operation::stage("Guion", "Planeando un video largo para YouTube");
     let mut plan: Option<(Value, String)> = None;
     for _ in 0..3 {
@@ -85,9 +88,9 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
             TaskKind::Script,
             sys.clone(),
             format!(
-                "Planea un video de unos {minutes:.0} minutos sobre: «{title}».\n{}\
+                "{facts}\nPlanea un video de unos {minutes:.0} minutos sobre: «{title}».\n{}\
                  gancho: 2 o 3 frases que muestran lo más sorprendente y prometen algo que se cumplirá al final. \
-                 partes: {n} capítulos que se construyen uno sobre otro (no una lista de datos sueltos). Cada uno: titulo de 2 a 6 palabras; de_que_trata con el dato, ejemplo o historia CONCRETA que contará, distinto de los demás; pregunta que deja abierta para el siguiente. \
+                 partes: {n} capítulos que se construyen uno sobre otro (no una lista de datos sueltos). Cada uno: titulo de 2 a 6 palabras; de_que_trata con el dato, ejemplo o historia CONCRETA que contará, distinto de los demás, y con al menos un nombre propio, una especie, un lugar, una fecha o una medida real que lo haga único; pregunta que deja abierta para el siguiente. \
                  cierre: la respuesta a la promesa del gancho, con una idea que haga pensar. \
                  titulo: de 5 a 11 palabras, intrigante y honesto. miniatura: de 1 a 4 palabras.",
                 notes.filter(|x| !x.trim().is_empty()).map(|x| format!("Notas del equipo: {}\n", x.chars().take(700).collect::<String>())).unwrap_or_default()
@@ -106,7 +109,8 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
             }
         }
     }
-    let (plan, writer) = plan.ok_or_else(|| anyhow::anyhow!("no se pudo planear el video largo"))?;
+    let (mut plan, writer) = plan.ok_or_else(|| anyhow::anyhow!("no se pudo planear el video largo"))?;
+    check_plan(db, ws, title, &mut plan).await;
     let s = |v: &Value| tidy_line(v.as_str().unwrap_or(""));
     let parts = plan["partes"].as_array().cloned().unwrap_or_default();
     let outline: String = parts.iter().enumerate().map(|(i, p)| format!("{}. {}: {}\n", i + 1, s(&p["titulo"]), s(&p["de_que_trata"]))).collect();
@@ -129,13 +133,14 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
                 TaskKind::Script,
                 sys.clone(),
                 format!(
-                    "VIDEO: {title}\nCAPÍTULOS:\n{outline}\nLO ÚLTIMO QUE SE DIJO:\n{}\n\nEscribe SOLO la narración del capítulo {}: {}. Trata de: {}\nTermina dejando esta pregunta en el aire, con tus palabras: {}\n{fix}\
-                     De 10 a 14 frases, entre 130 y 165 palabras. Incluye una comparación con algo cotidiano y un detalle que sorprenda (cuéntalo directo, sin anunciarlo con «casi nadie sabe» ni «imagina que»). No pidas comentarios ni anuncies otra parte. No repitas nada de los otros capítulos ni anuncies el número de capítulo.",
+                    "{facts}\nVIDEO: {title}\nCAPÍTULOS:\n{outline}\nLO ÚLTIMO QUE SE DIJO:\n{}\n\nEscribe SOLO la narración del capítulo {}: {}. Trata de: {}\nTermina dejando esta pregunta en el aire, con tus palabras: {}\n{fix}\
+                     De 10 a 14 frases, entre 130 y 165 palabras. Incluye una comparación con algo cotidiano y un detalle que sorprenda (cuéntalo directo, sin anunciarlo con «casi nadie sabe» ni «imagina que»). No pidas comentarios ni anuncies otra parte. No repitas nada de los otros capítulos ni anuncies el número de capítulo. Di nombres, lugares y medidas de verdad en vez de «algunas plantas» o «este lugar».{}",
                     crate::comedy::tail(&said.join("\n"), 900),
                     i + 1,
                     s(&p["titulo"]),
                     s(&p["de_que_trata"]),
-                    s(&p["pregunta"])
+                    s(&p["pregunta"]),
+                    worn_out(&said)
                 ),
                 json!({ "type": "object", "required": ["frases"], "properties": { "frases": { "type": "array", "minItems": 9, "maxItems": 15, "items": { "type": "string", "minLength": 12, "maxLength": 170 } } } }),
             )
@@ -144,6 +149,7 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
             let text: String = j["frases"].as_array().map(|a| a.iter().map(s).filter(|x| !x.is_empty()).map(|x| if x.ends_with(['.', '!', '?', '…']) { x } else { format!("{x}.") }).collect::<Vec<_>>().join(" ")).unwrap_or_default();
             let text = clean_part(&text, said.iter().any(|x| crate::comedy::plain(x).contains("casi nadie")));
             // sentences already said in another part are taken out
+            let text = without_tics(&text, &said);
             let b: Vec<String> = beats(&text).into_iter().filter(|b| !said.iter().any(|o| crate::skill_check::same_sentence(o, b)) && !crate::comedy::unfit(b)).collect();
             let total: usize = b.iter().map(|x| words(x)).sum();
             if total > best.iter().map(|x| words(x)).sum::<usize>() {
@@ -215,6 +221,7 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
     crate::operation::stage("Voz y montaje", "Subtítulos, música y render final");
     look.theme = crate::motion2d::theme();
     let look_json = serde_json::to_value(&look)?;
+    clip_notes.extend(crate::sources::titles().into_iter().map(|t| format!("source: {t}")));
     let text = scenes.iter().map(|s| s.narration.as_str()).collect::<Vec<_>>().join(" ");
     let picture = scenes.iter().find(|s| !s.shots.is_empty()).and_then(|s| s.shots.first().cloned());
     let draft = ScriptDraft {
@@ -237,6 +244,69 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
         }
     }
     Ok(proj)
+}
+
+/// Crutches of a small model: fine once, tiresome in every chapter. (words, times they may be used)
+const TICS: [(&str, usize); 9] = [
+    ("es como si", 2), ("como es posible que", 1), ("alguna vez", 1), ("sabias que", 1), ("una vez que", 2),
+    ("la naturaleza siempre", 1), ("parece sacad", 1), ("obra maestra", 1), ("pero la realidad", 1),
+];
+
+fn times(said: &[String], tic: &str) -> usize {
+    said.iter().map(|x| crate::comedy::plain(x).matches(tic).count()).sum()
+}
+
+/// Tells the writer which phrases were already used up.
+fn worn_out(said: &[String]) -> String {
+    let v: Vec<&str> = TICS.iter().filter(|(t, n)| times(said, t) >= *n).map(|t| t.0).collect();
+    if v.is_empty() { String::new() } else { format!(" Muletillas ya gastadas, prohibidas en este capítulo: «{}».", v.join("», «")) }
+}
+
+/// Takes out the sentences with a worn-out phrase, as long as enough is left to tell.
+fn without_tics(text: &str, said: &[String]) -> String {
+    let all = crate::skill_check::sentences(text);
+    let mut left: usize = all.iter().map(|x| words(x)).sum();
+    let mut kept: Vec<String> = said.to_vec();
+    let mut out: Vec<String> = Vec::new();
+    for x in all {
+        let p = crate::comedy::plain(&x);
+        let worn = TICS.iter().any(|(t, n)| p.contains(t) && times(&kept, t) >= *n);
+        if worn && left - words(&x) >= 105 {
+            left -= words(&x);
+            continue;
+        }
+        kept.push(x.clone());
+        out.push(x);
+    }
+    out.join(" ")
+}
+
+/// A chapter built on something false cannot be saved sentence by sentence: the plan is looked at first.
+async fn check_plan(db: &DbPool, ws: &Path, title: &str, plan: &mut Value) {
+    crate::operation::stage("Guion", "Verificador de datos: revisa el plan antes de escribir");
+    let parts = plan["partes"].as_array().cloned().unwrap_or_default();
+    let one = json!({ "type": "object", "required": ["motivo", "cierto", "corregido"], "properties": {
+        "motivo": { "type": "string", "maxLength": 160 }, "cierto": { "type": "boolean" }, "corregido": { "type": "string", "maxLength": 320 } } });
+    let r = ask(
+        db,
+        ws,
+        "fact_checker",
+        TaskKind::Critic,
+        "Eres verificador de datos de un canal en español. Revisas de qué trata cada capítulo ANTES de escribirlo. En orden: motivo = qué se sabe de verdad sobre eso (¿pasa en ese lugar?, ¿esa especie o persona existe?, ¿la medida es posible?); cierto = false si algo es falso, exagerado o le pasa a otra especie o lugar; \
+         corregido = si es false, el mismo capítulo contado con lo que sí es verdad, concreto y sorprendente; si es true, vacío."
+            .into(),
+        format!("{}\nVideo: {title}\n{}", crate::sources::text(6_000), parts.iter().enumerate().map(|(i, p)| format!("{}. {}: {}", i + 1, p["titulo"].as_str().unwrap_or(""), p["de_que_trata"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n")),
+        json!({ "type": "object", "required": ["capitulos"], "properties": { "capitulos": { "type": "array", "minItems": parts.len(), "maxItems": parts.len(), "items": one } } }),
+    )
+    .await;
+    let Some((j, _)) = r else { return };
+    for (i, c) in j["capitulos"].as_array().into_iter().flatten().enumerate().take(parts.len()) {
+        let new = tidy_line(c["corregido"].as_str().unwrap_or(""));
+        if c["cierto"] == false && words(&new) >= 8 {
+            tracing::info!("plan, capítulo {}: {}", i + 1, c["motivo"].as_str().unwrap_or(""));
+            plan["partes"][i]["de_que_trata"] = json!(new);
+        }
+    }
 }
 
 /// Every claim is looked at again; the doubtful ones are said without the doubt or taken out.
@@ -281,9 +351,10 @@ async fn fact_check(db: &DbPool, ws: &Path, title: &str, scenes: &mut Vec<SceneS
             TaskKind::Light,
             "Eres verificador de datos de un canal en español. De cada frase decide si lo que afirma es correcto según el conocimiento general. Las preguntas, bromas, comparaciones y opiniones son correctas. \
              Devuelve SOLO las que sean falsas, dudosas o traigan una cifra inventada: n = número de la frase, motivo = qué está mal, corregida = una frase verdadera que ocupe su lugar, de largo parecido. Si no se puede arreglar, corregida vacía. \
-             También es mala toda frase que diga que un alimento, un producto o una costumbre enferma, cura, altera las hormonas o cambia las emociones, si no es algo que cualquier médico confirmaría: corrígela con lo que sí se sabe, sin alarma."
+             También es mala toda frase que diga que un alimento, un producto o una costumbre enferma, cura, altera las hormonas o cambia las emociones, si no es algo que cualquier médico confirmaría: corrígela con lo que sí se sabe, sin alarma. \
+             Y la que contradiga los datos comprobados, o diga de un lugar lo que pasa en otro."
                 .into(),
-            format!("Tema: {title}\n{}", group.iter().enumerate().map(|(k, i)| format!("{}. {}", k + 1, scenes[*i].narration)).collect::<Vec<_>>().join("\n")),
+            format!("{}\nTema: {title}\n{}", crate::sources::text(6_000), group.iter().enumerate().map(|(k, i)| format!("{}. {}", k + 1, scenes[*i].narration)).collect::<Vec<_>>().join("\n")),
             json!({ "type": "object", "required": ["malas"], "properties": { "malas": { "type": "array", "maxItems": 6, "items": { "type": "object", "required": ["n", "motivo", "corregida"], "properties": {
                 "n": { "type": "integer" }, "motivo": { "type": "string", "maxLength": 140 }, "corregida": { "type": "string", "maxLength": 170 } } } } } }),
         )
@@ -317,6 +388,18 @@ mod tests {
         let t = "Casi nadie sabe que el pulpo tiene tres corazones. Comenta pulpo y te cuento más en la parte 2. Casi nadie sabe que su sangre es azul.";
         assert_eq!(clean_part(t, false), "Casi nadie sabe que el pulpo tiene tres corazones. Su sangre es azul.");
         assert!(clean_part(t, true).starts_with("El pulpo tiene"));
+    }
+
+    #[test]
+    fn a_crutch_is_not_used_in_every_chapter() {
+        let said: Vec<String> = ["¿Cómo es posible que una planta cace?", "Es como si la tierra fuera una despensa.", "Es como si pusieran pegamento."].map(String::from).into();
+        assert!(worn_out(&said).contains("es como si") && !worn_out(&said).contains("alguna vez"));
+        let filler = "La drosera cierra sus hojas despacio y las gotas brillan con el sol de la mañana. ".repeat(8);
+        let t = format!("¿Cómo es posible que se mueva? Es como si fuera una caja. {filler}");
+        let out = without_tics(&t, &said);
+        assert!(!out.contains("posible") && !out.contains("caja") && out.contains("drosera"), "{out}");
+        // with little to tell nothing is taken out
+        assert!(without_tics("¿Cómo es posible que se mueva?", &said).contains("posible"));
     }
 
     #[test]

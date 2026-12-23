@@ -761,6 +761,11 @@ async fn queue(db: &DbPool, ws: &Path, project_id: &str, publish_now: bool, at: 
         if !credits.is_empty() {
             caption = short(&format!("{caption}\n\nImágenes: {}", credits.join("; ")), if p.platform == "youtube" { 4900 } else { 2100 });
         }
+        // a long video says where its facts come from
+        let sources = crate::visuals::sources_from_script(&project.script);
+        if p.platform == "youtube" && !sources.is_empty() {
+            caption = short(&format!("{caption}\n\nPara saber más: {} en Wikipedia.", sources.join(", ")), 4900);
+        }
         let id = uuid::Uuid::new_v4().to_string();
         {
             let conn = db.lock().unwrap();
