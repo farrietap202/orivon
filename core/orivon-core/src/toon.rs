@@ -366,7 +366,7 @@ fn arm_pose(pose: &str, t: f32, w: f32, breath: f32) -> (Joints, Joints) {
         "senala" => (hip(-1.0), (sh(1.0), (w + 118.0, 580.0), (w + 176.0, 372.0 + sway))),
         "telefono" => (down(-1.0), (sh(1.0), (w + 128.0, 560.0), (212.0, 120.0))),
         "abiertos" => ((sh(-1.0), (-(w + 130.0), 590.0), (-(w + 232.0), 470.0 + sway)), (sh(1.0), (w + 130.0, 590.0), (w + 232.0, 470.0 - sway))),
-        "cara" => (hip(-1.0), (sh(1.0), (w + 96.0, 520.0), (26.0, -6.0))),
+        "cara" => (hip(-1.0), (sh(1.0), (w + 104.0, 540.0), (150.0, 118.0))),
         _ => (down(-1.0), down(1.0)),
     }
 }
@@ -478,7 +478,7 @@ fn human_head(pen: &mut Pen, a: &Actor, act: &Act, child: bool) {
         });
         pen.shape(&beard, a.hair_color);
     }
-    mouth(pen, act, 128.0, a.extra == "barba");
+    mouth(pen, act, 128.0, a.extra == "barba", matches!(a.kind.as_str(), "mujer" | "abuela").then(|| mixc(a.skin, [196, 44, 66], 0.72)));
     // nose
     pen.ink(&curve((-6.0, 26.0), (34.0, 52.0), (-4.0, 62.0)), 8.0);
     if a.extra == "bigote" {
@@ -662,11 +662,18 @@ fn eyes(pen: &mut Pen, a: &Actor, act: &Act, size: f32, lashes: f32) {
         };
         let by = y - size * 1.12 - 34.0 + up;
         let brow = curve((x - d * 54.0, by + inn), (x, by - 16.0 + (inn + out) / 2.0), (x + d * 54.0, by + out));
-        pen.stroke(&brow, mixc(a.hair_color, INK, 0.55), 17.0);
+        pen.stroke(&brow, mixc(a.hair_color, INK, 0.55), if lashes > 0.0 { 11.0 } else { 17.0 });
     }
 }
 
-fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
+fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool, lips: Option<Rgb8>) {
+    // painted lips go under the outline
+    let edge = |pen: &mut Pen, m: &Path, w: f32| {
+        if let Some(c) = lips {
+            pen.stroke(m, c, w + 17.0);
+        }
+        pen.ink(m, w);
+    };
     let red: Rgb8 = [214, 58, 62];
     let dark: Rgb8 = [58, 16, 26];
     let white: Rgb8 = [255, 255, 255];
@@ -681,7 +688,7 @@ fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
         pen.fill(&m, dark);
         pen.fill(&oval(0.0, y + 34.0, 52.0, 22.0), red);
         pen.stroke(&curve((-92.0, y - 12.0), (0.0, y + 8.0), (92.0, y - 12.0)), white, 18.0);
-        pen.ink(&m, 10.0);
+        edge(pen, &m, 10.0);
         return;
     }
     match act.mouth {
@@ -695,13 +702,13 @@ fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
             pen.fill(&m, dark);
             pen.fill(&oval(4.0, y + 24.0, 38.0, 17.0), red);
             pen.stroke(&curve((-62.0, y - 20.0), (0.0, y - 28.0), (62.0, y - 20.0)), white, 14.0);
-            pen.ink(&m, 10.0);
+            edge(pen, &m, 10.0);
         }
         Some(Mouth::Round) => {
             let m = oval(0.0, y + 4.0, 30.0, 40.0);
             pen.fill(&m, dark);
             pen.fill(&oval(0.0, y + 24.0, 18.0, 13.0), red);
-            pen.ink(&m, 10.0);
+            edge(pen, &m, 10.0);
         }
         Some(Mouth::Teeth) => {
             let m = path(|p| {
@@ -713,7 +720,7 @@ fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
             });
             pen.fill(&m, white);
             pen.ink(&line(&[(-58.0, y + 5.0), (58.0, y + 5.0)]), 6.0);
-            pen.ink(&m, 10.0);
+            edge(pen, &m, 10.0);
         }
         Some(Mouth::Small) => {
             let m = path(|p| {
@@ -724,7 +731,7 @@ fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
             });
             pen.fill(&m, dark);
             pen.fill(&oval(0.0, y + 14.0, 22.0, 9.0), red);
-            pen.ink(&m, 10.0);
+            edge(pen, &m, 10.0);
         }
         // resting expression, or lips together between syllables
         r => {
@@ -735,7 +742,7 @@ fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
                 "sorpresa" if !talking => {
                     let m = oval(0.0, y + 6.0, 22.0, 28.0);
                     pen.fill(&m, dark);
-                    pen.ink(&m, 10.0);
+                    edge(pen, &m, 10.0);
                     return;
                 }
                 "incomodo" => path(|p| {
@@ -746,7 +753,7 @@ fn mouth(pen: &mut Pen, act: &Act, y: f32, beard: bool) {
                 "sospecha" => curve((-44.0, y + 8.0), (10.0, y + 2.0), (54.0, y - 10.0)),
                 _ => curve((-48.0, y), (0.0, y + 12.0), (48.0, y)),
             };
-            pen.ink(&p, 11.0);
+            edge(pen, &p, 11.0);
         }
     }
 }

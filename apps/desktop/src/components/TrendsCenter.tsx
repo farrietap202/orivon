@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '../lib/api';
+import { RadarPanel } from './studio/RadarPanel';
 
 type NicheOption = { name: string; promise: string; audience: string; pillars: string[]; tone: string; why_viral: string; score: number; sample_titles: string[] };
 type Charter = { channel_promise: string; audience: string; pillars: string[]; tone: string; banned: string[] };
@@ -103,8 +104,9 @@ export function TrendsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
 
   return (
     <div className="grid" style={{ gap: 14 }}>
+      <RadarPanel lang={lang} notify={notify} />
       <div className="card">
-        <h2 style={{ marginTop: 0 }}>{tr('Radar de tendencias', 'Trend radar')}</h2>
+        <h2 style={{ marginTop: 0 }}>{tr('De qué habla la gente', 'Trend radar')}</h2>
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>
           {tr(
             'Orivon mira lo que la gente busca, lee y ve hoy, y lo convierte en episodios de ciencia que respetan tu línea editorial. Las tendencias se adaptan al canal, no al revés.',
@@ -250,7 +252,7 @@ export function TrendsCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
                   disabled={busy !== null}
                   onClick={() =>
                     run('apply', async () => {
-                      await apiPost('/api/v1/trends/niche/apply', o);
+                      await apiPost('/api/v1/niches', { name: o.name, option: o });
                       setNiche(null);
                     }, tr('Nicho aplicado: toda la empresa se alinea a él', 'Niche applied: the whole company follows it'))
                   }

@@ -50,7 +50,7 @@ pub struct PlatformPlan {
 
 impl Default for PlatformPlan {
     fn default() -> Self {
-        Self { platform: String::new(), enabled: true, privacy: "public".into(), hours: vec![12, 19], max_per_day: 1 }
+        Self { platform: String::new(), enabled: true, privacy: "public".into(), hours: vec![12, 18, 21], max_per_day: 3 }
     }
 }
 
@@ -88,19 +88,19 @@ impl Default for PublishConfig {
         Self {
             worker_enabled: true,
             auto_schedule: true,
-            approval_mode: "owner".into(),
+            approval_mode: "auto".into(),
             timezone: "America/Costa_Rica".into(),
             platforms: vec![
-                plan("youtube", true, &[12, 19]),
-                plan("tiktok", true, &[13, 20]),
-                plan("instagram", true, &[12, 19]),
-                plan("facebook", false, &[12]),
+                plan("youtube", true, &[13, 17, 20]),
+                plan("tiktok", true, &[12, 18, 21]),
+                plan("instagram", true, &[12, 18, 21]),
+                plan("facebook", true, &[12, 18, 21]),
             ],
-            youtube_format: "short".into(),
-            youtube_category_id: "28".into(),
+            youtube_format: "long".into(),
+            youtube_category_id: "23".into(),
             tiktok_mode: "inbox".into(),
             ai_label: true,
-            default_hashtags: vec!["ciencia".into(), "curiosidades".into()],
+            default_hashtags: vec!["humor".into(), "animacion".into()],
             max_attempts: 4,
             ai_metadata: true,
         }
@@ -605,7 +605,11 @@ pub struct QueueItem {
     pub published_at: String,
 }
 
-const ACTIVE: &str = "('awaiting_approval','queued','publishing','processing','published','sent_to_inbox')";
+const ACTIVE: &str = "('awaiting_approval','queued','publishing','processing','scheduled_external','published','sent_to_inbox')";
+
+/// Networks that keep a video in their own calendar and publish it by themselves, even with this
+/// computer off.
+const OWN_CALENDAR: [&str; 2] = ["youtube", "facebook"];
 
 pub fn list_queue(db: &DbPool, cfg: &PublishConfig) -> Result<Vec<QueueItem>> {
     let zone = tz(cfg);
@@ -682,18 +686,46 @@ pub struct PlanReport {
 /// Queues an episode on every enabled platform. `publish_now` (owner action) skips the slot
 /// search and the approval step.
 pub async fn plan_project(db: &DbPool, ws: &Path, project_id: &str, publish_now: bool, actor: &str) -> Result<PlanReport> {
+    queue(db, ws, project_id, publish_now, None, &PLATFORMS, actor).await
+}
+
+/// Leaves an episode scheduled for a moment on some networks (the weekly calendar decides both).
+pub async fn schedule_at(db: &DbPool, ws: &Path, project_id: &str, at: DateTime<Utc>, nets: &[&str], actor: &str) -> Result<PlanReport> {
+    queue(db, ws, project_id, false, Some(at), nets, actor).await
+}
+
+/// "0:00 Inicio / 1:12 …": YouTube shows them as chapters of the video.
+fn chapters(project: &ProductionProject) -> String {
+    let mut t = 0.0;
+    let mut out = vec!["0:00 Inicio".to_string()];
+    let mut last = 0.0;
+    for s in &project.storyboard {
+        if s.role == "capitulo" && t - last >= 10.0 {
+            out.push(format!("{}:{:02} {}", (t / 60.0) as u64, (t % 60.0) as u64, s.on_screen));
+            last = t;
+        }
+        t += s.duration_sec;
+    }
+    if out.len() >= 3 { format!("\n\n{}", out.join("\n")) } else { String::new() }
+}
+
+async fn queue(db: &DbPool, ws: &Path, project_id: &str, publish_now: bool, at: Option<DateTime<Utc>>, nets: &[&str], actor: &str) -> Result<PlanReport> {
     let cfg = get_config(db);
     let project = find_project(db, project_id)?;
     anyhow::ensure!(!crate::production::is_demo(db, project_id), "Es un video del Modo prueba: no se publica en redes");
     let mut report = PlanReport::default();
-    let enabled: Vec<PlatformPlan> = cfg.platforms.iter().filter(|p| p.enabled).cloned().collect();
+    let enabled: Vec<PlatformPlan> = cfg.platforms.iter().filter(|p| p.enabled && nets.contains(&p.platform.as_str())).cloned().collect();
+    if enabled.is_empty() && at.is_some() {
+        return Ok(report);
+    }
     anyhow::ensure!(!enabled.is_empty(), "No hay redes activadas en Publicación");
     let meta = generate_metadata(db, ws, &project, &cfg).await;
     let zone = tz(&cfg);
     let now = Utc::now();
     for p in enabled {
         if video_for(&project, &p.platform, &cfg).is_none() {
-            report.skipped.push(format!("{}: el proyecto no tiene video renderizado", p.platform));
+            let wide = crate::production::is_wide_project(&project);
+            report.skipped.push(format!("{}: {}", p.platform, if wide { "es un video horizontal, solo va a YouTube" } else { "el proyecto no tiene video para esta red" }));
             continue;
         }
         let (exists, taken) = {
@@ -717,13 +749,22 @@ pub async fn plan_project(db: &DbPool, ws: &Path, project_id: &str, publish_now:
             report.skipped.push(format!("{}: ya está en la cola", p.platform));
             continue;
         }
-        let when = if publish_now { now } else { next_slot(&taken, &p, zone, now) };
+        let when = if publish_now { now } else { at.unwrap_or_else(|| next_slot(&taken, &p, zone, now)) };
         let status = if publish_now || cfg.approval_mode == "auto" { "queued" } else { "awaiting_approval" };
-        let (title, mut caption) = platform_text(&meta, &p.platform, &cfg);
+        let shape = PublishConfig { youtube_format: if is_short(&project, &p.platform, &cfg) { "short".into() } else { "long".into() }, ..cfg.clone() };
+        let (title, mut caption) = platform_text(&meta, &p.platform, &shape);
+        if p.platform == "youtube" && shape.youtube_format == "long" {
+            caption = short(&format!("{caption}{}", chapters(&project)), 4900);
+        }
         // CC BY photos need attribution wherever the video is shown.
         let credits = crate::visuals::credits_from_script(&project.script);
         if !credits.is_empty() {
             caption = short(&format!("{caption}\n\nImágenes: {}", credits.join("; ")), if p.platform == "youtube" { 4900 } else { 2100 });
+        }
+        // a long video says where its facts come from
+        let sources = crate::visuals::sources_from_script(&project.script);
+        if p.platform == "youtube" && !sources.is_empty() {
+            caption = short(&format!("{caption}\n\nPara saber más: {} en Wikipedia.", sources.join(", ")), 4900);
         }
         let id = uuid::Uuid::new_v4().to_string();
         {
@@ -799,12 +840,18 @@ pub fn edit_text(db: &DbPool, id: &str, title: &str, caption: &str) -> Result<()
 }
 
 fn video_for(project: &ProductionProject, platform: &str, cfg: &PublishConfig) -> Option<PathBuf> {
-    let pick = if platform == "youtube" && cfg.youtube_format == "long" {
-        project.video_16_9_path.clone()
-    } else {
-        project.video_9_16_path.clone().or_else(|| project.video_16_9_path.clone())
-    };
-    pick.map(PathBuf::from).filter(|p| p.exists())
+    let there = |p: &Option<String>| p.clone().map(PathBuf::from).filter(|p| p.exists());
+    let (wide, tall) = (there(&project.video_16_9_path), there(&project.video_9_16_path));
+    match platform {
+        "youtube" if cfg.youtube_format == "long" => wide.or(tall),
+        "youtube" => tall.or(wide),
+        // the other networks are watched with the phone upright
+        _ => tall,
+    }
+}
+
+fn is_short(project: &ProductionProject, platform: &str, cfg: &PublishConfig) -> bool {
+    video_for(project, platform, cfg).map(|f| Some(f) == project.video_9_16_path.clone().map(PathBuf::from)).unwrap_or(true)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -837,10 +884,13 @@ async fn json_or_err(resp: reqwest::Response, what: &str) -> Result<Value> {
     Ok(j)
 }
 
-async fn publish_youtube(token: &str, file: &Path, thumb: Option<&Path>, title: &str, body: &str, privacy: &str, tags: &[String], cfg: &PublishConfig) -> Result<PublishOutcome> {
+async fn publish_youtube(token: &str, file: &Path, thumb: Option<&Path>, title: &str, body: &str, privacy: &str, tags: &[String], cfg: &PublishConfig, at: Option<DateTime<Utc>>) -> Result<PublishOutcome> {
     let bytes = tokio::fs::read(file).await.with_context(|| format!("no se pudo leer {}", file.display()))?;
-    let c = client(900)?;
-    let meta = json!({
+    let c = client(1800)?;
+    // in YouTube's own calendar a video waits as private until its time
+    let at = at.filter(|_| privacy == "public");
+    let privacy = if at.is_some() { "private" } else { privacy };
+    let mut meta = json!({
         "snippet": {
             "title": title,
             "description": body,
@@ -856,6 +906,9 @@ async fn publish_youtube(token: &str, file: &Path, thumb: Option<&Path>, title: 
             "embeddable": true
         }
     });
+    if let Some(t) = at {
+        meta["status"]["publishAt"] = json!(t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+    }
     let init = c
         .post(u("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"))
         .bearer_auth(token)
@@ -904,7 +957,7 @@ async fn publish_youtube(token: &str, file: &Path, thumb: Option<&Path>, title: 
         }
     }
     let url = if cfg.youtube_format == "short" { format!("https://youtube.com/shorts/{id}") } else { format!("https://youtu.be/{id}") };
-    Ok(PublishOutcome { status: "published".into(), external_id: id, url, note: notes.join(" ") })
+    Ok(PublishOutcome { status: if at.is_some() { "scheduled_external".into() } else { "published".into() }, external_id: id, url, note: notes.join(" ") })
 }
 
 /// TikTok chunking: files up to 64 MB go in one chunk; bigger files use 32 MB chunks and the last
@@ -1153,7 +1206,7 @@ async fn publish_instagram(ws: &Path, token: &str, file: &Path, caption: &str) -
     Ok(PublishOutcome { status: "published".into(), external_id: media_id, url, note: String::new() })
 }
 
-async fn publish_facebook(ws: &Path, page_token: &str, file: &Path, caption: &str) -> Result<PublishOutcome> {
+async fn publish_facebook(ws: &Path, page_token: &str, file: &Path, caption: &str, at: Option<DateTime<Utc>>) -> Result<PublishOutcome> {
     let page = secret(ws, "meta_page_id").ok_or_else(|| anyhow::anyhow!("facebook: falta la Página"))?;
     let bytes = tokio::fs::read(file).await?;
     let c = client(900)?;
@@ -1169,22 +1222,27 @@ async fn publish_facebook(ws: &Path, page_token: &str, file: &Path, caption: &st
     let upload_url = start["upload_url"].as_str().unwrap_or_default().to_string();
     anyhow::ensure!(!video_id.is_empty() && !upload_url.is_empty(), "Facebook no devolvió video_id/upload_url");
     rupload(&c, &upload_url, page_token, bytes, "Facebook Reels (subida)").await?;
+    let time = at.map(|t| t.timestamp().to_string()).unwrap_or_default();
+    let mut form = vec![
+        ("upload_phase", "finish"),
+        ("video_id", video_id.as_str()),
+        ("video_state", if at.is_some() { "SCHEDULED" } else { "PUBLISHED" }),
+        ("description", caption),
+        ("access_token", page_token),
+    ];
+    if at.is_some() {
+        form.push(("scheduled_publish_time", time.as_str()));
+    }
     json_or_err(
         c.post(u(format!("{META_GRAPH}/{page}/video_reels")))
-            .form(&[
-                ("upload_phase", "finish"),
-                ("video_id", video_id.as_str()),
-                ("video_state", "PUBLISHED"),
-                ("description", caption),
-                ("access_token", page_token),
-            ])
+            .form(&form)
             .send()
             .await?,
         "Facebook Reels (publicar)",
     )
     .await?;
     Ok(PublishOutcome {
-        status: "published".into(),
+        status: if at.is_some() { "scheduled_external".into() } else { "published".into() },
         url: format!("https://www.facebook.com/reel/{video_id}"),
         external_id: video_id,
         note: String::new(),
@@ -1213,12 +1271,13 @@ struct Row {
     caption: String,
     privacy: String,
     attempts: i64,
+    at: Option<DateTime<Utc>>,
 }
 
 fn load_row(db: &DbPool, id: &str) -> Result<Row> {
     let conn = db.lock().unwrap();
     Ok(conn.query_row(
-        "SELECT id, project_id, platform, COALESCE(title,''), COALESCE(caption,''), COALESCE(privacy,'public'), COALESCE(attempts,0)
+        "SELECT id, project_id, platform, COALESCE(title,''), COALESCE(caption,''), COALESCE(privacy,'public'), COALESCE(attempts,0), scheduled_at_utc
          FROM scheduled_posts WHERE id = ?1",
         [id],
         |r| {
@@ -1230,6 +1289,7 @@ fn load_row(db: &DbPool, id: &str) -> Result<Row> {
                 caption: r.get(4)?,
                 privacy: r.get(5)?,
                 attempts: r.get(6)?,
+                at: DateTime::parse_from_rfc3339(&r.get::<_, String>(7)?).ok().map(|d| d.with_timezone(&Utc)),
             })
         },
     )?)
@@ -1241,15 +1301,18 @@ async fn upload(db: &DbPool, ws: &Path, row: &Row, cfg: &PublishConfig) -> Resul
     let token = access_token(ws, &row.platform).await?;
     let privacy = if row.privacy.is_empty() { "public" } else { row.privacy.as_str() };
     let title = if row.title.is_empty() { project.title.clone() } else { row.title.clone() };
+    let cfg = &PublishConfig { youtube_format: if is_short(&project, &row.platform, cfg) { "short".into() } else { "long".into() }, ..cfg.clone() };
+    // still far away: it is left in the calendar of the network
+    let at = row.at.filter(|t| OWN_CALENDAR.contains(&row.platform.as_str()) && *t > Utc::now() + Duration::minutes(20));
     match row.platform.as_str() {
         "youtube" => {
             let tags = fallback_metadata(&project, cfg).hashtags;
             let thumb = project.thumbnail_path.as_ref().map(PathBuf::from);
-            publish_youtube(&token, &file, thumb.as_deref(), &title, &row.caption, privacy, &tags, cfg).await
+            publish_youtube(&token, &file, thumb.as_deref(), &title, &row.caption, privacy, &tags, cfg, at).await
         }
         "tiktok" => publish_tiktok(&token, &file, &row.caption, privacy, cfg).await,
         "instagram" => publish_instagram(ws, &token, &file, &row.caption).await,
-        "facebook" => publish_facebook(ws, &token, &file, &row.caption).await,
+        "facebook" => publish_facebook(ws, &token, &file, &row.caption, at).await,
         other => anyhow::bail!("Plataforma no soportada: {other}"),
     }
 }
@@ -1308,6 +1371,41 @@ pub async fn publish_one(db: &DbPool, ws: &Path, id: &str) -> Result<PublishOutc
     }
 }
 
+/// Takes out of the networks and of the queue whatever of an episode has not been seen yet.
+pub async fn withdraw_project(db: &DbPool, ws: &Path, project_id: &str) {
+    let ids: Vec<String> = {
+        let conn = db.lock().unwrap();
+        conn.prepare("SELECT id FROM scheduled_posts WHERE project_id = ?1 AND status IN ('awaiting_approval','queued','failed','draft_ready','scheduled_external')")
+            .and_then(|mut s| s.query_map([project_id], |r| r.get(0)).map(|i| i.flatten().collect()))
+            .unwrap_or_default()
+    };
+    for id in ids {
+        if let Err(e) = withdraw(db, ws, &id).await {
+            tracing::warn!("no se pudo retirar una publicación: {e:#}");
+        }
+    }
+}
+
+/// Cancels one post. If the network already keeps it in its calendar, it is deleted there first.
+pub async fn withdraw(db: &DbPool, ws: &Path, id: &str) -> Result<()> {
+    let (platform, status, external): (String, String, String) = {
+        let conn = db.lock().unwrap();
+        conn.query_row("SELECT platform, status, COALESCE(external_post_id,'') FROM scheduled_posts WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    };
+    if status == "scheduled_external" && !external.is_empty() {
+        let token = access_token(ws, &platform).await?;
+        let c = client(60)?;
+        let r = match platform.as_str() {
+            "youtube" => c.delete(u(format!("https://www.googleapis.com/youtube/v3/videos?id={external}"))).bearer_auth(&token).send().await?,
+            _ => c.delete(u(format!("{META_GRAPH}/{external}"))).form(&[("access_token", token.as_str())]).send().await?,
+        };
+        // 404: he already deleted it there
+        anyhow::ensure!(r.status().is_success() || r.status().as_u16() == 404, "{platform} no dejó retirarlo ({}): bórralo allí", r.status());
+    }
+    set_status(db, id, "status = 'cancelled_by_owner'", "('awaiting_approval','queued','failed','draft_ready','scheduled_external')")?;
+    security::record_audit(db, "owner", "publish_cancel", id, true, "")
+}
+
 /// Uploads every due post (and re-checks TikTok posts that were still processing).
 pub async fn process_due(db: &DbPool, ws: &Path) -> ProcessReport {
     let mut rep = ProcessReport::default();
@@ -1316,14 +1414,20 @@ pub async fn process_due(db: &DbPool, ws: &Path) -> ProcessReport {
         return rep;
     }
     let now = Utc::now().to_rfc3339();
+    let month = (Utc::now() + Duration::days(25)).to_rfc3339();
+    {
+        // the networks published these on their own
+        let conn = db.lock().unwrap();
+        let _ = conn.execute("UPDATE scheduled_posts SET status = 'published', published_at = scheduled_at_utc WHERE status = 'scheduled_external' AND scheduled_at_utc <= ?1", [&now]);
+    }
     let (due, processing): (Vec<String>, Vec<(String, String, String)>) = {
         let conn = db.lock().unwrap();
         let due = conn
             .prepare(
-                "SELECT id FROM scheduled_posts WHERE status = 'queued' AND scheduled_at_utc <= ?1
+                "SELECT id FROM scheduled_posts WHERE status = 'queued' AND (scheduled_at_utc <= ?1 OR (platform IN ('youtube','facebook') AND scheduled_at_utc <= ?2))
                  AND (COALESCE(next_attempt_at,'') = '' OR next_attempt_at <= ?1) ORDER BY scheduled_at_utc LIMIT 5",
             )
-            .and_then(|mut s| s.query_map([&now], |r| r.get::<_, String>(0)).map(|it| it.filter_map(|r| r.ok()).collect()))
+            .and_then(|mut s| s.query_map([&now, &month], |r| r.get::<_, String>(0)).map(|it| it.filter_map(|r| r.ok()).collect()))
             .unwrap_or_default();
         let processing = conn
             .prepare("SELECT id, platform, COALESCE(external_post_id,'') FROM scheduled_posts WHERE status = 'processing' LIMIT 10")
@@ -1676,7 +1780,7 @@ mod tests {
 
     #[test]
     fn platform_text_adds_shorts_tags_and_ai_label() {
-        let cfg = PublishConfig::default();
+        let cfg = PublishConfig { youtube_format: "short".into(), ..Default::default() };
         let meta = PostMeta {
             title: "Por qué el cielo es azul".into(),
             description: "La luz se dispersa.".into(),
@@ -1810,10 +1914,15 @@ mod mock_api_tests {
         let cfg = PublishConfig::default();
 
         // YouTube: resumable session + single PUT; synthetic-media flag set; privacy lock reported.
-        let yt = publish_youtube("tok_yt", &video, None, "Título #Shorts", "desc", "public", &["ciencia".into()], &cfg).await.unwrap();
+        let short_cfg = PublishConfig { youtube_format: "short".into(), ..cfg.clone() };
+        let yt = publish_youtube("tok_yt", &video, None, "Título #Shorts", "desc", "public", &["ciencia".into()], &short_cfg, None).await.unwrap();
         assert_eq!(yt.external_id, "VID123");
         assert_eq!(yt.url, "https://youtube.com/shorts/VID123");
         assert!(yt.note.contains("privado") || yt.note.contains("private"), "note: {}", yt.note);
+        // days ahead: it stays in YouTube's own calendar
+        let later = Utc::now() + Duration::days(3);
+        let yt = publish_youtube("tok_yt", &video, None, "Largo", "desc", "public", &[], &cfg, Some(later)).await.unwrap();
+        assert_eq!((yt.status.as_str(), yt.url.as_str()), ("scheduled_external", "https://youtu.be/VID123"));
 
         // TikTok inbox: one chunk covering the whole file.
         let tt = publish_tiktok("tok_tt", &video, "caption", "public", &cfg).await.unwrap();
@@ -1835,7 +1944,12 @@ mod mock_api_tests {
         let meta: Value = serde_json::from_slice(&init.body).unwrap();
         assert_eq!(meta["status"]["containsSyntheticMedia"], true);
         assert_eq!(meta["status"]["selfDeclaredMadeForKids"], false);
-        assert_eq!(meta["snippet"]["categoryId"], "28");
+        assert_eq!(meta["snippet"]["categoryId"], "23");
+        assert!(meta["status"]["publishAt"].is_null());
+        let second = reqs.iter().filter(|r| r.method == "POST" && r.path.contains("/upload/youtube/v3/videos?uploadType=resumable")).nth(1).unwrap();
+        let meta: Value = serde_json::from_slice(&second.body).unwrap();
+        assert_eq!(meta["status"]["privacyStatus"], "private");
+        assert_eq!(meta["status"]["publishAt"], later.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
         let put = find("PUT", "/upload-target/yt");
         assert_eq!(put.body, payload);
 

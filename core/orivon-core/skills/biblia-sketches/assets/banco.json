@@ -1,0 +1,4771 @@
+{
+ "nota": "Guiones y premisas originales de Orivon. Los guiones son el listón de calidad; las semillas, puntos de partida.",
+ "guiones": [
+  {
+   "titulo": "La clave del internet",
+   "miniatura": "¿CUÁL VIRUS?",
+   "lugar": "a cosy grandmother's kitchen with a fridge full of paper notes, a small table and flowery curtains",
+   "lugar_nombre": "Cocina de la abuela",
+   "personajes": [
+    {
+     "nombre": "Doña Flor",
+     "tipo": "abuela"
+    },
+    {
+     "nombre": "Leo",
+     "tipo": "nino"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Mijo, ¿cuál es la clave del internet?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Está en el papelito de la refri, abuela."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Ahí dice: leche, huevos y jabón."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Esa es la lista del súper!"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Con razón no entra. Ya la puse tres veces."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "A ver, ¿qué quería hacer?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Mandarle un audio a tu tía Marta."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Apriete el micrófono y hable normal."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡MARTA! ¡SOY YO! ¡TE HABLO POR EL TELÉFONO!"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Abuela, no tiene que gritar."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Es que Marta vive en Canadá."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Y por qué tiene el celular envuelto en un pañito?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Para que no le entre un virus."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Los virus no entran así."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Eso dijiste del vecino, y mira cómo amaneció."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bueno, ya se envió el audio."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y ella ya lo oyó?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "No, está durmiendo. Allá es de madrugada."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¡Entonces bórralo, que la despertamos!"
+    }
+   ],
+   "victima": 1,
+   "rie": -1
+  },
+  {
+   "titulo": "Saca el pollo",
+   "miniatura": "¿Y EL POLLO?",
+   "lugar": "a family kitchen with a big fridge, a sink and an open window",
+   "lugar_nombre": "Cocina, 5:59 p. m.",
+   "personajes": [
+    {
+     "nombre": "Mamá",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Andrés",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Mijo, ¿sacaste el pollo del congelador?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Sí, mami. Hace rato."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Y ya está suelto?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Uy, más suelto que yo."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Qué bueno, porque voy entrando a la casa."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿A cuál casa?"
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "A la única que pagamos."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Mami, ¿y si hoy comemos algo diferente?"
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Como qué?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Como... hielo con sabor a pollo."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Te pedí una sola cosa en todo el día."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Sí, pero también me dijo que no abriera la refri a cada rato."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y entonces qué hiciste todo el día?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Pensar en el pollo. Ya le agarré cariño."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Y por qué está caliente mi secadora de pelo?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Porque el pollo tenía una cita."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y dónde está el pollo ahora?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "En el sillón, viendo tele. Necesitaba un ambiente cálido."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Dile a tu papá que hoy salimos a cenar."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿De verdad, mami? ¡Voy por mis tenis!"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No. Él y yo."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "Ya voy llegando",
+   "miniatura": "A CINCO MINUTOS",
+   "lugar": "a lively restaurant with round tables, hanging lamps and balloons",
+   "lugar_nombre": "Restaurante, 8:00 p. m.",
+   "personajes": [
+    {
+     "nombre": "Esteban",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Kevin",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Kevin, llevo una hora esperándote. ¿Por dónde vienes?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Ya casi llego. Estoy a cinco minutos."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Y ese ruido de agua?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Es que está lloviendo fuertísimo."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Kevin, estás cantando en la ducha."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Es una lluvia... tibia."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "A ver, ¿qué ves por la ventana?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Veo... un champú."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Dime la verdad, ¿ya te bañaste?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "De la cintura para arriba, sí."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Mándame la ubicación."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "No puedo, voy manejando."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Tú no tienes carro."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Por eso voy tan lento."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Te pido algo de comer?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Sí, pídeme un desayuno."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¡Son las ocho de la noche!"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Exacto. Para cuando llegue."
+    },
+    {
+     "quien": 0,
+     "cara": "triste",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Kevin, el pastel ya se está derritiendo y tu mamá está llorando."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Y mi mamá qué hace ahí?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Kevin, están todos aquí. Es tu cumpleaños."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "No, no. Mi cumpleaños es mañana."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Es hoy."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "¿En serio? Diles que ya voy llegando."
+    }
+   ],
+   "victima": 0,
+   "rie": -1
+  },
+  {
+   "titulo": "Según internet",
+   "miniatura": "EMBARAZADO",
+   "lugar": "a doctor's office with an examination bed, a scale and a diploma on the wall",
+   "lugar_nombre": "Consultorio",
+   "personajes": [
+    {
+     "nombre": "Doctora",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Ramiro",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Cuénteme, don Ramiro, ¿qué siente?"
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Según internet, tengo tres enfermedades y un embarazo."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Un embarazo?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Ese lo estoy tomando con calma."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "También me salió que soy alérgico a los lunes."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Eso lo tenemos todos."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Hace ejercicio?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Sí. Abro la refri unas veinte veces al día."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y toma suficiente agua?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Claro. Con café y tres de azúcar."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Dígame dónde le duele."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Aquí, cuando hago así."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Entonces no haga así."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¿Y para eso estudió siete años?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Ocho. El último fue de paciencia."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿No me va a mandar una medicina?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Le mando caminar media hora todos los días."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¿Y eso en qué farmacia lo venden?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Nada de frituras, nada de gaseosas y nada de trasnochar."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Y así voy a vivir más años?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No sé. Pero se le van a hacer larguísimos."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "El aguinaldo",
+   "miniatura": "LO INVERTÍ",
+   "lugar": "a living room with a sofa, a television and an exercise bike covered with clothes",
+   "lugar_nombre": "Sala, viernes de pago",
+   "personajes": [
+    {
+     "nombre": "Karla",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Beto",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Beto, ¿y el aguinaldo?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Lo invertí, mi amor."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Qué maduro! ¿En qué?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "En salud. Compré una bicicleta estática."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Y dónde está?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Debajo de la ropa."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y la has usado?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Todos los días. Ahí cuelgo hasta las sábanas."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿Eso es una bicicleta? Yo pensé que era un perchero moderno."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Ese aguinaldo era para la escuela de los niños."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Por eso. Que se vayan en bicicleta."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¡Beto, es estática!"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Ah... con razón no avanzo."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "También invertí en tu felicidad."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Ay, ¿qué me compraste?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Una freidora de aire."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "¿Me regalaste un electrodoméstico?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Es que te vi cansada de la freidora vieja."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Beto, la freidora vieja la usas tú."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Por eso. Ahora vas a descansar de verme."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y quedó algo de plata?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Quedó un poquito, pero ya tiene dueño."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Quién?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "La cuota de la bicicleta. Son treinta y seis."
+    }
+   ],
+   "victima": 1,
+   "rie": -1
+  },
+  {
+   "titulo": "Cámara encendida",
+   "miniatura": "LA SEÑORA GRITONA",
+   "lugar": "a home office in a bedroom with a desk, a laptop and an unmade bed",
+   "lugar_nombre": "Reunión virtual, lunes",
+   "personajes": [
+    {
+     "nombre": "Jefa",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Julián",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Sofi",
+     "tipo": "nina"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Julián, enciende la cámara, por favor."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Se me dañó, jefa."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Te estoy viendo."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¡Qué tecnología!"
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Por qué tienes corbata y pijama de dinosaurios?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Porque el correo decía casual, pero solo de la cintura para abajo."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y ese perro que ladra?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Es de contabilidad."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Terminaste el informe?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Casi. Me falta el título."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y el resto?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "También me falta."
+    },
+    {
+     "quien": 2,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Papi! ¿Ya se fue la señora gritona?"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Mi amor! Ella habla de... una señora de la tele."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "No, la de los lunes."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Julián."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Jefa, los niños inventan cosas."
+    },
+    {
+     "quien": 2,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Papi dice que usted es como el café descafeinado."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Suave?"
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No. Amarga y no despierta a nadie."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Niña, ¿cómo te llamas?"
+    },
+    {
+     "quien": 2,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Sofi."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Sofi, ¿quieres trabajo? El de tu papá está libre."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "Cita a ciegas",
+   "miniatura": "ES MI ESPOSO",
+   "lugar": "a small romantic restaurant with candles, a red tablecloth and string lights",
+   "lugar_nombre": "Primera cita",
+   "personajes": [
+    {
+     "nombre": "Mariana",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Óscar",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Mesero",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "En la foto te veías más alto."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Es que la tomé acostado."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y el carro rojo que sale detrás?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Estaba parqueado. Me combinaba con la camisa."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y la casa con piscina?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Ah, esa la pinto yo los martes."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Tu perfil dice que eres empresario."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Vendo empanadas."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y eso es una empresa?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Una empresa de masas."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "También dice que viajas mucho."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Tres buses para llegar aquí."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Hay algo cierto en tu perfil?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Que busco algo serio."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Ah, bueno, eso me gusta."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Sí. Un préstamo."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Pedimos algo de tomar?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Para mí, un vaso con agua."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¡Qué bueno! Esa la invito yo."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Yo también tengo que confesarte algo."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Dime, no me asusto."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "En mi perfil puse que era soltera."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "El mesero es mi esposo."
+    },
+    {
+     "quien": 2,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "¿Les traigo la cuenta o la ambulancia?"
+    }
+   ],
+   "victima": 1,
+   "rie": 2
+  },
+  {
+   "titulo": "Desde el lunes",
+   "miniatura": "UNA VEZ EN 5 AÑOS",
+   "lugar": "a gym with a treadmill, dumbbells and a big mirror",
+   "lugar_nombre": "Gimnasio",
+   "personajes": [
+    {
+     "nombre": "Entrenador",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Chepe",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Cuál es tu objetivo, Chepe?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Verme bien en la playa."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Eso! ¿Cuándo vas?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Mañana."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Desde cuándo pagas el gimnasio?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Desde hace cinco años."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Y cuántas veces has venido?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Contando hoy... una."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Haces cardio?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Sí, cuando se me va el bus."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Duermes ocho horas?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Claro. Cuatro en la casa y cuatro en el trabajo."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y cuánto peso puedes levantar?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Lo que pese la bolsa, si trae pan."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Empecemos con veinte sentadillas."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿Se pueden pagar en cuotas?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Qué desayunaste?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Algo liviano. Tamal."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Uno?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Uno por uno."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Súbete a la caminadora."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y esa para dónde va?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Para ningún lado."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Ah, como mi trabajo."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Lo importante es la constancia."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Esa la tengo: todos los lunes empiezo."
+    }
+   ],
+   "victima": 0,
+   "rie": 1
+  },
+  {
+   "titulo": "Copió en el examen",
+   "miniatura": "LA MISMA EXCUSA",
+   "lugar": "a school classroom with a blackboard, small desks and children's drawings",
+   "lugar_nombre": "Escuela, reunión de padres",
+   "personajes": [
+    {
+     "nombre": "Maestra",
+     "tipo": "abuela"
+    },
+    {
+     "nombre": "Don Luis",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Mateo",
+     "tipo": "nino"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Don Luis, lo llamé porque Mateo copió en el examen."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y cómo sabe que copió?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "En la pregunta cinco, Valeria escribió: no sé."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y Mateo qué puso?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Yo tampoco."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Eso es pura coincidencia."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "En la seis puso: Valeria, quita la mano."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bueno, ¿y qué nota sacó?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Un treinta. Valeria sacó treinta y dos."
+    },
+    {
+     "quien": 2,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Eso me pasa por copiarle a una mala estudiante."
+    },
+    {
+     "quien": 1,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Mateo, ¿qué tienes que decir?"
+    },
+    {
+     "quien": 2,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Que Valeria no coopera."
+    },
+    {
+     "quien": 1,
+     "cara": "enojo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¡En esta familia no se copia!"
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Pero tú me dijiste que saliera igualito a ti."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y yo qué tengo que ver?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Don Luis, yo también fui su maestra."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Ay, niña Carmen, no me acordaba."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Y esa excusa ya me la había dado su papá."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Mi papá también copió?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "El mismo examen. Y la mamá de Valeria tampoco cooperaba."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "Solo el fin de semana",
+   "miniatura": "TRAJO LA REFRI",
+   "lugar": "a living room full of suitcases, boxes and a birdcage next to the door",
+   "lugar_nombre": "Llegó la suegra",
+   "personajes": [
+    {
+     "nombre": "Yerno",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Suegra",
+     "tipo": "abuela"
+    },
+    {
+     "nombre": "Tío Beto",
+     "tipo": "abuelo"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Suegra! ¿Cuántos días se queda?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Solo el fin de semana."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Trajo la refrigeradora."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y esas seis maletas?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Es la ropa. Los zapatos vienen en el camión."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Es que la de ustedes hace un ruido."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Y ese pájaro?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Él no se queda. Solo viene a supervisar."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Dónde puedo poner mi sillón?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Ahí está el mío, suegra."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Estaba. Ya lo saqué al patio."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Le hice arrocito, pruébelo."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Quién cocinó este arroz?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Yo, suegra."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Se nota. Está crudo por fuera."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y por dentro?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No me atreví."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Le hago un cafecito?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Mejor espero a mi hija."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Suegra, si yo la trato como a una reina!"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Por eso me traje a toda la corte."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Cómo que a toda?"
+    },
+    {
+     "quien": 2,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Buenas. ¿Cuál es mi cuarto?"
+    }
+   ],
+   "victima": 0,
+   "rie": 2
+  },
+  {
+   "titulo": "Tu mamá me configuró",
+   "miniatura": "¿A QUIÉN VAS A APAGAR?",
+   "lugar": "a messy bedroom with an unmade bed, clothes on a chair and a small lamp",
+   "lugar_nombre": "Lunes, 5:00 a. m.",
+   "personajes": [
+    {
+     "nombre": "Diego",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Tuani",
+     "tipo": "robot"
+    },
+    {
+     "nombre": "Mamá",
+     "tipo": "mujer"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Robot, pon una alarma a las cinco."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Para levantarse?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No. Para seguir durmiendo con más ganas."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Usted lleva doscientos días apagándola."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y tú quién eres? ¿Mi mamá?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No. Pero ella me configuró."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Qué tal está el clima?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Perfecto para buscar trabajo."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Cuántos pasos di ayer?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Once. Diez fueron hasta la refri."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y el otro?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Se devolvió por la salsa."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Pídeme una hamburguesa."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Hay arroz en la refri."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "No te pregunté."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "El arroz tampoco."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Borra esa foto donde salgo comiendo."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Se borrarán cuatro mil fotos. ¿Continuar?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Mejor deja una."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Sabes qué? Te voy a apagar."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Llamando a mamá."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡No, no, no! ¡Cuelga!"
+    },
+    {
+     "quien": 2,
+     "cara": "enojo",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "¿A quién dices que vas a apagar?"
+    }
+   ],
+   "victima": 0,
+   "rie": -1
+  },
+  {
+   "titulo": "Cinco minutos y salimos",
+   "miniatura": "¿YA CASI?",
+   "lugar": "a couple's bedroom with a big wardrobe, a mirror and a pile of clothes on the bed",
+   "lugar_nombre": "Dormitorio, 7:00 p. m.",
+   "personajes": [
+    {
+     "nombre": "Laura",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Memo",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Amor, la fiesta es a las siete."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Ya casi. Cinco minutos."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "¿Cinco de reloj o cinco tuyos?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "No me presiones, que me atraso."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y qué te falta?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Bañarme, peinarme y escoger la ropa."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "O sea, te falta todo."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Todo no. Ya escogí los aretes."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Llevo una hora sentado en este sillón."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "¿Y en una hora no se te ocurrió planchar esa camisa?"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Qué tiene la camisa?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Nada. Si fuéramos a pescar, está perfecta."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Está bien, me cambio. Dos minutos."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Listo, mi amor. Ya estoy."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Cómo que ya estás?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Te dije que cinco minutos."
+    },
+    {
+     "quien": 1,
+     "cara": "enojo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Pero ahora no encuentro el otro zapato!"
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Siempre es lo mismo contigo."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿Conmigo?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Le voy a decir a mi mamá que llegamos tarde por tu culpa."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Y a qué hora empezaba de verdad?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "A las nueve."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Me dijiste a las siete!"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Claro. Por eso vamos a llegar a las diez."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "El grupo de la familia",
+   "miniatura": "ME SALÍ DEL GRUPO",
+   "lugar": "a cosy living room with a sofa, family photos on the wall and a small table with coffee cups",
+   "lugar_nombre": "Sala, domingo",
+   "personajes": [
+    {
+     "nombre": "Tía Nena",
+     "tipo": "abuela"
+    },
+    {
+     "nombre": "Dani",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Dani, ¿por qué te saliste del grupo de la familia?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "No me salí, tía. Lo silencié."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¡Silenciaste a tu abuela!"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Tía, son ochenta mensajes antes de las seis de la mañana."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Es que ahí damos los buenos días."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "¿Con una foto de un gatito rezando?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Ese lo hice yo."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Y después está el tío Beto con sus cadenas."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Yo por no reenviar una, me quedé sin luz."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Tía, a usted le cortaron la luz por no pagar."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Porque la plata me iba a llegar si la reenviaba."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y el audio de siete minutos?"
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Ya lo oíste?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Tía, son seis minutos de licuadora."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Es que estaba haciendo un batido. ¡El mensaje va al final!"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y qué decía al final?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Que te llamara."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿Y por qué no me llamó?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Porque se me gastaron los minutos en el audio."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "caidos",
+     "golpe": false,
+     "texto": "Está bien, tía. Vuelvo a activar el grupo."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Qué dicha, porque ayer votamos."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Votaron qué?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Que la cena de Navidad es en tu casa."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "El perro no puede subir al sillón",
+   "miniatura": "REGLAS CLARAS",
+   "lugar": "a living room with a new beige sofa, a dog bed in the corner and a floor lamp",
+   "lugar_nombre": "El sillón nuevo",
+   "personajes": [
+    {
+     "nombre": "Papá",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Vale",
+     "tipo": "nina"
+    },
+    {
+     "nombre": "Mamá",
+     "tipo": "mujer"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Que quede claro: el perro no sube al sillón nuevo."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Papá, dijiste que no íbamos a tener perro."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Y por eso está de visita."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Lleva tres años de visita."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Duerme afuera y punto."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "¿Afuera de tu lado de la cama?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Anoche hacía frío."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Hacía frío y le pusiste tu cobija."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Era la vieja."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Era la que te tejió mi mamá."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Bueno, pero yo aquí pongo reglas."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Papá, le estás hablando y tiene tu almohada."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Me la pidió con los ojos."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y el pollo que sobró?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Se perdió."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "El perro dice que se perdió en su plato."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¡Ese perro no va a mandar en esta casa!"
+    },
+    {
+     "quien": 2,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Entonces dile que se baje del sillón."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bájate."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Por favor."
+    },
+    {
+     "quien": 1,
+     "cara": "risa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Papá, te está viendo feo."
+    },
+    {
+     "quien": 0,
+     "cara": "triste",
+     "gesto": "caidos",
+     "golpe": false,
+     "texto": "Está bien, quédate, pero cinco minutos."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y tú dónde te vas a sentar?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "En el suelo. Es bueno para la espalda."
+    }
+   ],
+   "victima": 0,
+   "rie": 2
+  },
+  {
+   "titulo": "El que sabe armar muebles",
+   "miniatura": "SOBRARON PIEZAS",
+   "lugar": "a living room with a half-built wooden bookshelf, scattered screws, tools and a cardboard box",
+   "lugar_nombre": "Sábado, armando el mueble",
+   "personajes": [
+    {
+     "nombre": "Raúl",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Caro",
+     "tipo": "mujer"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Ya leíste las instrucciones?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Las instrucciones son para gente que no sabe."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y tú sabes?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Mi abuelo era carpintero."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Tu abuelo vendía seguros."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "De carpintería."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Por qué esa puerta abre para adentro?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Es moderno."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Raúl, es un librero. No lleva puerta."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Entonces eso es la repisa."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y esta bolsa de tornillos?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Esos son de regalo."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Diecinueve tornillos de regalo?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Es una marca muy generosa."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Aguantará los libros?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Aguanta lo que le pongas."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Pon uno."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿De cuántas páginas?"
+    },
+    {
+     "quien": 1,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Raúl."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Mejor empezamos con una revista."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Se está moviendo!"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "¡Es que lo estás viendo muy fuerte!"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y ahora qué hacemos?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Fácil. Lo pegamos a la pared con el sofá."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y para qué lo queríamos?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Para que se vea ordenado."
+    }
+   ],
+   "victima": 0,
+   "rie": 1
+  },
+  {
+   "titulo": "La dieta empieza hoy",
+   "miniatura": "UN CAFÉ SIN NADA",
+   "lugar": "a small bakery with a glass counter full of bread and cakes, a chalkboard and hanging lamps",
+   "lugar_nombre": "Panadería",
+   "personajes": [
+    {
+     "nombre": "Yola",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Panadero",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Buenas. Un café, por favor. Sin nada, que estoy a dieta."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¡Qué bien! ¿Desde cuándo?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Desde que entré."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Aquí tiene. ¿Algo más?"
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Ese pan de qué es?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "De queso, recién salido."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Deme uno, pero solo para olerlo."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Olerlo cuesta igual que comérselo."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Entonces me lo como, para no botar la plata."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y el café lo quiere con azúcar?"
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¡No! ¿No ve que estoy cuidándome?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Perdón."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Mejor póngale leche condensada."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Señora, eso es azúcar."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Es leche. La leche es calcio."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y ese pedazo de queque que está viendo?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Es para mi hermana."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Se lo envuelvo?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "No, ella come aquí."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Y dónde está su hermana?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Viene atrasada. Voy adelantando por ella."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Le traigo la cuenta?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Sí. ¿Y cuánto se rebaja?"
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿En la cuenta?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "No, en la dieta. Ya llevo una hora."
+    }
+   ],
+   "victima": 0,
+   "rie": 1
+  },
+  {
+   "titulo": "Se fue la señal",
+   "miniatura": "¿ME OYES?",
+   "lugar": "a balcony with plants, a folding chair and rooftops in the background",
+   "lugar_nombre": "Buscando señal",
+   "personajes": [
+    {
+     "nombre": "Nico",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Mamá",
+     "tipo": "mujer"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¡Mami! ¿Me oye?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Te oigo, pero no te veo."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Es que esto es una llamada normal."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Con razón saliste tan oscuro."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Mami, quite el dedo de la bocina."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Y cuál es la bocina?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Por donde me oye."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Yo te oigo por la oreja."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Le llamo para avisarle que voy a almorzar."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Ya comiste?"
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "No, mami. Por eso voy a almorzar."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Y vienes solo?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Voy con mi novia."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿La de la otra vez?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Mami, ella está oyendo."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Ah, qué dicha. Dile que es más linda que la otra."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Mami!"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Qué? ¿No era un cumplido?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Mejor hablamos cuando llegue."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "¿Y a qué hora llegas?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "En diez minutos."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "¿Diez de los tuyos? Entonces pongo el arroz a las cinco."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Bueno, mami, cuelgue."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Cuelga tú."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "telefono",
+     "golpe": false,
+     "texto": "Ya colgué."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "telefono",
+     "golpe": true,
+     "texto": "Mentiroso. Todavía te estoy oyendo."
+    }
+   ],
+   "victima": 0,
+   "rie": 1
+  },
+  {
+   "titulo": "El recibo de la luz",
+   "miniatura": "¿QUIÉN FUE?",
+   "lugar": "a family dining room with a table, a ceiling lamp, a fan and a television on in the background",
+   "lugar_nombre": "Llegó el recibo",
+   "personajes": [
+    {
+     "nombre": "Papá",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Sofi",
+     "tipo": "nina"
+    },
+    {
+     "nombre": "Abuelo",
+     "tipo": "abuelo"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Quién dejó prendida la luz del baño?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Yo no, papá."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¡Miren este recibo! Aquí hay gente que desayuna electricidad."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Yo desayuno pan."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Desde hoy, el que sale apaga."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Papá, está hablando con la refri abierta."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Estoy pensando."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Lleva diez minutos pensando."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Es que se piensa mejor fresco."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y quién dejó el televisor prendido?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Ese lo estoy viendo."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Está en la sala. Usted está en la cocina."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Lo estoy oyendo."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Y el ventilador del cuarto?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Ese cuida la casa."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¿Cuida la casa?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Los ladrones oyen ruido y se van."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "En mis tiempos vivíamos con una candela."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Eso! Aprenda, hija."
+    },
+    {
+     "quien": 2,
+     "cara": "risa",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Y una noche quemamos la cocina."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bueno, basta. Voy a apagar todo."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Papá, no se ve nada!"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Perfecto. Así se ahorra."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y ahora qué hacemos?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Préstenme un celular, que no encuentro la puerta."
+    }
+   ],
+   "victima": 0,
+   "rie": 2
+  },
+  {
+   "titulo": "La entrevista de trabajo",
+   "miniatura": "MI MAYOR DEFECTO",
+   "lugar": "a modern office with a desk, two chairs, a plant and a big window",
+   "lugar_nombre": "Entrevista de trabajo",
+   "personajes": [
+    {
+     "nombre": "Licenciada",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Wálter",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Buenos días. Cuénteme, ¿por qué quiere trabajar aquí?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Porque me queda cerca de la casa."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "¿Y algo más profesional?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Me queda profesionalmente cerca."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Cuál es su mayor virtud?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "La puntualidad."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Llegó cuarenta minutos tarde."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Pero llegué exacto. Cuarenta en punto."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Y su mayor defecto?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "La sinceridad."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Eso no me parece un defecto."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "A mí no me importa lo que le parezca."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿Perdón?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Ve? Ahí está el defecto."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Aquí dice que habla tres idiomas."
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Español, rápido y con la boca llena."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Sabe trabajar bajo presión, me imagino."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Claro. Mi suegra vive con nosotros."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Por qué dejó su último trabajo?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Ellos cambiaron de local."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y por qué no se fue con ellos?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "No me dijeron para dónde."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Muy bien. Nosotros lo llamamos."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Para decirme que sí?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Para saber cómo consiguió esta dirección."
+    }
+   ],
+   "victima": 0,
+   "rie": 1
+  },
+  {
+   "titulo": "El cumpleaños sorpresa",
+   "miniatura": "¡SORPRESA!",
+   "lugar": "a living room decorated with balloons, a cake on a table and paper garlands",
+   "lugar_nombre": "Fiesta sorpresa",
+   "personajes": [
+    {
+     "nombre": "Gaby",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Rolo",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Don Tito",
+     "tipo": "abuelo"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Todos escondidos. Pablo llega en cinco minutos."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Pablo? ¿No era para Paula?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Rolo, ¿a quién le escribiste el queque?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Tranquila. Dice «Felicidades, Pau»."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bueno, sirve para los dos."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Quién cumple años?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Pablo, don Tito. Agáchese."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Si me agacho, me levanto el jueves."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Apago la luz?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Sí, y nadie hable."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "¿Y el queque de qué es?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Don Tito!"
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Es que si es de piña, no me escondo."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Viene alguien. ¡Ahí viene!"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Sorpresa!"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Es el muchacho de la pizza."
+    },
+    {
+     "quien": 2,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Que pase. Él sí trajo algo."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Y Pablo? Lo voy a llamar."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Qué te dijo?"
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Que está en la casa de él."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y por qué no viene?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Porque nadie lo invitó."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Normal. Era sorpresa."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Y ahora qué hacemos con el queque?"
+    },
+    {
+     "quien": 2,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Yo cumplo en agosto. Prendan las candelas."
+    }
+   ],
+   "victima": 0,
+   "rie": 1
+  },
+  {
+   "titulo": "El vecino que pide prestado",
+   "miniatura": "SOLO UN POQUITO",
+   "lugar": "the front door of a house with a mat, a potted plant and a small porch",
+   "lugar_nombre": "La puerta de la casa",
+   "personajes": [
+    {
+     "nombre": "Lucho",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Doña Ana",
+     "tipo": "mujer"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Vecina, qué pena. ¿Me regala un poquito de azúcar?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Claro, Lucho. ¿Cuánto necesita?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Lo que quepa en esta olla."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¡Ahí cabe un niño!"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Es que somos bastantes."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Bueno. ¿Algo más?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Dos huevos. Y harina, si le sobra."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "¿Está haciendo un queque?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Adivinó! ¿Tiene molde?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Aquí está el molde."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Y ya que estamos, ¿me presta el horno?"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Y el suyo?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Se lo presté a otro vecino."
+    },
+    {
+     "quien": 1,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Lucho, ¿y mi escalera, que se llevó en marzo?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bien, gracias. Le manda saludos."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "¿Y mi taladro?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Con la escalera. No quise separarlos."
+    },
+    {
+     "quien": 1,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Usted qué ha comprado este año?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Confianza, vecina. Mucha confianza."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Está bien, haga el queque aquí."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Qué linda. ¿Y usted cumple años hoy, verdad?"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Sí! ¿Es para mí?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Claro. Por eso quería que quedara rico."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Ay, Lucho, qué detalle."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Son ocho mil. Se lo dejo a precio de vecino."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "El GPS se rindió",
+   "miniatura": "RECALCULANDO",
+   "lugar": "inside a parked family car with the dashboard, two front seats and a road through the windows",
+   "lugar_nombre": "En el carro",
+   "personajes": [
+    {
+     "nombre": "Hugo",
+     "tipo": "hombre"
+    },
+    {
+     "nombre": "Marta",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Guía",
+     "tipo": "robot"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "caidos",
+     "golpe": false,
+     "texto": "En cien metros, gire a la derecha."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Esa cosa no sabe. Yo conozco un atajo."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "El último atajo nos llevó a una boda."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Y comimos muy bien."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "caidos",
+     "golpe": false,
+     "texto": "Recalculando."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Hugo, dice que es para el otro lado."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "¿A quién le vas a creer, a un satélite o a tu esposo?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Quieres que te conteste?"
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Yo también quiero oír eso."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¿Me contestó?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Pregúntale a ese señor de la esquina."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Un hombre no pregunta. Un hombre se ubica."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Llevamos tres vueltas al mismo árbol."
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Son árboles parecidos."
+    },
+    {
+     "quien": 2,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "El árbol ya los saludó."
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Me cae bien este aparato."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¡Yo sé perfectamente dónde estamos!"
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Dónde?"
+    },
+    {
+     "quien": 0,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Adentro del carro."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "caidos",
+     "golpe": false,
+     "texto": "Ha llegado a su destino."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Ven? ¡Se los dije! ¡El atajo sirvió!"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Hugo, esta es nuestra casa."
+    },
+    {
+     "quien": 2,
+     "cara": "triste",
+     "gesto": "caidos",
+     "golpe": true,
+     "texto": "Yo los traje. Descansen. Mañana lo intentamos otra vez."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Entonces ya estamos cerca."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Sí, Hugo. Más cerca, imposible."
+    }
+   ],
+   "victima": 0,
+   "rie": 2
+  },
+  {
+   "titulo": "Los uniformes nuevos",
+   "miniatura": "LE QUEDA GRANDE",
+   "lugar": "a clothing store with racks of school uniforms, a mirror and a small bench",
+   "lugar_nombre": "Comprando el uniforme",
+   "personajes": [
+    {
+     "nombre": "Mamá",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Tomás",
+     "tipo": "nino"
+    },
+    {
+     "nombre": "Vendedora",
+     "tipo": "mujer"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Buenas, un uniforme para el niño."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Qué talla usa?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Yo soy talla ocho."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Deme la catorce."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Mami, tengo siete años!"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Para que te dure."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "¿Hasta cuándo? ¿Hasta que me case?"
+    },
+    {
+     "quien": 2,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Póntelo, a ver cómo te queda."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Mami, no me veo las manos."
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Mejor. Así no pierdes los lápices."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "Señora, caben dos niños ahí."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Sí? Entonces el otro día metemos a tu primo."
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Y los zapatos?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Tres tallas más. Se rellenan con papel."
+    },
+    {
+     "quien": 1,
+     "cara": "triste",
+     "gesto": "caidos",
+     "golpe": true,
+     "texto": "Voy a caminar como un payaso."
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Vas a caminar con futuro."
+    },
+    {
+     "quien": 2,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Le ajusto el ruedo del pantalón?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¡No lo corte! Se dobla."
+    },
+    {
+     "quien": 2,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Cuántas veces?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": true,
+     "texto": "Una por cada año que le falta."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Mami, ¿y mi hermano mayor?"
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "A él no le compro. Ya tiene."
+    },
+    {
+     "quien": 1,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "¿Cuál tiene?"
+    },
+    {
+     "quien": 0,
+     "cara": "feliz",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "El que era de tu papá."
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¿Y a mi papá todavía le quedaba?"
+    },
+    {
+     "quien": 0,
+     "cara": "orgullo",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "No. A él apenas le estaba quedando bien."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  },
+  {
+   "titulo": "El doctor de las plantas",
+   "miniatura": "ELLA TE OYE",
+   "lugar": "an apartment corner full of potted plants, some of them drooping, by a sunny window",
+   "lugar_nombre": "La esquina de las plantas",
+   "personajes": [
+    {
+     "nombre": "Vivi",
+     "tipo": "mujer"
+    },
+    {
+     "nombre": "Checo",
+     "tipo": "hombre"
+    }
+   ],
+   "lineas": [
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "¡Checo! ¿Qué le hiciste a Margarita?"
+    },
+    {
+     "quien": 1,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿Quién es Margarita?"
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "¡La planta! Te la dejé cinco días."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Yo la cuidé. Le puse agua."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Cuánta?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Toda la que le tocaba en el mes, de una vez."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "¡La ahogaste!"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "También le puse música."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Bueno, eso les gusta. ¿Qué música?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": true,
+     "texto": "Las noticias."
+    },
+    {
+     "quien": 0,
+     "cara": "triste",
+     "gesto": "caidos",
+     "golpe": false,
+     "texto": "Con razón está triste."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": false,
+     "texto": "Y le hablé bonito, como me dijiste."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "¿Qué le dijiste?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "abiertos",
+     "golpe": true,
+     "texto": "Que si se moría, me dejabas."
+    },
+    {
+     "quien": 0,
+     "cara": "enojo",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y las otras seis?"
+    },
+    {
+     "quien": 1,
+     "cara": "feliz",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Esas están perfectas. Ni una hoja seca."
+    },
+    {
+     "quien": 0,
+     "cara": "sospecha",
+     "gesto": "senala",
+     "golpe": false,
+     "texto": "Checo, esas son de plástico."
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "cara",
+     "golpe": true,
+     "texto": "Por eso no se quejaban."
+    },
+    {
+     "quien": 0,
+     "cara": "sorpresa",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "¿También las regaste?"
+    },
+    {
+     "quien": 1,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Todos los días. Hay que tratarlas igual."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cruzados",
+     "golpe": false,
+     "texto": "¿Y ese charco en la alfombra?"
+    },
+    {
+     "quien": 1,
+     "cara": "incomodo",
+     "gesto": "abiertos",
+     "golpe": false,
+     "texto": "Ese es de Margarita. Se emocionó."
+    },
+    {
+     "quien": 0,
+     "cara": "normal",
+     "gesto": "cadera",
+     "golpe": false,
+     "texto": "Voy a comprar otra. ¿Tú qué me recomiendas?"
+    },
+    {
+     "quien": 1,
+     "cara": "orgullo",
+     "gesto": "senala",
+     "golpe": true,
+     "texto": "Un cactus. Y que lo cuide tu mamá."
+    }
+   ],
+   "victima": 1,
+   "rie": 0
+  }
+ ],
+ "semillas": [
+  {
+   "situacion": "una mamá que llama a gritos a su hijo para que le alcance el control que tiene al lado",
+   "personajes": "mamá e hijo",
+   "regla": "la distancia absurda de cada favor",
+   "remate": "el favor más grande resulta ser una tontería que ya tenía en la mano"
+  },
+  {
+   "situacion": "un señor que pelea con la voz del GPS como si fuera su esposa",
+   "personajes": "esposo, esposa, robot",
+   "regla": "el GPS y la esposa se ponen de acuerdo contra él",
+   "remate": "llegan a la casa de la suegra"
+  },
+  {
+   "situacion": "una familia que intenta tomarse una foto sin que nadie salga mal",
+   "personajes": "papá, mamá, niña",
+   "regla": "cada intento arruina otra cosa",
+   "remate": "la única foto buena la tomó el ladrón que se llevó la cámara"
+  },
+  {
+   "situacion": "un niño que negocia con su papá la hora de dormir como un abogado",
+   "personajes": "papá, niño",
+   "regla": "usa las frases del papá en su contra",
+   "remate": "el que se queda dormido es el papá"
+  },
+  {
+   "situacion": "dos vecinos que compiten por quién tiene la fiesta más ruidosa",
+   "personajes": "dos vecinos y una abuela",
+   "regla": "cada uno sube la apuesta",
+   "remate": "la abuela gana con un solo parlante"
+  },
+  {
+   "situacion": "una abuela que descubre las videollamadas y se arregla solo medio cuerpo",
+   "personajes": "abuela, nieto",
+   "regla": "lo que se ve y lo que no se ve",
+   "remate": "se levanta sin apagar la cámara"
+  },
+  {
+   "situacion": "un empleado que ensaya cómo pedir aumento y todo sale al revés",
+   "personajes": "empleado, jefa",
+   "regla": "cada argumento le baja el sueldo",
+   "remate": "termina él agradeciendo pagar por trabajar"
+  },
+  {
+   "situacion": "una pareja que intenta decidir qué cenar",
+   "personajes": "esposa, esposo",
+   "regla": "\"lo que sea\" nunca es lo que sea",
+   "remate": "terminan cenando galletas de pie frente a la refri"
+  },
+  {
+   "situacion": "un paciente que le tiene pánico a la aguja y negocia con la doctora",
+   "personajes": "doctora, hombre, niña",
+   "regla": "la niña es más valiente que él",
+   "remate": "la inyección era para la niña"
+  },
+  {
+   "situacion": "un turista perdido que pide indicaciones y recibe referencias imposibles",
+   "personajes": "turista, señora",
+   "regla": "\"donde estaba el árbol de higuerón que botaron\"",
+   "remate": "llega al mismo lugar y ella lo saluda como si fuera otro"
+  },
+  {
+   "situacion": "un hombre que quiere devolver un regalo sin tiquete",
+   "personajes": "cliente, vendedora",
+   "regla": "cada excusa lo hunde más",
+   "remate": "la que se lo regaló trabaja ahí"
+  },
+  {
+   "situacion": "una niña que vende limonada con precios de aeropuerto",
+   "personajes": "niña, papá, abuelo",
+   "regla": "cobra por todo, hasta por mirar",
+   "remate": "el papá termina debiéndole"
+  },
+  {
+   "situacion": "un muchacho que finge estar enfermo para no ir a trabajar y lo encuentra el jefe en la playa",
+   "personajes": "muchacho, jefa",
+   "regla": "los dos se inventan la misma excusa",
+   "remate": "los dos estaban \"enfermos\""
+  },
+  {
+   "situacion": "un señor que no entiende el autoservicio del supermercado",
+   "personajes": "señor, robot",
+   "regla": "la máquina lo trata con demasiada confianza",
+   "remate": "la máquina llama al gerente, y el gerente es otra máquina"
+  },
+  {
+   "situacion": "el grupo de WhatsApp de la familia llevado a la sala de la casa",
+   "personajes": "tía, sobrino, abuelo",
+   "regla": "cada quien manda cadenas en persona",
+   "remate": "alguien \"se sale del grupo\" saliendo por la puerta"
+  },
+  {
+   "situacion": "un papá que arma un mueble sin leer las instrucciones",
+   "personajes": "papá, mamá, niño",
+   "regla": "sobran cada vez más piezas",
+   "remate": "el mueble era una cuna y ya la niña tiene quince años"
+  },
+  {
+   "situacion": "una mujer que ensaya cómo terminar con su novio y él cree que le va a proponer matrimonio",
+   "personajes": "mujer, hombre",
+   "regla": "cada frase se entiende al revés",
+   "remate": "él ya había comprado el anillo a cuotas y se lo cobra"
+  },
+  {
+   "situacion": "un estudiante que explica por qué no trajo la tarea con una historia cada vez más épica",
+   "personajes": "niño, maestra",
+   "regla": "la historia crece con dragones y burocracia",
+   "remate": "la tarea era traer una excusa creativa y saca diez"
+  },
+  {
+   "situacion": "dos amigos que juran que esta vez sí van a ahorrar",
+   "personajes": "dos amigos",
+   "regla": "cada idea de ahorro cuesta más que gastar",
+   "remate": "se compran una alcancía carísima"
+  },
+  {
+   "situacion": "una abuela que da consejos de amor basados en la telenovela",
+   "personajes": "abuela, nieta",
+   "regla": "confunde la vida real con el capítulo de ayer",
+   "remate": "la nieta termina enamorada del galán y la abuela se pone celosa"
+  },
+  {
+   "situacion": "un señor que va a renovar la licencia y no ve ni el cartel",
+   "personajes": "señor, funcionaria",
+   "regla": "todo lo adivina",
+   "remate": "saluda a la planta creyendo que es la funcionaria"
+  },
+  {
+   "situacion": "un hijo que le explica a su papá qué es un \"influencer\"",
+   "personajes": "hijo, papá",
+   "regla": "el papá compara con oficios de verdad",
+   "remate": "el papá sube un video regañándolo y se hace viral"
+  },
+  {
+   "situacion": "la fila del banco donde todos \"solo tienen una pregunta\"",
+   "personajes": "señora, muchacho, guarda",
+   "regla": "cada uno se cuela con más arte",
+   "remate": "el guarda también solo tenía una pregunta"
+  },
+  {
+   "situacion": "una pareja que aprende a manejar juntos",
+   "personajes": "esposo, esposa",
+   "regla": "los nervios del copiloto",
+   "remate": "el carro nunca estuvo encendido"
+  },
+  {
+   "situacion": "un perro que habla y nadie le hace caso porque pide lo de siempre",
+   "personajes": "hombre, robot",
+   "regla": "lo increíble se vuelve rutina",
+   "remate": "lo único que les importa es que ensucia"
+  },
+  {
+   "situacion": "un papá que intenta usar palabras de jóvenes frente a los amigos de su hija",
+   "personajes": "papá, hija",
+   "regla": "cada palabra está vencida",
+   "remate": "los amigos quieren que el papá se quede y ella se vaya"
+  },
+  {
+   "situacion": "un cliente que pide un café sencillo en una cafetería moderna",
+   "personajes": "señor, barista",
+   "regla": "cada pregunta complica el pedido",
+   "remate": "le sirven agua caliente y le encanta"
+  },
+  {
+   "situacion": "una casa donde se va la luz y la familia tiene que conversar",
+   "personajes": "papá, mamá, niña",
+   "regla": "descubren cosas que no sabían unos de otros",
+   "remate": "vuelve la luz y nadie pregunta más"
+  },
+  {
+   "situacion": "dos hermanos que se reparten el último pedazo de pizza con reglas de tribunal",
+   "personajes": "hermano, hermana, abuela",
+   "regla": "cada regla favorece al que la inventa",
+   "remate": "la abuela se la comió hace rato"
+  },
+  {
+   "situacion": "un vendedor de seguros que asusta tanto que nadie le abre",
+   "personajes": "vendedor, señora",
+   "regla": "cada desgracia que nombra ya le pasó a ella",
+   "remate": "ella le vende un seguro a él"
+  },
+  {
+   "situacion": "un hombre que va a la barbería y sale con el corte de otro",
+   "personajes": "cliente, barbero",
+   "regla": "la foto que enseñó era de un perro",
+   "remate": "el perro sale con su corte"
+  },
+  {
+   "situacion": "una mamá que revisa la mochila después de vacaciones",
+   "personajes": "mamá, niño",
+   "regla": "cada cosa que saca tiene vida propia",
+   "remate": "adentro estaba el almuerzo del año pasado, y saluda"
+  },
+  {
+   "situacion": "una entrevista de trabajo donde el candidato es demasiado honesto",
+   "personajes": "jefa, candidato",
+   "regla": "cada defecto lo dice con orgullo",
+   "remate": "lo contratan porque los otros mintieron peor"
+  },
+  {
+   "situacion": "un señor que se quiere hacer un tatuaje y le teme a todo",
+   "personajes": "señor, tatuadora",
+   "regla": "va reduciendo el tamaño del dibujo",
+   "remate": "termina con un punto, y le pide que se lo borre"
+  },
+  {
+   "situacion": "la reunión de vecinos para poner una lámpara",
+   "personajes": "vecina, vecino, abuelo",
+   "regla": "una lámpara se convierte en una guerra de años",
+   "remate": "la lámpara ya estaba, solo había que encenderla"
+  },
+  {
+   "situacion": "un niño que le pide un perro a sus papás presentando un plan de negocios",
+   "personajes": "niño, papá, mamá",
+   "regla": "los números le dan mejor que a ellos",
+   "remate": "lo contratan para manejar los gastos de la casa"
+  },
+  {
+   "situacion": "una señora que llama a soporte técnico porque la computadora \"la mira feo\"",
+   "personajes": "señora, robot",
+   "regla": "cada solución crea otro problema",
+   "remate": "la computadora era el microondas"
+  },
+  {
+   "situacion": "un hombre que intenta escapar de una visita larga",
+   "personajes": "visita, dueño de casa",
+   "regla": "todas las indirectas fallan",
+   "remate": "el que se tiene que ir era el dueño: estaba en la casa equivocada"
+  },
+  {
+   "situacion": "una pareja en la primera noche de su casa nueva oyendo ruidos",
+   "personajes": "esposo, esposa, abuela",
+   "regla": "cada ruido tiene una explicación peor",
+   "remate": "la suegra ya se había mudado"
+  },
+  {
+   "situacion": "un cajero que tiene que cobrar una bolsa de 1 colón",
+   "personajes": "cajera, señor",
+   "regla": "el principio vale más que el dinero",
+   "remate": "gasta mil en gasolina para ir por su propia bolsa"
+  }
+ ]
+}

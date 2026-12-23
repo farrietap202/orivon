@@ -27,14 +27,14 @@ fn status(db: &orivon_core::db::DbPool, id: &str) -> (String, String, i64) {
 fn config_roundtrip_normalizes_values() {
     let (_d, db) = setup();
     let mut cfg = publisher::get_config(&db);
-    assert_eq!(cfg.approval_mode, "owner", "posts must wait for the owner by default");
+    assert_eq!(cfg.approval_mode, "auto", "the company publishes on its own by default");
     assert_eq!(cfg.platforms.len(), 4);
     cfg.approval_mode = "yolo".into();
     cfg.tiktok_mode = "weird".into();
     cfg.platforms[0].hours = vec![30, 9, 9];
     cfg.default_hashtags = vec!["#Ciencia".into(), " ".into()];
     let saved = publisher::set_config(&db, &cfg, "test").unwrap();
-    assert_eq!(saved.approval_mode, "owner");
+    assert_eq!(saved.approval_mode, "owner", "an unknown mode falls back to the careful one");
     assert_eq!(saved.tiktok_mode, "inbox");
     assert_eq!(saved.platforms[0].hours, vec![9]);
     assert_eq!(saved.default_hashtags, vec!["Ciencia".to_string()]);

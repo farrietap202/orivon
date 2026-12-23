@@ -31,7 +31,7 @@ fn builtins() -> [(&'static str, &'static [(&'static str, &'static str)]); 2] {
     [(BUILTIN_ID, &BUILTIN_FILES), (SKETCH_ID, &SKETCH_FILES)]
 }
 
-const SKETCH_FILES: [(&str, &str); 8] = [
+const SKETCH_FILES: [(&str, &str); 9] = [
     ("SKILL.md", include_str!("../skills/biblia-sketches/SKILL.md")),
     ("PROMPT_SISTEMA.md", include_str!("../skills/biblia-sketches/PROMPT_SISTEMA.md")),
     ("README.md", include_str!("../skills/biblia-sketches/README.md")),
@@ -40,6 +40,7 @@ const SKETCH_FILES: [(&str, &str); 8] = [
     ("references/plantillas.md", include_str!("../skills/biblia-sketches/references/plantillas.md")),
     ("scripts/metricas_sketch.py", include_str!("../skills/biblia-sketches/scripts/metricas_sketch.py")),
     ("scripts/guion_turnos.json", include_str!("../skills/biblia-sketches/scripts/guion_turnos.json")),
+    ("assets/banco.json", include_str!("../skills/biblia-sketches/assets/banco.json")),
 ];
 
 /// The tech/explainer bible.
@@ -639,10 +640,20 @@ pub fn next_in_turn(db: &DbPool) -> Option<String> {
         .map(|(id, _, _)| id)
 }
 
+/// The calendar already decided which skill makes the next episode.
+static CHOSEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn choose_next(id: &str) {
+    *CHOSEN.lock().unwrap() = Some(id.to_string()).filter(|s| !s.is_empty());
+}
+
 /// Decides the skill of the next episode and puts it in charge.
 pub fn begin_turn(db: &DbPool) -> Option<ActiveSkill> {
     end_turn();
-    if mode(db) == "rotate" {
+    let chosen = CHOSEN.lock().unwrap().take();
+    if let Some(id) = chosen.filter(|id| get(db, id).map(|s| s.enabled).unwrap_or(false)) {
+        take_turn(&id);
+    } else if mode(db) == "rotate" {
         if let Some(id) = next_in_turn(db) {
             take_turn(&id);
         }
@@ -754,7 +765,7 @@ fn targets_summary(t: &Value) -> String {
 /// to commenters automatically).
 pub const ORIVON_NOTES: &str = "ADAPTACIÓN A ORIVON (obligatoria): todo lo que va en VOZ se locuta con voz sintética, así que nunca escribas \
 [DATO: …], corchetes, emojis ni acotaciones en la VOZ; si no tienes una cifra verificable, no la uses. Orivon no envía archivos a quien comenta: \
-si el CTA es «Comenta [PALABRA]…», promete algo que el canal sí publica (la parte 2, el siguiente video) o pide una opinión. La firma del canal es @vortica.";
+si el CTA es «Comenta [PALABRA]…», promete algo que el canal sí publica (la parte 2, el siguiente video) o pide una opinión. La firma del canal se añade sola: no la escribas.";
 
 /// The part of the skill an auditor judges with: script and subtitle rules, never its palette (each
 /// episode has its own art direction).

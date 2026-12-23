@@ -356,7 +356,7 @@
     {
      "auditor": "visual",
      "findings": [
-      "La paleta de colores es muy similar a la referencia #3 (azul oscuro y acentos cálidos), pero falta el contraste vibrante del cian neón (#00ffff) que define el estilo 'Vórtica' en las referencias. El fondo azul es correcto, pero los elementos interactivos (tarjetas, botones) carecen de ese brillo neón característico.",
+      "La paleta de colores es muy similar a la referencia #3 (azul oscuro y acentos cálidos), pero falta el contraste vibrante del cian neón (#00ffff) que define el estilo 'Tuanimados' en las referencias. El fondo azul es correcto, pero los elementos interactivos (tarjetas, botones) carecen de ese brillo neón característico.",
       "La tipografía de los subtítulos principales ('CIENTÍFICO DETRÁS DE:', 'TOP 5...') es correcta (sans-serif bold), pero el texto dentro de las tarjetas de la lista (ej. 'Edición automática') usa una fuente más fina y menos legible que la exigida en las referencias para lectura rápida.",
       "El personaje del robot tiene un diseño plano que se alinea con la referencia #1, pero le falta la estética 'pixel art' o los trazos definidos de la referencia #5. Su apariencia es demasiado suave y carece de la personalidad visual distintiva (como el halo o las expresiones exageradas) que hacen a los videos de referencia memorables.",
       "La animación del texto en la tarjeta de 'Energía computacional' hacia 'Horas ahorradas weekly' es funcional, pero la transición es demasiado lenta y opaca. En las referencias, estos cambios son más dinámicos (zoom o deslizamiento rápido) para mantener el ritmo acelerado de 3-5 segundos por escena."

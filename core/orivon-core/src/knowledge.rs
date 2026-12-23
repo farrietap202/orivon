@@ -12,8 +12,9 @@
 //!    examples to the strategy director, the scriptwriter and the critic — whichever provider
 //!    answers (Claude, Gemini or local) works from the house's accumulated experience.
 //!
-//! On top of that, `build_local_model` bakes the playbook and a few exemplary scripts into a
-//! custom Ollama model (`orivon-writer`), so the local AI writes "the house way" even offline.
+//! What was learned always travels inside the request. Until 0.4.0 it was also baked into a copy
+//! of the model (`orivon-writer`), but the copies Ollama makes of Gemma 4 write broken Spanish
+//! ("perdón, perdón, perdón…") with the same request the original answers well: they are gone.
 use crate::brain::{self, BrainRequest, TaskKind};
 use crate::db::DbPool;
 use crate::learning::{self, LearningTier};
@@ -25,9 +26,9 @@ use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::time::Duration;
 
-pub const LOCAL_MODEL_NAME: &str = "orivon-writer";
+/// The copy that older versions made in Ollama; it is not used any more.
+pub const OLD_HOUSE_MODEL: &str = "orivon-writer";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,9 +39,7 @@ pub struct KnowledgeConfig {
     pub distill_every: u32,
     pub max_rules: u32,
     pub examples_in_prompt: u32,
-    /// Rebuild `orivon-writer` in Ollama after each distillation.
-    pub auto_build_local_model: bool,
-    /// Base model for `orivon-writer`.
+    /// The local model that writes.
     pub local_base_model: String,
     /// Two local models: Gemma 4 writes and learns, Qwen 3.5 looks at the videos.
     pub two_models: bool,
@@ -53,7 +52,6 @@ impl Default for KnowledgeConfig {
             distill_every: 5,
             max_rules: 10,
             examples_in_prompt: 2,
-            auto_build_local_model: true,
             local_base_model: crate::local_llm::PREFERRED_MODEL.into(),
             two_models: true,
         }
@@ -83,7 +81,7 @@ pub fn get_config(db: &DbPool) -> KnowledgeConfig {
     cfg
 }
 
-/// Base model used when the house model is unavailable (no DB handle in the local provider).
+/// The local model that writes (the local provider has no database at hand).
 pub fn get_config_base_model() -> String {
     BASE_MODEL_HINT.lock().map(|s| s.clone()).unwrap_or_default().unwrap_or_else(|| KnowledgeConfig::default().local_base_model)
 }
@@ -564,7 +562,6 @@ pub struct DistillReport {
     pub rules_added: usize,
     pub rules_retired: usize,
     pub examples_used: usize,
-    pub local_model: Option<String>,
     pub message: String,
 }
 
@@ -579,7 +576,6 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
         rules_added: 0,
         rules_retired: 0,
         examples_used: 0,
-        local_model: None,
         message: msg.into(),
     };
     if examples.len() < 3 {
@@ -698,18 +694,12 @@ pub async fn distill(db: &DbPool, workspace_dir: &Path) -> DistillReport {
     }
     let _ = security::record_audit(db, "learning_supervisor", "distill_playbook", "knowledge", true, &format!("{added} rules via {origin}"));
 
-    let local_model = if cfg.auto_build_local_model {
-        build_local_model(db).await.ok()
-    } else {
-        None
-    };
     DistillReport {
         ok: true,
         provider: origin,
         rules_added: added,
         rules_retired: retired,
         examples_used: examples.len(),
-        local_model,
         message: "Playbook actualizado".into(),
     }
 }
@@ -769,6 +759,26 @@ pub fn similar_strong_examples(db: &DbPool, topic: &str, n: usize) -> Vec<Script
 }
 
 /// Text block appended to agent prompts. Empty when there is nothing learned yet.
+/// What the owner asked for and what the auditors proved, short, for the writers' rooms.
+pub fn owner_rules(db: &DbPool) -> String {
+    let rules: Vec<String> = playbook(db, false)
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| (r.origin.starts_with("owner") || usable_rule(&r.rule)) && !["visual", "images", "text"].contains(&r.area.as_str()))
+        .take(6)
+        .map(|r| format!("- {}", r.rule))
+        .collect();
+    let notes: Vec<String> = recent_owner_notes(db, 5).into_iter().map(|(t, s, n)| format!("- «{t}» ({s}★): {n}")).collect();
+    let mut out = String::new();
+    if !rules.is_empty() {
+        out.push_str(&format!("\nAPRENDIDO POR LA CASA:\n{}\n", rules.join("\n")));
+    }
+    if !notes.is_empty() {
+        out.push_str(&format!("\nLO QUE HA DICHO EL DUEÑO (manda sobre lo demás):\n{}\n", notes.join("\n")));
+    }
+    out
+}
+
 pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
     let cfg = get_config(db);
     // The editorial charter defines the channel: always present.
@@ -800,84 +810,6 @@ pub fn context_for(db: &DbPool, task: TaskKind, topic: &str) -> String {
         }
     }
     out
-}
-
-// ---------------------------------------------------------------------------------------------
-// Local custom model
-// ---------------------------------------------------------------------------------------------
-
-pub fn local_model_system_prompt(rules: &[PlaybookRule]) -> String {
-    format!(
-        "Eres el guionista de la casa de un canal de videos cortos verticales (25-60 s). \
-         Escribes en español neutro, claro, cercano y atrapante; cada escena aporta algo nuevo; sin exageraciones falsas. \
-         Frases completas y naturales, como quien se lo cuenta a un amigo; sin muletillas («hoy mismo», «ahora mismo») y sin cifras inventadas.\n\
-         Reglas aprendidas por la empresa:\n{}",
-        if rules.is_empty() { "- (todavía ninguna)".into() } else { playbook_text(rules) }
-    )
-}
-
-/// Creates/updates `orivon-writer` in the local Ollama with the playbook as system prompt and
-/// the strongest scripts as example turns. No weights change; it is rebuilt on every distillation.
-pub async fn build_local_model(db: &DbPool) -> Result<String> {
-    let cfg = get_config(db);
-    let rules = playbook(db, false)?;
-    let system = local_model_system_prompt(&rules);
-    let mut examples = list_examples(db, 200)?;
-    let sketches = sketch_ids(db);
-    examples.retain(|e| !sketches.contains(&e.project_id) && e.owner_rating != Some(-1) && e.accuracy_risk.as_deref() != Some("high") && e.teaches_well());
-    examples.sort_by(|a, b| b.strength().partial_cmp(&a.strength()).unwrap_or(std::cmp::Ordering::Equal));
-    let mut messages = Vec::new();
-    for e in examples.iter().filter(|e| e.strength() >= 75.0).take(3) {
-        messages.push(serde_json::json!({"role": "user", "content": format!("Escribe el guion del episodio: \"{}\" (pilar: {})", e.title, e.pillar)}));
-        messages.push(serde_json::json!({"role": "assistant", "content": e.script_text()}));
-    }
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).build()?;
-    let body = serde_json::json!({
-        "model": LOCAL_MODEL_NAME,
-        "from": cfg.local_base_model,
-        "system": system,
-        "messages": messages,
-        "stream": false
-    });
-    let resp = client.post("http://127.0.0.1:11434/api/create").json(&body).send().await?;
-    if !resp.status().is_success() {
-        // Older Ollama builds only accept a Modelfile.
-        let esc = |s: &str| s.replace("\"\"\"", "\" \" \"");
-        let mut mf = format!("FROM {}\nSYSTEM \"\"\"{}\"\"\"\n", cfg.local_base_model, esc(&system));
-        for m in &messages {
-            mf.push_str(&format!(
-                "MESSAGE {} \"\"\"{}\"\"\"\n",
-                m["role"].as_str().unwrap_or("user"),
-                esc(m["content"].as_str().unwrap_or(""))
-            ));
-        }
-        let legacy = client
-            .post("http://127.0.0.1:11434/api/create")
-            .json(&serde_json::json!({"name": LOCAL_MODEL_NAME, "modelfile": mf, "stream": false}))
-            .send()
-            .await?;
-        let status = legacy.status();
-        anyhow::ensure!(status.is_success(), "Ollama create failed: HTTP {} {}", status, legacy.text().await.unwrap_or_default());
-    }
-    let _ = security::record_audit(
-        db,
-        "learning_supervisor",
-        "build_local_model",
-        LOCAL_MODEL_NAME,
-        true,
-        &format!("{} rules, {} examples, base {}", rules.len(), messages.len() / 2, cfg.local_base_model),
-    );
-    if let Ok(mut hint) = BASE_MODEL_HINT.lock() {
-        *hint = Some(cfg.local_base_model.clone());
-    }
-    // Point the brain's local provider at the house model (owner opted in via auto_build_local_model
-    // or by pressing the build button).
-    let mut bcfg = brain::get_config(db);
-    if bcfg.local_model != LOCAL_MODEL_NAME {
-        bcfg.local_model = LOCAL_MODEL_NAME.into();
-        let _ = brain::set_config(db, &bcfg, "learning_supervisor");
-    }
-    Ok(LOCAL_MODEL_NAME.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -929,38 +861,3 @@ pub fn summary(db: &DbPool) -> Result<KnowledgeSummary> {
     })
 }
 
-/// Rebuilds `orivon-writer` when it was created from an older base model (e.g. qwen2.5:7b),
-/// so the learned playbook and examples move to the better local model automatically.
-pub async fn upgrade_house_model_if_needed(db: &DbPool, _ws: &std::path::Path) {
-    let cfg = get_config(db);
-    if !cfg.auto_build_local_model {
-        return;
-    }
-    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(10)).build() else { return };
-    let show = c
-        .post("http://127.0.0.1:11434/api/show")
-        .json(&serde_json::json!({ "model": LOCAL_MODEL_NAME }))
-        .send()
-        .await;
-    let (current_base, current_system) = match show {
-        Ok(r) if r.status().is_success() => {
-            let j: serde_json::Value = r.json().await.unwrap_or_default();
-            let mf = j["modelfile"].as_str().unwrap_or("").to_lowercase();
-            let parent = j["details"]["parent_model"].as_str().unwrap_or("").to_lowercase();
-            (format!("{parent} {mf}"), j["system"].as_str().unwrap_or("").trim().to_string())
-        }
-        _ => return, // no house model yet: it is built after the first distillation
-    };
-    // Rebuild when the base changed or when the model does not carry THIS company's playbook
-    // (the Ollama model is shared, e.g. after a test instance rebuilt it).
-    let expected_system = playbook(db, false).map(|r| local_model_system_prompt(&r)).unwrap_or_default();
-    let same_base = current_base.contains(&cfg.local_base_model.to_lowercase());
-    let same_playbook = expected_system.trim() == current_system;
-    if same_base && same_playbook {
-        return;
-    }
-    match build_local_model(db).await {
-        Ok(msg) => tracing::info!("house model rebuilt on {}: {msg}", cfg.local_base_model),
-        Err(e) => tracing::warn!("house model rebuild failed: {e:#}"),
-    }
-}

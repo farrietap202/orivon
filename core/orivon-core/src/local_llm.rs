@@ -20,6 +20,91 @@ pub const WRITER_MODEL: &str = "gemma4:12b-it-qat";
 /// Older default kept as fallback while the preferred one downloads.
 pub const FALLBACK_MODEL: &str = "qwen2.5:7b";
 
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Waits for the local AI to be free and leaves room for `model`. Two big models do not fit in one
+/// card, and Ollama can stay waiting for ever when both are asked for at once: one at a time, and
+/// the other one leaves first. Keep the guard until the answer has been read.
+pub(crate) async fn turn(model: &str) -> tokio::sync::MutexGuard<'static, ()> {
+    let guard = TURN.lock().await;
+    let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return guard };
+    for wait in 0..20 {
+        let Ok(r) = c.get("http://127.0.0.1:11434/api/ps").send().await else { return guard };
+        let Ok(j) = r.json::<serde_json::Value>().await else { return guard };
+        let others: Vec<String> = j["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["name"].as_str())
+            .filter(|n| !shares_memory(model, n))
+            .map(String::from)
+            .collect();
+        if others.is_empty() {
+            break;
+        }
+        if wait == 0 {
+            for name in others {
+                let _ = c.post("http://127.0.0.1:11434/api/generate").json(&serde_json::json!({ "model": name, "keep_alive": 0 })).send().await;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    guard
+}
+
+/// Two names for the same model.
+fn shares_memory(wanted: &str, loaded: &str) -> bool {
+    let tagless = |s: &str| s.trim_end_matches(":latest").to_lowercase();
+    tagless(wanted) == tagless(loaded)
+}
+
+/// The answer got stuck: the same words or the same letters again and again. In a JSON answer each
+/// text is looked at by itself.
+pub fn is_broken(answer: &str) -> bool {
+    fn texts(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) => out.push(s.clone()),
+            serde_json::Value::Array(a) => a.iter().for_each(|x| texts(x, out)),
+            serde_json::Value::Object(m) => m.values().for_each(|x| texts(x, out)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    match crate::brain::extract_json(answer) {
+        Some(j) => texts(&j, &mut all),
+        None => all.push(answer.to_string()),
+    }
+    all.iter().any(|t| stuck(t))
+}
+
+fn stuck(text: &str) -> bool {
+    // laughter and a cry repeat on purpose
+    let laugh = |w: &str| w.chars().all(|c| "jaehiou".contains(c));
+    let words: Vec<String> = text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty() && !laugh(w)).collect();
+    for p in 1..=8usize {
+        let mut run = 0;
+        for i in p..words.len() {
+            run = if words[i] == words[i - p] { run + 1 } else { 0 };
+            if run >= (3 * p).max(4) {
+                return true;
+            }
+        }
+    }
+    words.iter().filter(|w| !w.contains("://")).any(|w| {
+        if w.chars().filter(|c| matches!(c, '.' | '_')).count() >= 6 {
+            return true;
+        }
+        let c: Vec<char> = w.chars().collect();
+        (1..=5usize).any(|p| {
+            let mut run = 0;
+            (p..c.len()).any(|i| {
+                run = if c[i] == c[i - p] { run + 1 } else { 0 };
+                run >= 14
+            })
+        })
+    })
+}
+
 /// Models installed in Ollama (names with tags).
 pub async fn installed_models() -> Vec<String> {
     let Ok(c) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return Vec::new() };
@@ -218,6 +303,7 @@ pub async fn generate_local_reasoning_at(
         if want_json {
             body["format"] = schema.cloned().unwrap_or_else(|| serde_json::json!("json"));
         }
+        let _turn = turn(model).await;
         let mut sent = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await;
         // Preferred model not downloaded yet: answer with the fallback model meanwhile.
         if matches!(&sent, Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND) && model != FALLBACK_MODEL {
@@ -278,5 +364,36 @@ pub async fn generate_local_reasoning_at(
             user_prompt.chars().take(180).collect::<String>()
         ),
         live_daemon_used: false,
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_same_model_stays_loaded() {
+        assert!(shares_memory("a:latest", "a"));
+        assert!(shares_memory(PREFERRED_MODEL, PREFERRED_MODEL));
+        assert!(!shares_memory(WRITER_MODEL, PREFERRED_MODEL));
+    }
+
+    #[test]
+    fn stuck_texts_are_told_apart() {
+        for bad in [
+            r#"{"verdad":"La verdadera dueña es una mermaida. No, espera, perdón, perdón, perdón, perdón, perdón, perdón"}"#,
+            r#"{"quiere":"Mantador_Venganza_Venganza_Venganza_Venganza_Venganza_Venganza_Venganza"}"#,
+            r#"{"verdad":"las pequeñas empresas de los p.p.p.p.p.p.p.p.p.p.p.p"}"#,
+            r#"{"x":"por el rudo y poderoso rudo y poderoso rudo y poderoso rudo y poderoso rudo"}"#,
+            r#"{"x":"Que él es reemplazadaadaadaadaadaadaadaada"}"#,
+        ] {
+            assert!(is_broken(bad), "{bad}");
+        }
+        for good in [
+            r#"{"lineas":[{"cara":"feliz","texto":"¡Jajajajajajajajaja! No, no, no. ¡Que no!"},{"cara":"feliz","texto":"Noooooo, mi amor."},{"cara":"feliz","texto":"Ja ja ja ja ja ja"}]}"#,
+            "Un pingüino camina, camina y camina hasta que llega al mar. Y el mar, el mar no lo espera.",
+        ] {
+            assert!(!is_broken(good), "{good}");
+        }
     }
 }

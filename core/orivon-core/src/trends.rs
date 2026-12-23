@@ -35,27 +35,23 @@ pub struct EditorialCharter {
 impl Default for EditorialCharter {
     fn default() -> Self {
         Self {
-            channel_promise: "Revelamos la ciencia escondida detrás de lo que todos están viendo hoy: \
-                              fenómenos reales, explicados en menos de un minuto, con imágenes que no se olvidan."
-                .into(),
-            audience: "Hispanohablantes de 16 a 40 años, curiosos, que consumen Shorts/Reels/TikTok".into(),
+            channel_promise: "La vida, pero animada: lo que a todos nos pasa contado con humor, y curiosidades reales que dan ganas de mandárselas a alguien.".into(),
+            audience: "Costa Rica y toda Latinoamérica, de 13 a 50 años; español neutro con calidez tica, entendible en cualquier país".into(),
             pillars: vec![
-                "Física Invisible".into(),
-                "Patrones Ocultos".into(),
-                "Naturaleza Oculta".into(),
-                "Física Cuántica".into(),
-                "Óptica y Luz".into(),
-                "Espacio y Cosmos".into(),
-                "Tecnología Explicada".into(),
-                "Cuerpo Humano".into(),
+                "Humor de la vida diaria".into(),
+                "Familia, pareja y amigos".into(),
+                "Trabajo, estudio y plata".into(),
+                "Curiosidades que sorprenden".into(),
+                "Trucos y errores cotidianos".into(),
+                "Historias reales increíbles".into(),
             ],
-            tone: "Asombro honesto: preguntas intrigantes, datos verificables, cero sensacionalismo falso".into(),
+            tone: "Cercano, pícaro y sin groserías; datos verificables y cero sensacionalismo falso".into(),
             banned: vec![
                 "política partidista".into(),
                 "tragedias y víctimas recientes".into(),
                 "consejos médicos o financieros".into(),
                 "teorías conspirativas".into(),
-                "celebridades y chismes sin ángulo científico".into(),
+                "burlas a personas reales, marcas o grupos".into(),
             ],
         }
     }
@@ -96,7 +92,7 @@ impl Default for TrendsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            regions: vec!["MX".into(), "CO".into(), "AR".into(), "ES".into(), "US".into()],
+            regions: vec!["CR".into(), "MX".into(), "CO".into(), "AR".into(), "ES".into(), "US".into()],
             wiki_lang: "es".into(),
             use_google_trends: true,
             use_wikipedia: true,
@@ -149,10 +145,24 @@ pub fn set_config(db: &DbPool, cfg: &TrendsConfig, actor: &str) -> Result<Trends
     Ok(c)
 }
 
+/// Topics about what harms or cures the body. A local AI has no medical source, the platforms
+/// punish the mistakes and people may believe them: they are only told when the owner chooses it.
+pub fn is_health_claim(text: &str) -> bool {
+    const SIGNS: [&str; 26] = [
+        "colorante", "toxic", "veneno", "cancer", "hormon", "microbiota", "inflam", "cortisol", "detox", "suplement", "vacuna", "medicament", "pastilla", "ayuno", "diabet", "colesterol", "depresion", "ansiedad", "longevidad",
+        "biohack", "adelgaz", "bajar de peso", "le hace a tu cuerpo", "le hacen a tu cuerpo", "enferma", " cura ",
+    ];
+    let t = crate::comedy::plain(text);
+    SIGNS.iter().any(|s| t.contains(s))
+}
+
+/// Goes in every script.
+const HONESTY: &str = "\nSALUD, CIENCIA Y PLATA: cuenta lo que se sabe, sin alarmas («hackea tu cerebro», «veneno», «te está matando»). Nunca digas que algo enferma, cura o cambia las hormonas o las emociones, ni des consejos médicos o de inversión. Lo que todavía se estudia, dilo así.\n";
+
 /// Editorial charter text for agent prompts (empty when trends are disabled is NOT desired:
 /// the charter defines the channel, so it is always returned).
 pub fn charter_text(db: &DbPool) -> String {
-    get_config(db).charter.as_text()
+    format!("{}{HONESTY}", get_config(db).charter.as_text())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -817,8 +827,8 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
                  lo constante es el ritmo, la voz y la estructura (estilo: {style}). \
                  Propón 3 NICHOS DE CANAL distintos con alto potencial viral y sostenible en 2026, que encajen con ese formato y no se parezcan entre sí. \
                  Un nicho es el TEMA GENERAL de todo el canal, del que saldrán cientos de videos (por ejemplo: \
-                 \"IA y herramientas tecnológicas explicadas fácil\", \"Humor de pareja y vida cotidiana\", \"Finanzas personales para jóvenes\"). \
-                 NO propongas títulos de episodios sueltos como nicho. \
+                 \"IA y herramientas tecnológicas explicadas fácil\", \"Humor de pareja y vida cotidiana\", \"Historias reales que parecen película\"). \
+                 NO propongas títulos de episodios sueltos como nicho, ni nichos de salud, suplementos, longevidad, inversiones o política: las plataformas limitan sus ganancias. \
                  Responde SOLO JSON: {{\"options\":[{{\"name\":\"...\",\"promise\":\"una frase\",\"audience\":\"...\",\
                  \"pillars\":[\"4 a 6 subtemas\"],\"tone\":\"...\",\"why_viral\":\"por qué funciona hoy\",\"score\":0-100,\
                  \"sample_titles\":[\"3 títulos de ejemplo\"]}}],\"recommended\":0}}{}",
@@ -852,7 +862,20 @@ pub async fn suggest_niche(db: &DbPool, ws: &Path) -> Result<NicheReport> {
             }
         }
     }
+    // what the instructions left out, unless it is all there is
+    if options.iter().any(|o| !is_health_claim(&o.name)) {
+        options.retain(|o| !is_health_claim(&o.name));
+    }
     options.truncate(3);
+    // small models like to decorate with **bold**
+    let plain = |s: &mut String| *s = s.replace("**", "").replace('*', "").trim().to_string();
+    for o in options.iter_mut() {
+        plain(&mut o.name);
+        plain(&mut o.promise);
+        plain(&mut o.tone);
+        o.pillars.iter_mut().for_each(plain);
+        o.sample_titles.iter_mut().for_each(plain);
+    }
     anyhow::ensure!(!options.is_empty(), "la IA no propuso nichos válidos");
     let best = options.iter().enumerate().max_by(|a, b| a.1.score.partial_cmp(&b.1.score).unwrap_or(std::cmp::Ordering::Equal)).map(|(i, _)| i).unwrap_or(0);
     let recommended = j["recommended"].as_u64().map(|r| r as usize).filter(|r| *r < options.len()).unwrap_or(best);
@@ -876,4 +899,18 @@ pub fn apply_niche(db: &DbPool, opt: &NicheOption, actor: &str) -> Result<Trends
     let saved = set_config(db, &cfg, actor)?;
     crate::security::record_audit(db, actor, "set_channel_niche", "trends", true, &opt.name)?;
     Ok(saved)
+}
+
+#[cfg(test)]
+mod honesty_tests {
+    use super::is_health_claim;
+
+    #[test]
+    fn scares_about_the_body_are_told_apart() {
+        assert!(is_health_claim("Lo que los colorantes de tu comida le hacen a tu cuerpo"));
+        assert!(is_health_claim("Biohacking y Longevidad para la Generación Z"));
+        assert!(!is_health_claim("Por qué la noche es oscura y no blanca"));
+        assert!(!is_health_claim("El secreto de la mente colectiva de las hormigas"));
+        assert!(!is_health_claim("Por qué se te olvida lo que acabas de leer"));
+    }
 }

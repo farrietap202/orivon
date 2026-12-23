@@ -1,4 +1,4 @@
-> **Actualizado 2026-12-16:** la marca de medios ahora es **Vórtica** (ver docs/BRAND.md). Las menciones a VektorLab abajo son históricas.
+> **Histórico.** La marca actual está en docs/BRAND.md (Tuanimados). Lo de abajo describe la primera identidad del proyecto.
 
 # Orivon & VektorLab — Brand Manual
 

@@ -217,7 +217,9 @@ pub fn variety_audit(db: &DbPool, project: &crate::production::ProductionProject
             Some((d.parse::<f64>().ok()?, t.parse::<f64>().ok()?))
         })
     });
-    let drawn = pictures.map(|(d, t)| if t > 0.0 { d / t * 100.0 } else { 100.0 }).unwrap_or(0.0);
+    // a long video shows each drawing during two sentences on purpose
+    let per_scene = if crate::production::is_wide_project(project) { 0.62 } else { 1.0 };
+    let drawn = pictures.map(|(d, t)| if t > 0.0 { (d / (t * per_scene) * 100.0).min(100.0) } else { 100.0 }).unwrap_or(0.0);
     let mut findings = vec![format!("Dirección de arte: {} · {} · {}", look.style_label, look.hero, look.concept)];
     if let Some((d, t)) = closest {
         findings.push(format!("{d:.0} % distinto del más parecido de los últimos 6 («{t}»)"));

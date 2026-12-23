@@ -29,7 +29,7 @@ export function scoreColor(s: number | null | undefined) {
 }
 
 export function videoUrl(id: string) {
-  return `${BASE_URL}/api/v1/projects/${id}/media/video_9_16?token=${encodeURIComponent(LOCAL_TOKEN)}`;
+  return `${BASE_URL}/api/v1/projects/${id}/media/video?token=${encodeURIComponent(LOCAL_TOKEN)}`;
 }
 
 /** One episode: video, scores, the four auditors and the owner's 1–5 star rating. */

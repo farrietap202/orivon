@@ -78,15 +78,15 @@ pub fn evaluate_project(
         .map(|p| crate::audio::inspect_wav_clipping(Path::new(p)))
         .unwrap_or((false, 0, 0.0));
 
+    // every episode is made in one shape: upright for the phone networks, wide for YouTube
+    let video_ok = mp4_16_ok || mp4_9_ok;
+
     let mut feedback = Vec::new();
     if !legal_compliant {
         feedback.push("CRITICAL: Legal/compliance or AI disclosure gate failed".into());
     }
-    if !mp4_16_ok {
-        feedback.push("16:9 MP4 container integrity failed or missing".into());
-    }
-    if !mp4_9_ok {
-        feedback.push("9:16 vertical MP4 adaptation missing or invalid".into());
+    if !video_ok {
+        feedback.push("El archivo de video falta o está dañado".into());
     }
     if !png_ok {
         feedback.push("Thumbnail PNG missing or corrupt".into());
@@ -106,7 +106,7 @@ pub fn evaluate_project(
     if audits.is_empty() {
         feedback.push("Sin auditoría: la imagen, el sonido y la edición no se midieron".into());
     }
-    let visual_score = if mp4_16_ok && png_ok { 15.0 * mark(&["visual", "images"]).unwrap_or(0.8) } else { 4.0 };
+    let visual_score = if video_ok && png_ok { 15.0 * mark(&["visual", "images"]).unwrap_or(0.8) } else { 4.0 };
     // Creative categories come from the AI critic's review when there is one (brain router:
     // Claude / Gemini / local). Without a critic only structural heuristics are available,
     // and the feedback says so.
@@ -142,9 +142,9 @@ pub fn evaluate_project(
         feedback.extend(issues.iter().filter_map(|i| i.as_str()).take(5).map(|i| format!("Critic: {i}")));
     }
     let audio_score = if clipped_samples > 2000 { 4.0 } else { 10.0 * mark(&["audio"]).unwrap_or(0.8) };
-    let editing_score = if mp4_16_ok { 10.0 * mark(&["tecnico"]).unwrap_or(0.8) } else { 3.0 };
+    let editing_score = if video_ok { 10.0 * mark(&["tecnico"]).unwrap_or(0.8) } else { 3.0 };
     let brand_score = 10.0 * mark(&["skill", "variety"]).unwrap_or(0.8);
-    let platform_score = if mp4_16_ok && mp4_9_ok { 5.0 } else { 2.0 };
+    let platform_score = if video_ok { 5.0 } else { 2.0 };
     let subtitle_score = if srt_ok { 5.0 * mark(&["text"]).unwrap_or(0.9) } else { 0.0 };
     // a serious technical fault is not compensated by a good script
     let broken = mark(&["tecnico"]).map(|m| m < 0.6).unwrap_or(false);
@@ -164,7 +164,7 @@ pub fn evaluate_project(
 
     let verdict = if !legal_compliant {
         "blocked_legal"
-    } else if total_score >= min_threshold && mp4_16_ok && mp4_9_ok && png_ok && srt_ok && !accuracy_high && !broken {
+    } else if total_score >= min_threshold && video_ok && png_ok && srt_ok && !accuracy_high && !broken {
         "approved"
     } else if project.regen_count >= 2 {
         "fallback_reserve"

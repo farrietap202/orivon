@@ -83,15 +83,14 @@ cargo test -p orivon-core --test motion_render_probe -- --nocapture
 3. **Inyección**: el director de estrategia, el guionista y el crítico reciben el playbook.
    El guionista además recibe los 2 episodios propios más parecidos y fuertes. Esto aplica a
    cualquier proveedor que responda: Claude, Gemini o local.
-4. **Modelo de la casa** (`orivon-writer`): se crea en Ollama a partir del modelo base, con el
-   playbook como prompt de sistema y los mejores guiones como ejemplos (`/api/create`).
-   El proveedor local pasa a usarlo y, si deja de existir, vuelve al modelo base.
+4. **Sin copias del modelo**: hasta la 0.4.0 lo aprendido también se grababa en una copia de
+   Ollama (`orivon-writer`). Las copias de Gemma 4 escriben español roto con encargos que el
+   original responde bien, así que ya no se usa: reglas, comentarios y ejemplos van en cada encargo.
+   `local_llm::is_broken` descarta además cualquier respuesta atascada y la vuelve a pedir.
 
 No se entrenan pesos con salidas de Claude ni de Gemini: todo es aprendizaje en contexto
 (prompt y ejemplos), y `learning::record_learning` sigue bloqueando `real_model_training`
 cuando el origen es un modelo de terceros.
-
-Prueba con Ollama real: `$env:ORIVON_TEST_OLLAMA=1; cargo test -p orivon-core --test knowledge_suite -- --nocapture`
 
 # Radar de tendencias (Fase 4)
 
@@ -159,7 +158,7 @@ Módulo `core/orivon-core/src/visuals.rs`, panel «Imágenes de las escenas» en
 - **Director de arte:** una llamada ligera al cerebro convierte el guion en búsquedas en inglés, prompts de imagen y el tema principal del video.
 - **IA local:** Z-Image-Turbo (Apache-2.0) con stable-diffusion.cpp en la GPU del dueño. Instalación con un botón (~7,7 GB en Windows+NVIDIA; Vulkan sin NVIDIA; Metal en Mac Apple Silicon; sin versión para Mac Intel). Todos los archivos verificados con SHA-256. Antes de generar se libera la VRAM de Ollama.
 - **Fotos libres:** Wikimedia Commons (solo dominio público, CC0 y CC BY; se rechazan SA, NC, ND y GFDL), NASA (temas espaciales) y Pexels (si hay clave). Filtro de relevancia: el título de la foto debe mencionar el tema. Búsquedas de respaldo más amplias.
-- **Encuadre:** recorte exacto cuando la proporción coincide; si no, fondo difuminado. En vertical, las fotos horizontales ocupan ~62 % de la altura. Color Vórtica y viñeta opcionales.
+- **Encuadre:** recorte exacto cuando la proporción coincide; si no, fondo difuminado. En vertical, las fotos horizontales ocupan ~62 % de la altura. Color de marca y viñeta opcionales.
 - **Créditos:** se guardan con el episodio y se agregan al texto de cada publicación («Imágenes: …»).
 
 ## Ubicación de los datos
@@ -176,10 +175,27 @@ Módulo `core/orivon-core/src/motion2d.rs`; selector y guía de estilo en *Calid
 
 - Inspirado en los reels de referencia del dueño (explicadores de IA/tecnología y humor cotidiano): fondo oscuro con bokeh, tarjetas con brillo, texto grande arriba con la palabra clave resaltada, un elemento nuevo cada 1–3 s.
 - Layouts: `title`, `list` (Top N con checks), `compare` (malo/bueno), `counter` y `stat` (cifra que sube + barra), `flow` (A → B), `stamp` (✓/✗ sobre un mito o error), `character` (Vorti hablando).
-- **Vorti**: presentador propio del canal (cabeza redonda, antena con la espiral de Vórtica, sudadera magenta→violeta); parpadea, habla y cambia de ánimo.
+- **Vorti**: presentador propio del canal (cabeza redonda, antena con una espiral, sudadera magenta→violeta); parpadea, habla y cambia de ánimo.
 - El **director de arte** (tarea ligera del cerebro: Claude/Gemini en modo híbrido, si no la IA local) elige un layout por frase siguiendo la **guía de estilo** editable; el playbook aprendido también se le inyecta. Si no responde, se usan tarjetas automáticas.
 - Render local con tiny-skia (Poppins, OFL) a 15 fps, codificado por FFmpeg; las escenas se renderizan en paralelo. Subtítulos arriba con Poppins ExtraBold.
 
 ## Nicho único elegido por la IA
 
 *Tendencias → Elegir nicho viral con IA*: el director de estrategia analiza las señales reales de 72 h y la guía de estilo, propone 3 nichos de canal con pilares y títulos de ejemplo y recomienda uno. Al aplicarlo, la línea editorial (promesa, audiencia, pilares, tono) queda alineada y todos los agentes la siguen.
+
+## La empresa que trabaja sola (0.5.0)
+
+| Módulo | Qué hace |
+|---|---|
+| `calendar.rs` | Planea 7 días (3 verticales y 3 de YouTube por día), hace cada video, reemplaza el que el dueño quita, analiza la semana y planea la siguiente. |
+| `radar.rs` | Mira los videos públicos de canales de referencia, detecta los que rindieron muy por encima de lo normal del canal y guarda la *fórmula*, nunca el contenido. |
+| `comedy.rs` + `play.rs` | Escribe varias versiones de un sketch, las compara por parejas contra guiones de la casa y actúa la ganadora con personajes dibujados y voces. |
+| `novela.rs` | Biblia de la novela, 15 capítulos con inicio y final, personajes fijos y gancho al cierre. Solo YouTube 16:9. |
+| `longform.rs` | Videos horizontales de unos 8 minutos por capítulos, con verificación de datos. |
+| `canvas.rs` | El formato en curso (9:16 o 16:9). Dibujo, subtítulos, miniatura y auditores lo consultan. |
+| `voiceclone.rs` | Mujer, niño y niña a partir de la grabación del dueño. |
+| `brand.rs` | Nombre y usuario del canal, en un solo lugar. |
+
+- **Duración:** los verticales duran de 61 a 90 s (TikTok paga desde el minuto; Facebook acepta hasta 90 s) y el auditor de la skill lo revisa.
+- **Imágenes partidas:** `visuals::is_split` detecta las ilustraciones que salen en viñetas y las dibuja otra vez con otra semilla.
+- **Celular:** `apps/desktop/src/phone` es la misma interfaz de la PC empaquetada para el WebView de Android; `StudioView.kt` hace de puente con el token del celular.

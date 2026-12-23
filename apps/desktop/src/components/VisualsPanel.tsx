@@ -180,7 +180,7 @@ export function VisualsPanel({ lang, notify }: { lang: 'es' | 'en'; notify: (msg
           {tr('Imágenes por video', 'Images per video')}{' '}
           <input type="number" min={1} max={40} style={{ width: 60 }} value={cfg.max_images_per_video} onChange={(e) => setCfg({ ...cfg, max_images_per_video: Number(e.target.value) })} onBlur={() => save({ ...cfg, max_images_per_video: Math.min(40, Math.max(1, cfg.max_images_per_video || 26)) })} />
         </label>
-        <label><input type="checkbox" checked={cfg.brand_grade} onChange={(e) => save({ ...cfg, brand_grade: e.target.checked })} /> {tr('Color Vórtica (solo en el estilo de fotos)', 'Vórtica grade (photo style only)')}</label>
+        <label><input type="checkbox" checked={cfg.brand_grade} onChange={(e) => save({ ...cfg, brand_grade: e.target.checked })} /> {tr('Color del canal (solo en el estilo de fotos)', 'Channel colour (photo style only)')}</label>
       </div>
 
       <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

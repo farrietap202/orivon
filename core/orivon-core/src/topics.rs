@@ -37,6 +37,13 @@ pub fn is_repeated(title: &str, recent: &[String]) -> bool {
     recent.iter().any(|r| same_idea(title, r))
 }
 
+/// Two titles about the same thing told another way ("plantas que cazan carne" and "por qué las plantas
+/// del Pantanal comen carne"): two content words in common.
+pub fn same_subject(a: &str, b: &str) -> bool {
+    const COMMON: [&str; 9] = ["perso", "gente", "mundo", "curio", "datos", "histo", "extra", "increí", "casa"];
+    stems(a).intersection(&stems(b)).filter(|s| !COMMON.contains(&s.as_str())).count() >= 2
+}
+
 /// Subjects that already came up in several of the latest episodes.
 pub fn worn_out(recent: &[String]) -> Vec<String> {
     let mut n: HashMap<String, (usize, String)> = HashMap::new();
@@ -123,6 +130,8 @@ mod tests {
         assert!(!same_idea("5 manías de los jefes en reuniones", "Tu sueldo se evapora cada mes"));
         assert!(!same_idea("¿Sabías que tu nevera te espía?", "¿Sabías que dormir poco engorda?"));
         assert!(is_repeated("El sueldo", &["Sueldo".into()]));
+        assert!(same_subject("¿Por qué las plantas del Pantanal comen carne viva?", "El secreto biológico de las plantas que cazan carne"));
+        assert!(!same_subject("Por qué las hormigas nunca hacen fila", "Por qué se te olvida lo que acabas de leer"));
     }
 
     #[test]

@@ -1,13 +1,18 @@
-# Marca: Vórtica
+# Marca: Tuanimados
 
-**Orivon** es la empresa y la app. **Vórtica** es el canal que publica los videos.
+**Orivon** es la empresa y la app. **Tuanimados** es el canal que publica los videos.
 
-- **Idea:** un vórtice, lo que gira y mueve el mundo sin que lo veas. El canal muestra la ciencia escondida detrás de lo cotidiano.
-- **Lema:** «Lo que gira sin que lo veas».
-- **Logo:** espiral áurea cortada en diagonal, que representa a la ciencia abriendo lo que parece cerrado. Archivos: [vortica-avatar.svg](brand/vortica-avatar.svg) (avatar redondo para redes) y [vortica-wordmark.svg](brand/vortica-wordmark.svg) (logo con nombre).
-- **Colores:** ámbar `#FFB547` → magenta `#FF4F8B` → violeta `#7B5CFF`, sobre índigo profundo `#0E0B2E`. Texto `#F6F1FF`.
-- **Usuarios en redes (en orden de preferencia):** `@vortica`, `@vortica.ciencia`, `@vorticatv`.
-- **Bio:** «Lo que gira sin que lo veas: la ciencia que mueve el mundo, explicada en menos de un minuto.»
-- **En el código:** `core/orivon-core/src/brand.rs`. Los videos llevan la marca de agua «VÓRTICA» en la esquina; se apaga en *Calidad de video*.
+- **Nombre:** *tuanis* (lo bueno, en Costa Rica) + *animados*. Fuera de Costa Rica se lee «tú, animados», así que funciona en cualquier país.
+- **Lema:** «La vida, pero animada».
+- **Logo:** un tucán que se ríe, con el mismo contorno grueso de los videos.
+  - `brand/tuanimados-avatar.png` (1024×1024): foto de perfil para todas las redes.
+  - `brand/tuanimados-banner-youtube.png` (2560×1440): portada de YouTube; lo importante cae dentro de la zona segura.
+  - `brand/tuanimados-logo.png`: el nombre con fondo transparente.
+- **Colores:** mango `#FFB400`, coral `#FF5A5F`, turquesa `#12C2B9`, tinta `#171A3D`.
+- **Usuario en redes:** `@tuanimados`. Si está ocupado: `@tuanimados.tv` o `@tuanimados_cr`.
+- **Bio:** «La vida, pero animada. Humor y curiosidades todos los días. Hecho en Costa Rica con ayuda de IA.»
+- **En el código:** `core/orivon-core/src/brand.rs`. El propietario puede cambiar el nombre en *Publicación* sin actualizar la app.
 
-Las otras propuestas (Ocelo, Fóvea, Kúar) quedan en [brand/proposals](brand/proposals/preview.html).
+## Logo de Orivon
+
+Una O que gira y no se cierra, con el botón de reproducir en el centro. Archivo original: `apps/desktop/public/brand/orivon-icon.svg`; `node scripts/generate_brand_assets.mjs` rehace los iconos de Windows y Mac. El de Android es un vector propio (`ic_orivon_*.xml`).

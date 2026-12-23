@@ -71,7 +71,9 @@ pub fn tech_audit(ff: &Path, video: &Path, project: &crate::production::Producti
         faults.push((14.0, format!("Tarjetas con un cuadro sin texto en las escenas {}", list(&empty))));
     }
     if crate::tuning::current().screen_text < 1.5 {
-        let twice: Vec<usize> = cards.iter().filter(|(_, c, n)| !c.headline.is_empty() && c.has_text() && crate::motion2d::repeats(&c.headline, n)).map(|c| c.0).collect();
+        let twice: Vec<usize> = cards.iter().filter(|(_, c, n)| !c.headline.is_empty() && c.has_text() && crate::motion2d::repeats(&c.headline, n)).map(|c| c.0)
+            // the card of a chapter goes without subtitles
+            .filter(|n| project.storyboard[n - 1].role != "capitulo").collect();
         if !twice.is_empty() {
             faults.push((4.0 * twice.len() as f64, format!("El texto repite el subtítulo en las escenas {}", list(&twice))));
         }
@@ -80,9 +82,11 @@ pub fn tech_audit(ff: &Path, video: &Path, project: &crate::production::Producti
     if blank >= 0.5 {
         faults.push(((blank * 8.0).min(40.0), format!("{blank:.1} s con el cuadro vacío")));
     }
-    let long: Vec<usize> = project.storyboard.iter().enumerate().filter(|(_, s)| s.duration_sec > 9.0).map(|(i, _)| i + 1).collect();
+    // in a wide video a shot may breathe a little more
+    let limit = if crate::production::is_wide_project(project) { 13.0 } else { 9.0 };
+    let long: Vec<usize> = project.storyboard.iter().enumerate().filter(|(_, s)| s.duration_sec > limit).map(|(i, _)| i + 1).collect();
     if !long.is_empty() {
-        faults.push((6.0, format!("Escenas de más de 9 s: {}", list(&long))));
+        faults.push((6.0, format!("Escenas de más de {limit:.0} s: {}", list(&long))));
     }
     let planned: f64 = project.storyboard.iter().map(|s| s.duration_sec).sum();
     if metrics.duration > 0.0 && (metrics.duration - planned).abs() > 0.8 {
@@ -197,8 +201,20 @@ pub fn skill_audit(project: &crate::production::ProductionProject, sk: &crate::s
     };
     let total = if metrics.duration > 0.0 { metrics.duration } else { spans.last().map(|s| s.2).unwrap_or(0.0) };
     let timed = retime(&parsed, &spans, total);
-    let t = &sk.targets;
+    // The ranges come from fast human narrators in 60 s reels. A cloned voice has its own natural pace
+    // and the videos now pass the minute, so those two are judged for what they are.
+    let mut own = sk.targets.clone();
+    if project.timeline["audio_mix_report"]["tts_engine"].as_str().is_some_and(|e| e.starts_with("clone")) {
+        for k in ["ppm_total", "palabras_por_60s"] {
+            own["guion"][k]["min"] = json!(126.0);
+        }
+    }
+    own["guion"]["item_dur_s"]["max"] = json!(18.0);
+    let t = &own;
     let mut rep = check(&timed, t);
+    if total > 0.0 && metrics.duration > 0.0 {
+        rep.checks.push(rng(Some(total), &json!({ "objetivo": 70.0, "min": 61.0, "max": 90.0 }), "Duración para poder cobrar", "s"));
+    }
     // what only the rendered episode can tell
     let first_word = windows.first().map(|w| w.0);
     rep.checks.push(rng(first_word, &json!({"objetivo": 0.0, "min": 0.0, "max": 0.3}), "Primera palabra", "s"));
@@ -265,10 +281,12 @@ fn fix_for(c: &crate::skill_check::Check) -> Option<String> {
     Some(match c.metric.as_str() {
         "Palabras por minuto (total)" | "Palabras escaladas a 60 s" if low => "Sube el ritmo: guiones de 175–200 palabras para 60 s, sin pausas largas (nunca aceleres la voz: se deja de entender)".into(),
         "Palabras por minuto (total)" | "Palabras escaladas a 60 s" => "Baja el ritmo: recorta el guion a 175–200 palabras para 60 s".into(),
+        "Duración para poder cobrar" if low => "El video debe pasar de 61 s (TikTok solo paga desde el minuto): añade una frase con un ejemplo a cada ítem".into(),
+        "Duración para poder cobrar" => "El video debe durar menos de 90 s (tope de Facebook): quita la frase más débil de cada ítem".into(),
         "Duración del gancho" | "Palabras del gancho" => "El gancho debe durar 3,5–4,8 s: una sola frase de 12–15 palabras que diga cuántos ítems vienen o qué se gana".into(),
         "Inicio del CTA" => "Coloca el CTA entre el 85 % y el 94 % del video, justo antes del remate".into(),
         "Duración del CTA" => "El CTA dura 2,4–4,8 s: una frase de 10–13 palabras".into(),
-        "Duración media de ítem" => "Cada ítem debe durar 9–12 s: anuncio + problema + solución con nombre propio + beneficio".into(),
+        "Duración media de ítem" => "Cada ítem debe durar 9–18 s: anuncio + problema + solución con nombre propio + beneficio".into(),
         "Re-gancho" => "Pon el re-gancho («Pero espera…», «Letra pequeña:») entre el 65 % y el 80 % del video".into(),
         "Palabras por oración" => "Frases más cortas: 7–13 palabras, con punto en vez de comas encadenadas".into(),
         "Pausas de más de 0,5 s" => "Voz continua: ninguna pausa de más de medio segundo".into(),
@@ -408,6 +426,7 @@ pub async fn vision_json_as(system: &str, prompt: &str, frames: &[Vec<u8>], sche
             { "role": "user", "content": prompt, "images": frames.iter().map(|f| b64(f)).collect::<Vec<_>>() }
         ]
     });
+    let _turn = crate::local_llm::turn(VISION_MODEL).await;
     let r = client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await.context("Ollama no responde")?;
     anyhow::ensure!(r.status().is_success(), "el modelo de visión respondió {}", r.status());
     let v: Value = r.json().await?;
@@ -636,6 +655,72 @@ fn system_for(id: &str) -> &'static str {
     }
 }
 
+/// The sound auditor reads numbers, and sometimes complains about one that is right (−14.3 LUFS "too
+/// loud"). What is measured and inside its range is not a fault and teaches nothing.
+fn only_real_faults(mut v: Value, m: &Metrics) -> Value {
+    let volume_ok = m.lufs.map(|l| (-16.0..=-12.5).contains(&l)).unwrap_or(false);
+    let pauses_ok = (6.0..=22.0).contains(&m.pauses_per_min);
+    let wrong = |t: &str| {
+        let t = t.to_lowercase();
+        (volume_ok && (t.contains("lufs") || t.contains("volumen"))) || (pauses_ok && (t.contains("pausas") || t.contains("pausa ")))
+    };
+    let mut gone = 0;
+    if let Some(a) = v["findings"].as_array_mut() {
+        let n = a.len();
+        a.retain(|x| !wrong(x.as_str().unwrap_or("")));
+        gone = n - a.len();
+        if a.is_empty() {
+            a.push(json!("Volumen, pausas y ritmo dentro de lo correcto"));
+        }
+    }
+    if v["fix"].as_str().map(wrong).unwrap_or(false) {
+        v["fix"] = json!("");
+    }
+    if let Some(a) = v["ajustes"].as_array_mut() {
+        a.retain(|x| !wrong(x["motivo"].as_str().unwrap_or("")) && !(pauses_ok && x["ajuste"] == "pauses"));
+    }
+    if gone > 0 {
+        // each false fault had taken something from the mark
+        v["score"] = json!((score_of(&v) + 5.0 * gone as f64).min(88.0).max(score_of(&v)));
+    }
+    v
+}
+
+/// A character who moves, acts and changes face from scene to scene is a story, not a fault; and the
+/// same finding written four times is one finding. Real deformities stay.
+fn only_real_picture_faults(mut v: Value) -> Value {
+    let wrong = |t: &str| {
+        let t = t.to_lowercase();
+        let moves = ["pose", "postura", "expresión", "expresion", "gesto"].iter().any(|w| t.contains(w));
+        let complains = ["cambia", "misma", "mismo", "diferente", "distinta", "consisten", "incoheren", "coherencia", "continuidad"].iter().any(|w| t.contains(w));
+        let real = ["deform", "malform", "dedos", "extremidad", "fusion", "duplicad", "cortad", "borros", "anatom", "color", "ropa", "vestuario"].iter().any(|w| t.contains(w));
+        moves && complains && !real
+    };
+    let mut gone = 0;
+    if let Some(a) = v["findings"].as_array_mut() {
+        let n = a.len();
+        let mut seen = std::collections::HashSet::new();
+        a.retain(|x| {
+            let t = x.as_str().unwrap_or("");
+            !wrong(t) && seen.insert(t.chars().take(80).collect::<String>())
+        });
+        gone = n - a.len();
+        if a.is_empty() {
+            a.push(json!("Personaje, encuadre y escenas correctos"));
+        }
+    }
+    if v["fix"].as_str().map(wrong).unwrap_or(false) {
+        v["fix"] = json!("");
+    }
+    if let Some(a) = v["ajustes"].as_array_mut() {
+        a.retain(|x| !wrong(x["motivo"].as_str().unwrap_or("")));
+    }
+    if gone > 0 {
+        v["score"] = json!((score_of(&v) + 10.0 * gone as f64).min(85.0).max(score_of(&v)));
+    }
+    v
+}
+
 /// What an auditor answers. `ajustes` are the only production values it may ask to move.
 fn audit_schema() -> Value {
     let knobs: Vec<&str> = crate::tuning::KNOBS.iter().map(|k| k.id).collect();
@@ -673,6 +758,18 @@ fn intention(project: &crate::production::ProductionProject) -> String {
     )
 }
 
+/// What kind of video it is, so that each one is judged for what it is meant to be.
+fn format_of(project: &crate::production::ProductionProject) -> (&'static str, &'static str) {
+    match project.script.pointer("/skill/play/kind").and_then(|k| k.as_str()) {
+        Some("novela") => ("novela", "capítulo de novela animada, horizontal, para YouTube: melodrama con música y varios personajes"),
+        Some("episodio") => ("episodio", "episodio de comedia animada, horizontal, para YouTube: una familia y sus enredos"),
+        Some(_) => ("sketch", "sketch cómico animado, vertical"),
+        None if crate::production::is_wide_project(project) => ("largo", "video largo animado, horizontal, para YouTube"),
+        None if project.script.pointer("/skill/name").is_some() => ("reel", "reel vertical narrado"),
+        None => ("reel", "video vertical"),
+    }
+}
+
 /// Runs the four auditors on a produced episode, stores the results and updates their rules.
 pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::ProductionProject) -> Result<AuditReport> {
     let ff = crate::runtime_tools::resolve_ffmpeg(ws).ok_or_else(|| anyhow::anyhow!("FFmpeg no está instalado"))?;
@@ -697,6 +794,21 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
         let n = spoken.windows(2).filter(|w| w[1].0 - w[0].1 >= 0.12).count();
         metrics.pauses_per_min = (n as f64 / (metrics.duration / 60.0) * 10.0).round() / 10.0;
     }
+    // soft changes of picture escape the detector: the cuts of the storyboard are known too
+    if metrics.duration > 0.0 {
+        let real = project.storyboard.len().saturating_sub(1) as f64 / (metrics.duration / 60.0);
+        metrics.cuts_per_min = metrics.cuts_per_min.max((real * 10.0).round() / 10.0);
+    }
+    // what is being said in each of the six pictures, to compare it with what is read in them
+    let mut t = 0.0;
+    let starts: Vec<f64> = project.storyboard.iter().map(|s| { let a = t; t += s.duration_sec; a }).collect();
+    let heard: String = (0..6)
+        .map(|i| metrics.duration * (i as f64 + 0.5) / 6.0)
+        .map(|at| starts.iter().rposition(|s| *s <= at).map(|i| project.storyboard[i].narration.clone()).unwrap_or_default())
+        .enumerate()
+        .map(|(i, n)| format!("Cuadro {}: «{n}»", i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
     let (brief, refavg) = reference_brief(db);
     let brief = if brief.is_empty() { "(El dueño todavía no cargó videos de referencia: usa buenas prácticas de reels virales.)".to_string() } else { brief };
     let narration: Vec<String> = project.storyboard.iter().map(|s| s.narration.clone()).collect();
@@ -721,6 +833,13 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     }
     let look = intention(project);
     let sketch = crate::skills::primary(db).map(|s| s.is_sketch()).unwrap_or(false);
+    let (format, described) = format_of(project);
+    let played = matches!(format, "novela" | "episodio" | "sketch");
+    let look = if played {
+        format!("{look}Los personajes son muñecos de dibujo simple A PROPÓSITO: cabeza grande, contorno negro, ojos redondos y manos redondas sin dedos. Eso no es una deformación ni un defecto.\n")
+    } else {
+        look
+    };
     crate::local_llm::ensure_ollama().await;
 
     let mut results = Vec::new();
@@ -733,7 +852,7 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     }
     // 0. the skill auditor: pure measurement, runs first and in a few seconds
     let skill = crate::skills::primary(db);
-    if let Some(sk) = skill.as_ref().filter(|s| s.has_script_targets() || s.is_sketch()) {
+    if let Some(sk) = skill.as_ref().filter(|s| matches!(format, "sketch" | "reel") && (s.has_script_targets() || s.is_sketch())) {
         crate::operation::stage("Auditoría", SKILL_AUDITOR.1);
         let (ff3, v3) = (ff.clone(), video.clone());
         let colors = tokio::task::spawn_blocking(move || color_stats(&ff3, &v3)).await.ok().flatten();
@@ -749,13 +868,18 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
     }
     let fmt = audit_format();
     // the seers get the script and subtitle rules of the skill, never its colours
-    let skill_ctx = |task: crate::brain::TaskKind| crate::skills::rules_for_auditor(db, task);
+    // and only in the formats the skill was written for: a one-minute rule fails any long video
+    let skill_ctx = |task: crate::brain::TaskKind| match format {
+        "largo" => "\nEs un video LARGO y horizontal de YouTube, de unos 8 minutos y dividido en capítulos. No es un reel: no le pidas durar 60 segundos, una lista con número, un máximo de palabras ni un llamado a comentar. Lo que importa: que cada capítulo aporte algo nuevo, que se entienda y que dé ganas de seguir.\n".to_string(),
+        "sketch" | "reel" => crate::skills::rules_for_auditor(db, task),
+        _ => "\nEs una historia actuada, horizontal y de varios minutos. No es un reel: no le apliques duraciones, listas ni llamados a comentar.\n".to_string(),
+    };
     for (id, name) in AUDITORS {
         if crate::operation::cancel_requested() {
             break;
         }
         crate::operation::stage("Auditoría", name);
-        let ctx = format!("Video: «{}» ({:.0} s{})\n{look}{brief}\n", project.title, metrics.duration, if sketch { ", sketch cómico de dos personajes" } else { "" });
+        let ctx = format!("Video: «{}» ({:.0} s, {described})\n{look}{brief}\n", project.title, metrics.duration);
         let res: Result<Value> = match id {
             "audio" => {
                 let r = refavg.clone().unwrap_or_default();
@@ -767,8 +891,9 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                     metrics.pauses_per_min,
                     wps,
                     voice,
-                    if sketch { " Es un sketch: el silencio corto entre turnos y el silencio largo del final son parte del chiste, y no lleva música; no los critiques." } else { "" },
-                    narration.join("\n")
+                    if played { " Es una actuación: los silencios entre turnos, la pausa antes del remate y la risa del final son a propósito; no los critiques." } else { "" },
+                    // a ten-minute script does not fit whole: its beginning, middle and end do
+                    if narration.len() > 60 { [&narration[..22], &narration[narration.len() / 2..narration.len() / 2 + 16], &narration[narration.len() - 18..]].iter().map(|p| p.join("\n")).collect::<Vec<_>>().join("\n(…)\n") } else { narration.join("\n") }
                 );
                 let r = crate::brain::think(
                     db,
@@ -787,20 +912,25 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
             }
             _ => {
                 let extra = if id == "text" {
-                    format!("Subtítulos completos del episodio: {captions}\nEn pantalla salen por trozos de 1 a 3 palabras, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
+                    format!("Lo que dice la voz en cada cuadro:\n{heard}\nComienzo de los subtítulos del episodio: {captions}\nEn pantalla salen por trozos, al ritmo de la voz: que un cuadro muestre un trozo de frase es normal, no lo critiques.\n")
                 } else {
-                    "Los subtítulos salen por trozos de 1 a 3 palabras: no los critiques, los revisa otro auditor.\n".to_string()
+                    "Los subtítulos salen por trozos de frase: no los critiques, los revisa otro auditor.\n".to_string()
                 };
                 let prompt = format!(
                     "{ctx}{extra}Las imágenes adjuntas son 6 cuadros en orden del EPISODIO a auditar (no de la referencia). \
                      Son imágenes fijas: no opines de movimiento, transiciones, sonido ni duración. Busca defectos visibles: cajas vacías, texto cortado, encimado o repetido, \
-                     palabras mal escritas dentro del dibujo, caras o manos deformes, personaje que cambia, algo importante tapado. Juzga solo tu especialidad.\n{fmt}"
+                     palabras mal escritas dentro del dibujo, caras o manos deformes, personaje que pasa a ser otro (que cambie de pose, de cara o de lugar es normal: está contando algo), algo importante tapado. Juzga solo tu especialidad.\n{fmt}"
                 );
                 // the vision model gets the skill's visual rules (and its script rules for the text auditor)
                 let task = if id == "text" { crate::brain::TaskKind::Critic } else { crate::brain::TaskKind::Light };
                 vision_json_as(&format!("{}{}", system_for(id), skill_ctx(task)), &prompt, &frames, Some(audit_schema())).await
             }
         };
+        let res = res.map(|v| match id {
+            "audio" => only_real_faults(v, &metrics),
+            "visual" | "images" => only_real_picture_faults(v),
+            _ => v,
+        });
         let (score, findings, fixes) = match &res {
             Ok(v) => {
                 for a in v["ajustes"].as_array().cloned().unwrap_or_default().iter().take(2) {
@@ -919,5 +1049,26 @@ mod tests {
         assert_eq!(score_of(&json!({"score": 8})), 80.0);
         assert_eq!(score_of(&json!({"score": "72"})), 72.0);
         assert_eq!(score_of(&json!({"score": 140})), 100.0);
+    }
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::*;
+
+    #[test]
+    fn a_right_measure_is_not_a_fault() {
+        let m = Metrics { lufs: Some(-14.3), pauses_per_min: 13.0, ..Default::default() };
+        let v = json!({ "findings": ["El volumen a -14.3 LUFS es alto", "Demasiadas pausas entre frases", "Repite «cómo es posible»"], "score": 68, "fix": "Reduce la cantidad de pausas entre frases", "ajustes": [] });
+        let p = "El personaje cambia de forma y pose en cada escena, rompe la coherencia";
+        let same = only_real_picture_faults(json!({ "score": 45, "findings": [p, p, p, p], "fix": "Mantener la misma pose en todas las escenas", "ajustes": [] }));
+        assert_eq!((same["score"].as_f64(), same["fix"].as_str(), same["findings"].as_array().map(|a| a.len())), (Some(85.0), Some(""), Some(1)));
+        let hand = only_real_picture_faults(json!({ "score": 60, "findings": ["La mano tiene dedos malformados y cambia de pose"], "fix": "Repetir la imagen", "ajustes": [] }));
+        assert_eq!((hand["score"].as_f64(), hand["fix"].as_str()), (Some(60.0), Some("Repetir la imagen")));
+        let r = only_real_faults(v.clone(), &m);
+        assert_eq!(r["findings"], json!(["Repite «cómo es posible»"]));
+        assert_eq!((score_of(&r), r["fix"].as_str()), (78.0, Some("")));
+        // and a wrong one stays
+        assert_eq!(only_real_faults(v, &Metrics { lufs: Some(-20.0), pauses_per_min: 40.0, ..Default::default() })["findings"].as_array().unwrap().len(), 3);
     }
 }

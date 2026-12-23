@@ -180,7 +180,7 @@ pub fn strip_directions(voz: &str) -> String {
             _ => {}
         }
     }
-    // "@vortica" on its own is the logo of the last shot, not something to read aloud
+    // "@canal" on its own is the logo of the last shot, not something to read aloud
     let handle = |s: &str| s.trim().starts_with('@') && s.split_whitespace().count() <= 2;
     let kept: Vec<String> = sentences(&flat).into_iter().filter(|s| !is_direction(s) && !handle(s)).collect();
     kept.join(" ")
@@ -215,11 +215,35 @@ pub fn prose_problems(voz: &str) -> Vec<String> {
     out
 }
 
+/// A title or a few words for a thumbnail. An answer that reached the length allowed was cut there,
+/// usually in the middle of a word: what is left always ends in a whole one.
+pub fn whole_label(raw: &str, max: usize) -> String {
+    let mut ws: Vec<&str> = raw.split_whitespace().collect();
+    if raw.trim().chars().count() + 1 >= max && ws.len() > 1 && !raw.trim_end().ends_with(['.', '!', '?', '…']) {
+        ws.pop();
+        while ws.len() > 1 && words(ws[ws.len() - 1]).last().map(|w| TAIL_STOP.contains(&w.to_lowercase().as_str())).unwrap_or(true) {
+            ws.pop();
+        }
+    }
+    let mut t = ws.join(" ").trim_end_matches(['.', ',', ';', ':']).to_string();
+    for (open, close) in [('¡', '!'), ('¿', '?')] {
+        if t.contains(open) && !t.contains(close) {
+            t.push(close);
+        }
+    }
+    t
+}
+
 /// Small models slip on the article of masculine words that look feminine and the other way round
 /// ("la insomnio", "la problema", "el mano"). A closed list, so nothing correct is touched.
 pub fn fix_articles(voz: &str) -> String {
     const MASC: [&str; 16] = ["insomnio", "problema", "sistema", "tema", "programa", "día", "mapa", "planeta", "idioma", "clima", "síntoma", "dilema", "truco", "sueño", "cerebro", "descanso"];
-    const FEM: [&str; 8] = ["mano", "foto", "moto", "noche", "leche", "llave", "clave", "mente"];
+    const FEM: [&str; 29] = [
+        "mano", "foto", "moto", "noche", "leche", "llave", "clave", "mente", "siesta", "casa", "cosa", "mesa", "persona", "silla", "puerta", "cama", "comida", "pila", "pregunta", "respuesta",
+        "vez", "tarde", "gente", "calle", "caída", "llegada", "partida", "despedida", "herida",
+    ];
+    // "traición", "verdad", "actitud": no masculine word ends like these
+    let fem = |w: &str| FEM.contains(&w) || (w.chars().count() > 4 && ["ción", "sión", "dad", "tad", "tud"].iter().any(|e| w.ends_with(e)));
     let core = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
     let toks: Vec<&str> = voz.split(' ').collect();
     let mut out: Vec<String> = toks.iter().map(|w| w.to_string()).collect();
@@ -230,10 +254,10 @@ pub fn fix_articles(voz: &str) -> String {
             "La" if MASC.contains(&next.as_str()) => "El",
             "una" if MASC.contains(&next.as_str()) => "un",
             "Una" if MASC.contains(&next.as_str()) => "Un",
-            "el" if FEM.contains(&next.as_str()) => "la",
-            "El" if FEM.contains(&next.as_str()) => "La",
-            "un" if FEM.contains(&next.as_str()) => "una",
-            "Un" if FEM.contains(&next.as_str()) => "Una",
+            "el" if fem(&next) => "la",
+            "El" if fem(&next) => "La",
+            "un" if fem(&next) => "una",
+            "Un" if fem(&next) => "Una",
             _ => continue,
         };
         out[i] = to.into();
@@ -245,6 +269,8 @@ pub fn fix_articles(voz: &str) -> String {
 /// Drops the tics that add nothing ("…hoy mismo", "permanentemente hoy") when the sentence stays whole.
 pub fn remove_tics(voz: &str) -> String {
     const TICS: [&str; 8] = [" hoy mismo", " ahora mismo", " en este momento", " de forma inmediata", " hoy en día", " sin duda alguna", " en todo momento", " ahora ya"];
+    // "una sesión de hoy mismo" would be left hanging on "de"
+    let hangs = |t: &str| words(t).last().map(|w| TAIL_STOP.contains(&w.to_lowercase().as_str())).unwrap_or(true);
     let mut out: Vec<String> = Vec::new();
     for s in sentences(voz) {
         let mut t = s.clone();
@@ -257,14 +283,17 @@ pub fn remove_tics(voz: &str) -> String {
             if let Some(i) = low.find(tic) {
                 let after = low[i + tic.len()..].chars().next();
                 let cut = format!("{}{}", &t[..i], &t[i + tic.len()..]);
-                if after.map(|c| !c.is_alphanumeric()).unwrap_or(true) && words(&cut).len() >= 4 {
+                if after.map(|c| !c.is_alphanumeric()).unwrap_or(true) && words(&cut).len() >= 4 && !hangs(&cut) {
                     t = cut;
                 }
             }
         }
         for (a, b) in [("mente hoy.", "mente."), ("mente ahora.", "mente."), (" hoy.", ".")] {
             if t.ends_with(a) && (a != " hoy." || words(&t).len() >= 10) {
-                t = format!("{}{b}", &t[..t.len() - a.len()]);
+                let cut = format!("{}{b}", &t[..t.len() - a.len()]);
+                if !hangs(&cut) {
+                    t = cut;
+                }
             }
         }
         out.push(t);
@@ -348,7 +377,7 @@ pub fn same_sentence(a: &str, b: &str) -> bool {
 }
 
 /// How many spoken sentences each block takes (~12 words each) in a 60 s reel of ~175 words.
-pub fn sentence_plan(script: &ParsedScript) -> Vec<usize> {
+pub fn sentence_plan(script: &ParsedScript, told: usize) -> Vec<usize> {
     let n = count_items(script).max(1);
     let mut item = 0;
     script
@@ -357,7 +386,7 @@ pub fn sentence_plan(script: &ParsedScript) -> Vec<usize> {
         .map(|b| match kind_of(&b.name) {
             "item" => {
                 item += 1;
-                (10 / n + usize::from(item <= 10 % n)).clamp(1, 3)
+                (told / n + usize::from(item <= told % n)).clamp(1, 5)
             }
             "giro" => 2,
             _ => 1,
@@ -400,8 +429,8 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
             let mut ws: Vec<String> = h.voz.split(' ').map(String::from).collect();
             for i in 1..ws.len() {
                 let before = ws[i - 1].to_lowercase();
-                let n = ORD.iter().skip(1).position(|o| *o == ws[i].to_lowercase()).map(|p| p + 2);
-                if matches!(before.as_str(), "estas" | "estos" | "las" | "los" | "hay" | "tus") && n.map(|n| n != items).unwrap_or(false) {
+                let n = ORD.iter().skip(1).position(|o| *o == ws[i].to_lowercase()).map(|p| p + 2).or_else(|| ws[i].parse().ok().filter(|n| (2..=9).contains(n)));
+                if matches!(before.as_str(), "estas" | "estos" | "las" | "los" | "hay" | "tus" | "tienes" | "van" | "son" | "con" | "sin") && n.map(|n| n != items).unwrap_or(false) {
                     ws[i] = ORD[items - 1].to_string();
                     break;
                 }
@@ -409,10 +438,28 @@ pub fn align_items(title: &str, script: &mut ParsedScript) {
             h.voz = ws.join(" ");
         }
     }
-    let noun = low.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
+    let noun_in = |t: &str| t.split(|c: char| !c.is_alphanumeric()).find_map(|w| NOUNS.iter().find(|(p, _)| *p == w).map(|(_, s)| *s));
+    // "Aquí tienes 3 razones…" is followed by "Razón uno", not by "Paso uno"
+    let noun = noun_in(&low).or_else(|| script.blocks.first().and_then(|b| noun_in(&b.voz.to_lowercase())));
     // the same word for every item, counted in order ("Paso tres" cannot open item 1)
     let mut same: Option<String> = noun.map(String::from);
     let mut item = 0;
+    let numbered = |v: &str| {
+        let mut w = v.split_whitespace();
+        let known = w.next().map(|a| a == "Número" || NOUNS.iter().any(|(_, s)| *s == a)).unwrap_or(false);
+        known && w.next().map(|n| ORD.contains(&n.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str())).unwrap_or(false)
+    };
+    // when the others are counted aloud, the one without a number sounds like it does not count
+    let counted: Vec<String> = script.blocks.iter().filter(|b| kind_of(&b.name) == "item" && numbered(&b.voz)).map(|b| b.voz.clone()).collect();
+    if counted.len() >= 2 && counted.len() < items {
+        let word = counted[0].split_whitespace().next().unwrap_or("Número").to_string();
+        for b in script.blocks.iter_mut().filter(|b| kind_of(&b.name) == "item" && !numbered(&b.voz) && !b.voz.trim().is_empty()) {
+            let v = b.voz.trim();
+            let open = v.starts_with(|c: char| !c.is_alphanumeric());
+            let low: String = if open { v.to_string() } else { v.chars().take(1).flat_map(|c| c.to_lowercase()).chain(v.chars().skip(1)).collect() };
+            b.voz = format!("{word} uno: {low}");
+        }
+    }
     for b in &mut script.blocks {
         item += usize::from(kind_of(&b.name) == "item");
         let mut it = b.voz.splitn(3, ' ');
@@ -961,6 +1008,10 @@ mod tests {
         assert_eq!(promised_items("10 trucos"), None);
         assert_eq!(fix_articles("para evitar la insomnio crónico. La noche y la mano"), "para evitar el insomnio crónico. La noche y la mano");
         assert_eq!(fix_articles("Tiene una problema en el mano"), "Tiene un problema en la mano");
+        assert_eq!(whole_label("¡Casi compramos un elef", 24), "¡Casi compramos!");
+        assert_eq!(whole_label("El control siente", 24), "El control siente");
+        assert_eq!(whole_label("¿Fue ella?", 10), "¿Fue ella?");
+        assert_eq!(fix_articles("¡O sea que necesita dormir un siesta!"), "¡O sea que necesita dormir una siesta!");
         assert_eq!(remove_tics("¿Y si tu batería durara el doble hoy mismo? Daña las celdas permanentemente hoy. Empieza hoy mismo."), "¿Y si tu batería durara el doble? Daña las celdas permanentemente. Empieza hoy mismo.");
         assert_eq!(remove_tics("Hoy mismito lo dejo hecho."), "Hoy mismito lo dejo hecho.");
         assert!(!is_clean_prose("Píldora magenta: COMISIONES. Tu banco cobra."));
@@ -975,6 +1026,14 @@ mod tests {
         let mut m = ParsedScript { blocks: vec![step("ÍTEM 1", "Paso tres: cierra la puerta."), step("ÍTEM 2", "Número dos: deja enfriar."), step("ÍTEM 3", "Paso tres: limpia la rejilla.")], ..Default::default() };
         align_items("¿Sabías que tu nevera gasta más?", &mut m);
         assert_eq!(m.blocks.iter().map(|b| b.voz.as_str()).collect::<Vec<_>>(), ["Paso uno: cierra la puerta.", "Paso dos: deja enfriar.", "Paso tres: limpia la rejilla."]);
+        let mut r = ParsedScript { blocks: vec![step("GANCHO", "Aquí tienes 2 razones para dormir."), step("ÍTEM 1", "Paso uno: descansas."), step("ÍTEM 2", "Paso dos: piensas.")], ..Default::default() };
+        align_items("Por qué dormir", &mut r);
+        assert_eq!(r.blocks[2].voz, "Razón dos: piensas.");
+        let mut q = ParsedScript { blocks: vec![step("GANCHO", "Aquí tienes tres trucos."), step("ÍTEM 1", "Truco uno: lees."), step("ÍTEM 2", "Truco dos: anotas."), step("ÍTEM 3", "Truco tres: repasas."), step("ÍTEM 4", "La clave es practicar.")], ..Default::default() };
+        align_items("Por qué se te olvida lo que lees", &mut q);
+        assert_eq!(q.blocks[0].voz, "Aquí tienes cuatro trucos.");
+        assert_eq!(q.blocks[4].voz, "Truco cuatro: la clave es practicar.");
+        assert_eq!(remove_tics("No leas sin un objetivo claro para tu sesión de hoy mismo."), "No leas sin un objetivo claro para tu sesión de hoy mismo.");
         let named = |n: &str, v: &str| Block { name: n.into(), voz: v.into(), ..Default::default() };
         let mut h = ParsedScript { blocks: vec![named("GANCHO", "Nunca pidas vacaciones sin saber estas tres cosas."), named("ÍTEM 1", "a"), named("ÍTEM 2", "b"), named("ÍTEM 3", "c"), named("ÍTEM 4", "d")], ..Default::default() };
         align_items("Lo que tu jefe piensa", &mut h);
@@ -1095,11 +1154,11 @@ CHEQUEO: palabras=…";
         assert_eq!(strip_directions("Ser puntual es la clave. @vortica"), "Ser puntual es la clave.");
         let b = |n: &str| Block { name: n.into(), ..Default::default() };
         let mut s = ParsedScript { blocks: vec![b("GANCHO"), b("ÍTEM 1"), b("ÍTEM 2"), b("ÍTEM 3"), b("ÍTEM 4"), b("ÍTEM 5"), b("GIRO"), b("CTA")], ..Default::default() };
-        assert_eq!(sentence_plan(&s), [1, 2, 2, 2, 2, 2, 2, 1]);
+        assert_eq!(sentence_plan(&s, 13), [1, 3, 3, 3, 2, 2, 2, 1]);
         s.blocks.drain(4..6);
-        assert_eq!(sentence_plan(&s), [1, 3, 3, 3, 2, 1]);
+        assert_eq!(sentence_plan(&s, 13), [1, 5, 4, 4, 2, 1]);
         s.blocks.insert(1, b("ÍTEM 4"));
-        assert_eq!(sentence_plan(&s), [1, 3, 3, 2, 2, 2, 1]);
+        assert_eq!(sentence_plan(&s, 13), [1, 4, 3, 3, 3, 2, 1]);
         let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(join_sentences(&v(&["Error uno: cargas toda la noche.", "Desconéctalo al ochenta"])).unwrap(), "Error uno: cargas toda la noche. Desconéctalo al ochenta.");
         assert!(join_sentences(&v(&["Una frase bien escrita.", ""])).is_none());
@@ -1139,6 +1198,18 @@ CHEQUEO: palabras=…";
         let ok = "[0:00–0:04] GANCHO\nVOZ: Cuatro errores que te bajan la nota sin que lo notes.\n";
         assert_eq!(parse(&tighten(ok)).blocks[0].voz, parse(ok).blocks[0].voz);
     }
+}
+
+/// Nobody answers the comments one by one: the call says what is true. The word to write stays.
+/// "Comenta PLANTA y te mando la parte dos." -> "Comenta PLANTA si quieres la parte dos."
+pub fn honest_call(voz: &str) -> String {
+    for v in ["mando", "envío", "envio", "paso", "comparto", "regalo", "cuento", "doy", "dejo"] {
+        let promise = format!(" y te {v} ");
+        if let (true, Some(i)) = (voz.to_lowercase().contains("comenta"), voz.find(&promise)) {
+            return format!("{} si quieres {}", voz[..i].trim_end_matches(','), &voz[i + promise.len()..]);
+        }
+    }
+    voz.to_string()
 }
 
 /// Small models leave a word in capitals and go on shouting ("Comenta SUCCIÓN Y TE MANDO EL
@@ -1195,5 +1266,15 @@ mod tidy_tests {
         assert_eq!(tidy_words("Comenta ATAJOS y te mando la lista.", all), "Comenta ATAJOS y te mando la lista.");
         assert_eq!(tidy_words("La IA lee tu ADN en segundos.", all), "La IA lee tu ADN en segundos.");
         assert_eq!(tidy_words("Brilla más que el sol.", "La solución está en el solar"), "Brilla más que el sol.");
+    }
+}
+
+#[cfg(test)]
+mod call_tests {
+    #[test]
+    fn the_call_to_comment_promises_nothing_nobody_will_do() {
+        let f = super::honest_call;
+        assert_eq!(f("Comenta PLANTA y te mando la parte dos de este dato."), "Comenta PLANTA si quieres la parte dos de este dato.");
+        assert_eq!(f("Guárdalo y sígueme para más."), "Guárdalo y sígueme para más.");
     }
 }

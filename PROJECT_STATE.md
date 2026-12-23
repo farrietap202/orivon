@@ -1,9 +1,9 @@
 # PROJECT_STATE.md — Live Engineering Checkpoint
 
-- **Current Version**: `v0.2.2` (Full Windows Desktop UX & Button Audit: every action button across all 13 modules + sidebar + update modal now transitions cleanly to busy state with spinner and double-click lock, unified error handling & floating toast notifications, silent cold-start retry, per-episode Studio review state, 37-agent department/text filter, active Claude mode highlight, clipboard Copy buttons for Tunnel URL & PIN, and zero leftover Vektor dialogue strings)
+- **Current Version**: `v0.5.0` (weekly calendar, novels, viral radar, own-voice characters, wide YouTube videos, every screen on the phone)
 - **Platform Brand**: Orivon
-- **Media Brand**: Vórtica (*Lo que gira sin que lo veas* — ver docs/BRAND.md)
-- **Repository**: `https://github.com/farrietap202/orivon` (private)
+- **Media Brand**: Tuanimados (*La vida, pero animada* — ver docs/BRAND.md)
+- **Repository**: `https://github.com/farrietap202/orivon` (public)
 - **Release Pipeline**: Single `VERSION` source + tag-triggered workflow that publishes Windows, macOS (Apple Silicon + Intel) and Android together to `farrietap202/orivon-releases` (see `docs/RELEASING.md`). Desktop updater verifies `SHA256SUMS.txt`.
 
 - 2026-12-15 Fase 2: router "Cerebro IA" (Claude por suscripción vía Claude Code CLI, Gemini API con grounding, Antigravity experimental, Claude API, Ollama), cliente Kling con presupuesto, render 1080p con movimiento por escena, guionista + crítico, QA con nota del crítico, token local por instalación. Ver docs/AI_BRAIN.md.
@@ -17,3 +17,4 @@
 - 2026-12-16 Correcciones: Orivon enciende Ollama si está apagado (modelos en H:\Ollama\models); cuota diaria de producción (antes solo lun/mar cada 15 min); SQLite parcheado (rusqlite 0.41, RUSTSEC-2026-0459); CI de Python y de seguridad arreglados; limpieza de instaladores viejos; documentos con la marca Vórtica.
 - 2026-12-16 Oficina isométrica de 3 pisos (motor compartido desktop/Android): torre escalonada, azotea, isla de publicación, cielo día/noche, agentes animados con actividad real del cerebro, panel de actividad y grafo de conocimiento; endpoint /api/v1/office.
 - 2026-12-16 Estilo de video «Animación 2D tipo reels» (tarjetas animadas + presentador Vorti, subtítulos arriba), director de arte con guía de estilo, nicho viral elegido por la IA, errores de Claude Code explicados + botón de inicio de sesión + pausa de proveedores con error de sesión/límite.
+- 2026-12-22 v0.5.0: motor de escenas animadas por muñecos (sketches, episodios familiares y novelas), videos 16:9 propios para YouTube (largos de 8 min con capítulos), calendario semanal de 3 videos al día por red con reemplazo automático de lo que quita el propietario, revisión de la semana antes de planear la siguiente, novelas de 15 capítulos, radar de videos virales, voces de mujer, niño y niña sacadas de la grabación del propietario, biblioteca de conocimiento interactiva, elección de nicho, canal Tuanimados con logo nuevo, logo nuevo de Orivon y todas las pantallas de la PC en el celular.

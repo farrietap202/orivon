@@ -193,7 +193,6 @@ pub async fn in_use(ws: &Path) -> Vec<serde_json::Value> {
     for (id, name, es, en) in [
         (WRITER_MODEL, "Gemma 4 12B", "Escribe los guiones, los critica y aprende de tus comentarios", "Writes and criticises scripts, learns from your comments"),
         (PREFERRED_MODEL, "Qwen 3.5 9B", "Mira los videos terminados: es la vista de los auditores", "Watches the finished videos: the auditors' eyes"),
-        ("orivon-writer", "Guionista de Orivon", "Tu guionista: el modelo de guiones con lo aprendido de tus videos", "Your writer: the script model plus what it learned from your videos"),
         (FALLBACK_MODEL, "Qwen 2.5 7B", "Suplente para equipos con menos memoria de video", "Stand-in for computers with less video memory"),
     ] {
         let s = size(id);

@@ -35,7 +35,7 @@ pub struct VisualsConfig {
     pub nasa_enabled: bool,
     pub commons_enabled: bool,
     pub pexels_photos_enabled: bool,
-    /// Subtle Vórtica colour grade + vignette on every still.
+    /// Subtle colour grade of the channel + vignette on every still.
     pub brand_grade: bool,
     pub ai_steps: u32,
     pub max_images_per_video: u32,
@@ -481,7 +481,50 @@ pub async fn generate_ai_image(ws: &Path, prompt: &str, out: &Path, seed: u64, s
 pub async fn generate_illustration(ws: &Path, look: &crate::art_direction::Look, prompt: &str, index: usize, second_shot: bool, out: &Path, steps: u32, vram_mb: u64) -> Result<()> {
     let full = crate::art_direction::illustration_prompt(look, prompt, index, second_shot);
     let seed = look.seed % 1_000_000 + index as u64 * 31 + second_shot as u64 * 7;
-    run_sd(ws, &full, out, seed, steps, vram_mb).await
+    // the model sometimes answers with a page of stacked panels: another seed usually draws one scene
+    for attempt in 0..3 {
+        run_sd(ws, &full, out, seed + attempt * 9973, steps, vram_mb).await?;
+        if !is_split(out) || stop_drawing() {
+            break;
+        }
+        tracing::info!("imagen {index}: salió partida en viñetas, se dibuja otra vez");
+    }
+    Ok(())
+}
+
+/// A picture made of stacked panels has a hard line from side to side in its middle zone.
+pub(crate) fn is_split(path: &Path) -> bool {
+    let Ok(p) = tiny_skia::Pixmap::load_png(path) else { return false };
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    const N: usize = 240;
+    if w < N || h < N {
+        return false;
+    }
+    let data = p.data();
+    // average colour of every cell of a 240 × 240 grid
+    let mut small = vec![[0i32; 3]; N * N];
+    for y in 0..N {
+        for x in 0..N {
+            let (x0, x1, y0, y1) = (x * w / N, (x + 1) * w / N, y * h / N, (y + 1) * h / N);
+            let mut sum = [0i32; 3];
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    let k = (yy * w + xx) * 4;
+                    for c in 0..3 {
+                        sum[c] += data[k + c] as i32;
+                    }
+                }
+            }
+            let n = ((x1 - x0) * (y1 - y0)).max(1) as i32;
+            small[y * N + x] = sum.map(|s| s / n);
+        }
+    }
+    let differs = |a: [i32; 3], b: [i32; 3]| (0..3).any(|c| (a[c] - b[c]).abs() > 22);
+    (N * 3 / 10..N * 7 / 10).any(|k| {
+        let across = (0..N).filter(|i| differs(small[(k + 1) * N + i], small[(k - 1) * N + i])).count();
+        let down = (0..N).filter(|i| differs(small[i * N + k + 1], small[i * N + k - 1])).count();
+        across.max(down) * 100 > N * 93
+    })
 }
 
 /// How long one picture may take. With everything in VRAM it is ~10 s; far beyond that the card
@@ -516,6 +559,7 @@ async fn run_sd_once(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, v
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let (w, h) = crate::canvas::picture();
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.arg("--diffusion-model")
         .arg(md.join(MODEL_FILES[0].file))
@@ -525,7 +569,7 @@ async fn run_sd_once(ws: &Path, full: &str, out: &Path, seed: u64, steps: u32, v
         .arg(md.join(MODEL_FILES[2].file))
         .arg("-p")
         .arg(&full)
-        .args(["--cfg-scale", "1.0", "--steps", &steps.to_string(), "-W", "768", "-H", "1344", "-s", &seed.to_string()])
+        .args(["--cfg-scale", "1.0", "--steps", &steps.to_string(), "-W", &w.to_string(), "-H", &h.to_string(), "-s", &seed.to_string()])
         .arg("-o")
         .arg(out)
         .current_dir(exe.parent().unwrap_or(ws))
@@ -973,7 +1017,7 @@ pub fn compose_filter(src_w: u32, src_h: u32, w: u32, h: u32, grade: bool) -> St
         )
     };
     if grade {
-        // Lift contrast a touch, warm highlights / violet shadows (Vórtica palette), soft vignette.
+        // Lift contrast a touch, warm highlights / violet shadows (house palette), soft vignette.
         format!("{base},eq=contrast=1.06:saturation=1.08,colorbalance=rs=-0.03:bs=0.05:rh=0.04:bh=-0.02,vignette=PI/5,format=rgb24")
     } else {
         format!("{base},format=rgb24")
@@ -1241,7 +1285,7 @@ fn normalize_png(ff: &Path, p: &Path) -> bool {
     let ok = crate::hardware::quiet_cmd(ff)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(p)
-        .args(["-vf", "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920", "-frames:v", "1"])
+        .args(["-vf", &{ let (w, h) = crate::canvas::dims(); format!("scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}") }, "-frames:v", "1"])
         .arg(&tmp)
         .status()
         .map(|s| s.success())
@@ -1274,15 +1318,40 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         notes.push("motion2d: FFmpeg no está instalado".into());
         return notes;
     };
-    let (cards, planned) = plan_cards(db, ws, title, scenes, cfg, look).await;
+    // a long video is planned in parts: the art director forgets scenes when there are too many
+    let (mut cards, mut planned) = (Vec::new(), true);
+    let size = if scenes.len() > 30 { 14 } else { scenes.len().max(1) };
+    for (k, part) in scenes.chunks(size).enumerate() {
+        if scenes.len() > size {
+            crate::operation::stage("Escenas", &format!("Director de arte: escenas {} a {} de {}", k * size + 1, k * size + part.len(), scenes.len()));
+        }
+        let (c, ok) = plan_cards(db, ws, title, part, cfg, look).await;
+        cards.extend(c);
+        planned &= ok;
+        if crate::operation::cancel_requested() {
+            break;
+        }
+    }
+    while cards.len() < scenes.len() {
+        cards.push(crate::motion2d::fallback_scene(&scenes[cards.len()].narration, cards.len()));
+    }
+    // the title of each part of a long video
+    for (c, s) in cards.iter_mut().zip(scenes.iter()).filter(|(_, s)| s.role == "capitulo") {
+        c.layout = "chapter".into();
+        c.headline = s.on_screen.clone();
+        c.badge = s.item_no.to_string();
+        c.progress.clear();
+    }
     if !planned {
         notes.push("motion2d: el director de arte no respondió; se usaron tarjetas automáticas".into());
     }
     let level = crate::tuning::current().screen_text;
     let mut cards = cards;
-    for (c, s) in cards.iter_mut().zip(scenes.iter()) {
+    for (c, s) in cards.iter_mut().zip(scenes.iter()).filter(|(_, s)| s.role != "capitulo") {
         c.declutter(&s.narration, level);
     }
+    // on a long video a picture lasts longer on screen: about one every seven seconds
+    let budget = if crate::canvas::is_wide() { ((scenes.iter().map(|s| s.duration_sec).sum::<f64>() / 6.5) as usize).clamp(20, 90) } else { cfg.max_images_per_video as usize };
     let batch = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let dir = ws.join("motion2d").join(&batch);
     // One illustration per scene (two for long ones), all in the drawing style of the episode.
@@ -1324,7 +1393,17 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
         // first shot of every scene, then a second one for the longest scenes while the budget lasts
         let mut jobs: Vec<(usize, bool)> = to_draw.iter().map(|i| (*i, false)).collect();
         jobs.extend(to_draw.iter().filter(|i| scenes[**i].duration_sec >= 3.2).map(|i| (*i, true)));
-        jobs.truncate(cfg.max_images_per_video as usize);
+        if crate::canvas::is_wide() && to_draw.len() > budget {
+            // the titles of the parts and one of every few sentences, spread over the whole video
+            let step = to_draw.len() as f64 / budget as f64;
+            let mut keep: Vec<usize> = (0..budget).filter_map(|k| to_draw.get((k as f64 * step) as usize).copied()).collect();
+            keep.extend(to_draw.iter().copied().filter(|i| scenes[*i].role == "capitulo" || *i == 0));
+            keep.sort_unstable();
+            keep.dedup();
+            jobs = keep.into_iter().map(|i| (i, false)).collect();
+        } else {
+            jobs.truncate(budget);
+        }
         let total = jobs.len();
         let mut failed = 0;
         for (n, (i, second)) in jobs.into_iter().enumerate() {
@@ -1352,24 +1431,27 @@ async fn motion2d_scenes(db: &DbPool, ws: &Path, title: &str, scenes: &mut [Scen
     // Without the local engine: Gemini pictures when the owner enabled them, then free photos.
     let missing: Vec<usize> = wanted.iter().copied().filter(|i| !illus.contains_key(i)).collect();
     if !missing.is_empty() && !crate::operation::cancel_requested() {
+        // a photo among drawings looks like a mistake: with most scenes drawn, the rest show the
+        // nearest drawing
+        let photos = cfg.photos_enabled && (cfg.prefer == "photos" || illus.len() * 2 < wanted.len());
         let mut gemini_ok = true;
         let mut used = Vec::new();
         for (n, i) in missing.iter().copied().enumerate() {
-            if n as u32 >= cfg.max_images_per_video || crate::operation::cancel_requested() {
+            if n as u32 >= cfg.max_images_per_video || crate::operation::cancel_requested() || (!gemini_ok && !photos) {
                 break;
             }
             crate::operation::stage("Escenas", &format!("Buscando imagen {}/{}", n + 1, missing.len()));
             let out = dir.join(format!("illus_{}.png", i + 1));
             if gemini_ok {
                 let full = crate::art_direction::illustration_prompt(look, &prompt_of(i), i, false);
-                let g = crate::gemini_images::generate_image_if_enabled(db, ws, &full, "9:16", &out).await;
+                let g = crate::gemini_images::generate_image_if_enabled(db, ws, &full, crate::canvas::name(), &out).await;
                 if g.used_gemini && out.exists() && normalize_png(&ff, &out) {
                     illus.insert(i, vec![out]);
                     continue;
                 }
                 gemini_ok = false; // disabled, no key or out of quota: don't insist on every scene
             }
-            if cfg.photos_enabled {
+            if photos {
                 let q = crate::media::stock_query(&prompt_of(i).replace("HERO", ""));
                 let two: String = q.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
                 if let Ok(credit) = find_photo_any(ws, cfg, &[q, two], &mut used, &out).await {
@@ -1573,6 +1655,14 @@ pub fn credits_from_script(script: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Encyclopedia articles the script was written with.
+pub fn sources_from_script(script: &serde_json::Value) -> Vec<String> {
+    script["kling"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str()).filter_map(|s| s.strip_prefix("source: ")).map(|t| format!("«{t}»")).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1639,5 +1729,32 @@ mod tests {
     fn credits_are_extracted() {
         let s = serde_json::json!({"kling": ["image: scene 1 foto", "credit: Foto: Ana (Pexels)", "stock: x"]});
         assert_eq!(credits_from_script(&s), vec!["Foto: Ana (Pexels)".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    #[test]
+    fn stacked_panels_are_told_from_one_scene() {
+        let dir = std::env::temp_dir().join(format!("orivon_split_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let draw = |name: &str, seam: bool| {
+            let mut p = tiny_skia::Pixmap::new(480, 480).unwrap();
+            for y in 0..480usize {
+                for x in 0..480usize {
+                    let v = if seam && y >= 240 { 40 } else { (120 + y / 8) as u8 };
+                    // one scene: a table edge that only crosses part of the picture
+                    let v = if !seam && y >= 240 && x < 300 { 40 } else { v };
+                    let k = (y * 480 + x) * 4;
+                    p.data_mut()[k..k + 4].copy_from_slice(&[v, v, v, 255]);
+                }
+            }
+            let f = dir.join(name);
+            p.save_png(&f).unwrap();
+            f
+        };
+        assert!(super::is_split(&draw("a.png", true)));
+        assert!(!super::is_split(&draw("b.png", false)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

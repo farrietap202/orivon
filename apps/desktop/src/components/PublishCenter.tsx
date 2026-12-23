@@ -42,6 +42,7 @@ const STATUS: Record<string, [string, string, string]> = {
   publishing: ['⏫', 'Subiendo…', 'Uploading…'],
   processing: ['⏳', 'Procesando en la red', 'Processing'],
   published: ['✅', 'Publicado', 'Published'],
+  scheduled_external: ['📅', 'En el calendario de la red', 'In the network calendar'],
   sent_to_inbox: ['📥', 'En tu bandeja de TikTok', 'In your TikTok inbox'],
   failed: ['❌', 'Falló', 'Failed'],
   cancelled_by_owner: ['🚫', 'Cancelado', 'Cancelled'],
@@ -413,7 +414,7 @@ export function PublishCenter({ lang, notify }: { lang: 'es' | 'en'; notify: (ms
                     {tr('Reintentar', 'Retry')}
                   </button>
                 )}
-                {['awaiting_approval', 'queued', 'failed'].includes(q.status) && (
+                {['awaiting_approval', 'queued', 'failed', 'scheduled_external'].includes(q.status) && (
                   <button className="btn" disabled={busy !== null} onClick={() => run('ca', async () => { await apiPost(`/api/v1/publish/${q.id}/cancel`, {}); }, tr('Cancelado', 'Cancelled'))}>
                     {tr('Cancelar', 'Cancel')}
                   </button>

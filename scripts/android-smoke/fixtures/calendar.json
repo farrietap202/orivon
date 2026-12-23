@@ -11,11 +11,11 @@
  "onboarding": {
   "bio_en": "What moves the world without you seeing it. Visual science in under a minute.",
   "bio_es": "Lo que gira sin que lo veas: la ciencia que mueve el mundo, explicada en menos de un minuto.",
-  "brand_name": "Vórtica",
+  "brand_name": "Tuanimados",
   "candidate_handles": [
-   "@vortica",
-   "@vortica.ciencia",
-   "@vorticatv"
+   "@tuanimados",
+   "@tuanimados.tv",
+   "@tuanimados_cr"
   ],
   "country": "CR (Costa Rica)",
   "human_required_steps": [
@@ -122,7 +122,7 @@
    "can_schedule": false,
    "connected": false,
    "country": "CR",
-   "handle": "Vórtica",
+   "handle": "Tuanimados",
    "pending_permissions": [
     "pages_manage_posts",
     "pages_read_engagement",
@@ -142,7 +142,7 @@
    "can_schedule": false,
    "connected": false,
    "country": "CR",
-   "handle": "@vortica.ciencia",
+   "handle": "@tuanimados.tv",
    "pending_permissions": [
     "instagram_content_publish",
     "instagram_manage_comments",
@@ -162,7 +162,7 @@
    "can_schedule": false,
    "connected": false,
    "country": "CR",
-   "handle": "@vortica",
+   "handle": "@tuanimados",
    "pending_permissions": [
     "video.publish",
     "video.upload",
@@ -182,7 +182,7 @@
    "can_schedule": false,
    "connected": false,
    "country": "CR",
-   "handle": "@vortica",
+   "handle": "@tuanimados",
    "pending_permissions": [
     "youtube.upload",
     "yt-analytics.readonly",

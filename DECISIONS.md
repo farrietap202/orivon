@@ -24,3 +24,16 @@
 
 ## ADR-0XX: Daily production quota (2026-12-16)
 - **Decision**: The autonomous loop produces every day up to `episodes_per_day` (default 2) and pauses when the publishing queue holds ~3 days of posts. Replaces the Mon/Tue-only window, which produced every 15 minutes on those days and nothing the rest of the week.
+
+## ADR: The channel is called Tuanimados (2026-12-22)
+- **Decision**: Owner disliked Vórtica (science spiral) once the channel became comedy and animation. **Tuanimados** = *tuanis* + *animados*, with a laughing toucan. The name lives in the database (`brand_json`), so it can change without a release. Orivon gets a new icon: an open O with a play button.
+
+## ADR: The week is the unit of work (2026-12-22)
+- **Decision**: `calendar.rs` plans 3 videos a day for the vertical networks and 3 for YouTube, one week ahead, makes them in order and publishes through the networks' own schedulers when they have one. A place the owner empties is planned again with another idea. When a week is made, the team reviews it (scores, stars, comments, views) and writes what changes before planning the next one. Replaces the daily quota.
+- **Why**: the owner wants to see and change what goes out, and the learning needs a closed set of videos to compare.
+
+## ADR: One shape per episode (2026-12-22)
+- **Decision**: YouTube episodes are produced in 16:9 and the rest in 9:16, instead of cropping one into the other: the crop made captions bigger than the picture.
+
+## ADR: The phone shows the computer's screens (2026-12-22)
+- **Decision**: the React screens are built once more as a script inside the APK (`assets/studio`). The WebView never holds the token: GETs are proxied and orders go through a JS bridge in `StudioView.kt`. One set of screens means the phone cannot fall behind the PC.

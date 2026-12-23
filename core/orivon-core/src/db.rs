@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 CREATE TABLE IF NOT EXISTS company_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     platform_brand TEXT NOT NULL DEFAULT 'Orivon',
-    media_brand TEXT NOT NULL DEFAULT 'Vórtica',
+    media_brand TEXT NOT NULL DEFAULT 'Tuanimados',
     niche TEXT NOT NULL DEFAULT 'Visual Science & Hidden Phenomena',
     timezone TEXT NOT NULL DEFAULT 'America/Costa_Rica',
     emergency_stop INTEGER NOT NULL DEFAULT 0,
@@ -637,6 +637,103 @@ fn run_migrations(conn: &Connection) -> Result<()> {
             status TEXT NOT NULL
         );",
     )?;
+    // ---- 0.5.0: weekly calendar, novels, viral radar and the channel's own name
+    let v050 = conn.execute("ALTER TABLE company_state ADD COLUMN brand_json TEXT NOT NULL DEFAULT '{}'", []).is_ok();
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN calendar_config_json TEXT NOT NULL DEFAULT '{}'", []);
+    let _ = conn.execute("ALTER TABLE company_state ADD COLUMN radar_channels_json TEXT NOT NULL DEFAULT '[]'", []);
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS plan_weeks (
+            id TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            report_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS plan_slots (
+            id TEXT PRIMARY KEY,
+            week TEXT NOT NULL,
+            day TEXT NOT NULL,
+            pos INTEGER NOT NULL,
+            track TEXT NOT NULL,
+            time TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            skill TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            idea TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            project_id TEXT NOT NULL DEFAULT '',
+            novel_id TEXT NOT NULL DEFAULT '',
+            chapter INTEGER NOT NULL DEFAULT 0,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS plan_slots_day ON plan_slots (day, status);
+        CREATE TABLE IF NOT EXISTS novels (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            genre TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            bible_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS novel_chapters (
+            novel_id TEXT NOT NULL,
+            n INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            what TEXT NOT NULL,
+            project_id TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            recap TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (novel_id, n)
+        );
+        CREATE TABLE IF NOT EXISTS viral_patterns (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            formula TEXT NOT NULL,
+            why TEXT NOT NULL DEFAULT '',
+            example TEXT NOT NULL DEFAULT '',
+            times REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );",
+    )?;
+    if v050 {
+        // The company publishes on its own: what the auditors approve goes out at its time. The
+        // owner can go back to approving one by one in Publicación.
+        let raw: String = conn.query_row("SELECT publish_config_json FROM company_state WHERE id = 1", [], |r| r.get(0)).unwrap_or_else(|_| "{}".into());
+        let mut j: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        if let Some(o) = j.as_object_mut() {
+            o.insert("approval_mode".into(), "auto".into());
+            o.insert("youtube_format".into(), "long".into());
+            o.insert("youtube_category_id".into(), "23".into());
+            o.insert("default_hashtags".into(), serde_json::json!(["humor", "animacion"]));
+            if let Some(p) = o.get_mut("platforms").and_then(|p| p.as_array_mut()) {
+                for x in p.iter_mut().filter_map(|x| x.as_object_mut()) {
+                    x.insert("enabled".into(), true.into());
+                    x.insert("max_per_day".into(), 3.into());
+                }
+            }
+        }
+        let _ = conn.execute("UPDATE company_state SET publish_config_json = ?1 WHERE id = 1", [j.to_string()]);
+        // The first editorial line (visible science) gives way to the new one, unless the owner
+        // wrote his own; and the news of Costa Rica come first.
+        let raw: String = conn.query_row("SELECT trends_config_json FROM company_state WHERE id = 1", [], |r| r.get(0)).unwrap_or_else(|_| "{}".into());
+        if let Ok(mut j) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if j["charter"]["channel_promise"].as_str().map(|p| p.starts_with("Revelamos la ciencia escondida")).unwrap_or(false) {
+                j["charter"] = serde_json::to_value(crate::trends::EditorialCharter::default()).unwrap_or_default();
+            }
+            if let Some(r) = j["regions"].as_array_mut().filter(|r| !r.iter().any(|x| x == "CR")) {
+                r.insert(0, "CR".into());
+            }
+            let _ = conn.execute("UPDATE company_state SET trends_config_json = ?1 WHERE id = 1", [j.to_string()]);
+        }
+        // A new name: handles that were never connected follow it.
+        let _ = conn.execute("UPDATE company_state SET media_brand = ?1 WHERE id = 1", [crate::brand::DEFAULT_NAME]);
+        let _ = conn.execute(
+            "UPDATE social_accounts SET handle = CASE platform WHEN 'facebook' THEN ?1 ELSE '@' || ?2 END WHERE can_publish = 0 AND (lower(handle) LIKE '%vortica%' OR lower(handle) LIKE '%vórtica%')",
+            [crate::brand::DEFAULT_NAME, crate::brand::DEFAULT_HANDLE],
+        );
+    }
     if first_time {
         // The auditors' old rules were accepted without a second opinion and repeated each other
         // ("crash zoom" four times): they start again under the new system. The owner's stay.
