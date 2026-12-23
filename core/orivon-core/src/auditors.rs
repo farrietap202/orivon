@@ -686,6 +686,41 @@ fn only_real_faults(mut v: Value, m: &Metrics) -> Value {
     v
 }
 
+/// A character who moves, acts and changes face from scene to scene is a story, not a fault; and the
+/// same finding written four times is one finding. Real deformities stay.
+fn only_real_picture_faults(mut v: Value) -> Value {
+    let wrong = |t: &str| {
+        let t = t.to_lowercase();
+        let moves = ["pose", "postura", "expresión", "expresion", "gesto"].iter().any(|w| t.contains(w));
+        let complains = ["cambia", "misma", "mismo", "diferente", "distinta", "consisten", "incoheren", "coherencia", "continuidad"].iter().any(|w| t.contains(w));
+        let real = ["deform", "malform", "dedos", "extremidad", "fusion", "duplicad", "cortad", "borros", "anatom", "color", "ropa", "vestuario"].iter().any(|w| t.contains(w));
+        moves && complains && !real
+    };
+    let mut gone = 0;
+    if let Some(a) = v["findings"].as_array_mut() {
+        let n = a.len();
+        let mut seen = std::collections::HashSet::new();
+        a.retain(|x| {
+            let t = x.as_str().unwrap_or("");
+            !wrong(t) && seen.insert(t.chars().take(80).collect::<String>())
+        });
+        gone = n - a.len();
+        if a.is_empty() {
+            a.push(json!("Personaje, encuadre y escenas correctos"));
+        }
+    }
+    if v["fix"].as_str().map(wrong).unwrap_or(false) {
+        v["fix"] = json!("");
+    }
+    if let Some(a) = v["ajustes"].as_array_mut() {
+        a.retain(|x| !wrong(x["motivo"].as_str().unwrap_or("")));
+    }
+    if gone > 0 {
+        v["score"] = json!((score_of(&v) + 10.0 * gone as f64).min(85.0).max(score_of(&v)));
+    }
+    v
+}
+
 /// What an auditor answers. `ajustes` are the only production values it may ask to move.
 fn audit_schema() -> Value {
     let knobs: Vec<&str> = crate::tuning::KNOBS.iter().map(|k| k.id).collect();
@@ -884,14 +919,18 @@ pub async fn audit_project(db: &DbPool, ws: &Path, project: &crate::production::
                 let prompt = format!(
                     "{ctx}{extra}Las imágenes adjuntas son 6 cuadros en orden del EPISODIO a auditar (no de la referencia). \
                      Son imágenes fijas: no opines de movimiento, transiciones, sonido ni duración. Busca defectos visibles: cajas vacías, texto cortado, encimado o repetido, \
-                     palabras mal escritas dentro del dibujo, caras o manos deformes, personaje que cambia, algo importante tapado. Juzga solo tu especialidad.\n{fmt}"
+                     palabras mal escritas dentro del dibujo, caras o manos deformes, personaje que pasa a ser otro (que cambie de pose, de cara o de lugar es normal: está contando algo), algo importante tapado. Juzga solo tu especialidad.\n{fmt}"
                 );
                 // the vision model gets the skill's visual rules (and its script rules for the text auditor)
                 let task = if id == "text" { crate::brain::TaskKind::Critic } else { crate::brain::TaskKind::Light };
                 vision_json_as(&format!("{}{}", system_for(id), skill_ctx(task)), &prompt, &frames, Some(audit_schema())).await
             }
         };
-        let res = res.map(|v| if id == "audio" { only_real_faults(v, &metrics) } else { v });
+        let res = res.map(|v| match id {
+            "audio" => only_real_faults(v, &metrics),
+            "visual" | "images" => only_real_picture_faults(v),
+            _ => v,
+        });
         let (score, findings, fixes) = match &res {
             Ok(v) => {
                 for a in v["ajustes"].as_array().cloned().unwrap_or_default().iter().take(2) {
@@ -1021,6 +1060,11 @@ mod sound_tests {
     fn a_right_measure_is_not_a_fault() {
         let m = Metrics { lufs: Some(-14.3), pauses_per_min: 13.0, ..Default::default() };
         let v = json!({ "findings": ["El volumen a -14.3 LUFS es alto", "Demasiadas pausas entre frases", "Repite «cómo es posible»"], "score": 68, "fix": "Reduce la cantidad de pausas entre frases", "ajustes": [] });
+        let p = "El personaje cambia de forma y pose en cada escena, rompe la coherencia";
+        let same = only_real_picture_faults(json!({ "score": 45, "findings": [p, p, p, p], "fix": "Mantener la misma pose en todas las escenas", "ajustes": [] }));
+        assert_eq!((same["score"].as_f64(), same["fix"].as_str(), same["findings"].as_array().map(|a| a.len())), (Some(85.0), Some(""), Some(1)));
+        let hand = only_real_picture_faults(json!({ "score": 60, "findings": ["La mano tiene dedos malformados y cambia de pose"], "fix": "Repetir la imagen", "ajustes": [] }));
+        assert_eq!((hand["score"].as_f64(), hand["fix"].as_str()), (Some(60.0), Some("Repetir la imagen")));
         let r = only_real_faults(v.clone(), &m);
         assert_eq!(r["findings"], json!(["Repite «cómo es posible»"]));
         assert_eq!((score_of(&r), r["fix"].as_str()), (78.0, Some("")));
