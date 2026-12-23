@@ -2340,7 +2340,7 @@ pub fn produce_episode_recorded(
     let project = ProductionProject {
         id: project_id.clone(),
         title: title.to_string(),
-        niche: "Visual Science & Hidden Phenomena".into(),
+        niche: pillar.to_string(),
         pillar: pillar.to_string(),
         language: language.to_string(),
         script,

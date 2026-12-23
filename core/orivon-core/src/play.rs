@@ -203,7 +203,10 @@ fn beats(p: &Play, voices: &[String], tune: &crate::tuning::Tuning) -> Vec<Beat>
         let n = sc.lines.len();
         let mut since_all = 0usize;
         let mut prev: Option<usize> = None;
+        // in a drama a silent face weighs only when it is not every third line
+        let mut since_stare = usize::MAX / 2;
         for (li, l) in sc.lines.iter().enumerate() {
+            since_stare += 1;
             let strong = matches!(l.mood.as_str(), "enojo" | "sorpresa" | "triste");
             let shot = if !l.object.is_empty() {
                 Shot::Object(si, li)
@@ -228,7 +231,8 @@ fn beats(p: &Play, voices: &[String], tune: &crate::tuning::Tuning) -> Vec<Beat>
             });
             prev = Some(l.who).filter(|w| *w != NARRATOR).or(prev);
             let ends = si == last_scene && li + 1 == n;
-            if l.hit && !ends {
+            if l.hit && !ends && (!novel || since_stare >= 5) {
+                since_stare = 0;
                 // whoever receives the blow
                 let to = sc.cast.iter().copied().find(|c| *c != l.who).unwrap_or(l.who);
                 let secs = if novel { 1.5 } else { 1.05 };
@@ -815,6 +819,17 @@ mod tests {
         assert!(matches!(b[hit + 1].shot, Shot::Stare(0, _)));
         assert!(b.iter().any(|x| x.shot == Shot::Laugh(0, 2) && x.say.text.contains("ja")));
         assert_eq!(b.last().unwrap().shot, Shot::Closing);
+    }
+
+    #[test]
+    fn silent_faces_in_a_drama_are_spaced() {
+        let mut p = sample("novela");
+        let l = p.scenes[0].lines[0].clone();
+        p.scenes[0].lines = (0..24).map(|i| Line { hit: i % 2 == 0, object: String::new(), ..l.clone() }).collect();
+        let b = beats(&p, &cast_voices(&p.cast), &crate::tuning::Tuning::default());
+        let at: Vec<usize> = b.iter().enumerate().filter(|(_, x)| matches!(x.shot, Shot::Stare(0, _)) && x.line.is_none()).map(|(i, _)| i).collect();
+        // the last one is the end of the chapter, which always has its own
+        assert!(at.len() >= 4 && at[..at.len() - 1].windows(2).all(|w| w[1] - w[0] >= 6), "{at:?}");
     }
 
     /// Every kind of shot in both shapes: ORIVON_PLAY_OUT=<folder> keeps the pictures.

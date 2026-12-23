@@ -642,7 +642,9 @@ async fn make(db: &DbPool, ws: &Path, s: &Slot) -> Result<String> {
     } else {
         crate::operation::set_title(&s.title);
         let pillar = crate::trends::get_config(db).charter.pillars.first().cloned().unwrap_or_default();
-        crate::production::produce_for(db, ws, &s.title, if get_config(db).niche.is_empty() { "General" } else { &pillar }, Some(&s.idea), wide, &s.skill).await
+        // the name under which the results are compared in the analytics
+        let about = if !get_config(db).niche.is_empty() && !pillar.is_empty() { pillar.as_str() } else if is_comedy(db, &s.skill) { "Humor de todos los días" } else { "Curiosidades" };
+        crate::production::produce_for(db, ws, &s.title, about, Some(&s.idea), wide, &s.skill).await
     };
     let proj = match made {
         Ok(p) => p,
