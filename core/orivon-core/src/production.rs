@@ -959,6 +959,10 @@ pub fn record_voice(workspace_dir: &Path, project_id: &str, title: &str, scenes:
         }
         return Ok(take);
     }
+    crate::operation::checkpoint()?;
+    if media_cfg.tts_engine == "clone" {
+        anyhow::bail!("Tu voz no pudo grabar ({}). No se usa otra voz: se intentará de nuevo", crate::voiceclone::last_error().unwrap_or_default());
+    }
     let combined_narration: String = texts.join(". ");
     let total_dur: f32 = scenes.iter().map(|s| s.duration_sec as f32).sum::<f32>().max(4.0);
     let report = audio::synthesize_episode_audio(workspace_dir, &audio_wav, &combined_narration, language, total_dur)?;

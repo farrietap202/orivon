@@ -550,8 +550,9 @@ pub async fn perform(db: &DbPool, ws: &Path, p: &Play, project_id: &str, media: 
     let lines: Vec<SpokenLine> = plan.iter().map(|b| b.say.clone()).collect();
     let (ws2, wav, mc) = (ws.to_path_buf(), out_dir.join("narration_mix.wav"), media.clone());
     let track = tokio::task::spawn_blocking(move || crate::audio::synthesize_lines(&ws2, &wav, &lines, "es", &mc, false, 0.10, 0.10))
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("no hay voz disponible para los personajes"))?;
+        .await?;
+    crate::operation::checkpoint()?;
+    let track = track.ok_or_else(|| anyhow::anyhow!("no se pudieron grabar las voces ({})", crate::voiceclone::last_error().unwrap_or_default()))?;
     let mut take = VoiceTake { report: track.report, windows: track.windows, durations: track.scene_durations, envelope: track.envelope };
     crate::production::fit_sketch(ws, &out_dir.join("narration_mix.wav"), &mut take);
     crate::operation::checkpoint()?;

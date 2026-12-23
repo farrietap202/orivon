@@ -855,6 +855,11 @@ pub async fn step(db: &DbPool, ws: &Path) -> Result<Option<String>> {
         return Ok(Some(format!("Semana del {} planeada", spanish_day(&w))));
     }
     let Some(s) = next(db) else { return Ok(None) };
+    // with the owner's voice on and not ready, a script would be written to be thrown away
+    if crate::media::get_config(db).tts_engine == "clone" && !crate::voiceclone::ready(ws) {
+        anyhow::ensure!(!crate::voiceclone::needs_repair(ws), "Tu voz se está terminando de instalar: los videos siguen en cuanto esté lista");
+        anyhow::bail!("Tu voz está activada pero falta la grabación o el motor de voz: revísalo en Calidad de video → Tu voz, o desactívala");
+    }
     if s.kind == "video" && s.title.is_empty() {
         think_day(db, ws, &s.day).await?;
     }

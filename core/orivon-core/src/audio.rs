@@ -541,10 +541,13 @@ pub fn synthesize_lines(
         match crate::voiceclone::synthesize(workspace_dir, &items, lang) {
             Ok(()) => cloned = Some(files),
             Err(e) => {
-                tracing::warn!("voz clonada falló, uso la voz local: {e}");
+                // the owner asked for no voice but theirs: the video is tried again later, and
+                // "Detener" does not wait for another voice to read everything
+                tracing::warn!("tu voz no pudo grabar: {e}");
                 for f in files {
                     let _ = std::fs::remove_file(f);
                 }
+                return None;
             }
         }
     }
