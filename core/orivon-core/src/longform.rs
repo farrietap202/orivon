@@ -174,6 +174,8 @@ pub async fn produce(db: &DbPool, ws: &Path, skill: &crate::skills::ActiveSkill,
     }
     scenes.push(scene(scenes.len() + 1, "¿Tú qué opinas? Te leo en los comentarios.".into(), "CIERRE", end, "remate", 0, 0));
     fact_check(db, ws, title, &mut scenes).await;
+    // about 128 words are said in a minute: never below the length asked for
+    drop_echoes(&mut scenes, (minutes * 131.0) as usize);
     crate::operation::checkpoint()?;
 
     let final_title = { let t = crate::skill_check::whole_label(&s(&plan["titulo"]), 86); if words(&t) < 3 { title.to_string() } else { t.trim_end_matches('.').to_string() } };
@@ -256,6 +258,38 @@ fn times(said: &[String], tic: &str) -> usize {
     said.iter().map(|x| crate::comedy::plain(x).matches(tic).count()).sum()
 }
 
+/// Runs of four words with something to say ("actúan como una entidad única").
+fn runs(s: &str) -> Vec<String> {
+    let w: Vec<String> = crate::comedy::plain(s).split_whitespace().map(String::from).collect();
+    w.windows(4).filter(|x| x.iter().filter(|y| y.chars().count() >= 5).count() >= 2).map(|x| x.join(" ")).collect()
+}
+
+/// The same words again and again tire more than a short chapter: a sentence built with a run of
+/// words already heard goes out, while its chapter keeps enough to tell and the video its length.
+fn drop_echoes(scenes: &mut Vec<SceneSpec>, floor: usize) {
+    let mut total: usize = scenes.iter().map(|s| words(&s.narration)).sum();
+    let mut heard: std::collections::HashSet<String> = Default::default();
+    let mut left: std::collections::HashMap<usize, usize> = Default::default();
+    for s in scenes.iter().filter(|s| s.role == "other") {
+        *left.entry(s.block_index).or_default() += words(&s.narration);
+    }
+    scenes.retain(|s| {
+        let r = runs(&s.narration);
+        let n = left.get(&s.block_index).copied().unwrap_or(0);
+        let w = words(&s.narration);
+        if s.role == "other" && r.iter().any(|x| heard.contains(x)) && n >= w + 95 && total >= w + floor {
+            total -= w;
+            left.insert(s.block_index, n - w);
+            return false;
+        }
+        heard.extend(r);
+        true
+    });
+    for (i, s) in scenes.iter_mut().enumerate() {
+        s.index = i + 1;
+    }
+}
+
 /// Tells the writer which phrases were already used up.
 fn worn_out(said: &[String]) -> String {
     let v: Vec<&str> = TICS.iter().filter(|(t, n)| times(said, t) >= *n).map(|t| t.0).collect();
@@ -318,7 +352,7 @@ fn clean_part(text: &str, already_said: bool) -> String {
     for s in crate::skill_check::sentences(text) {
         let p = crate::comedy::plain(&s);
         let p = p.trim_start_matches(|c: char| !c.is_alphanumeric());
-        if ["comenta ", "comentame", "suscribete", "siguenos", "sigueme", "dale like"].iter().any(|x| p.starts_with(x)) || p.contains("parte 2") || p.contains("segunda parte") {
+        if ["comenta ", "comentame", "suscribete", "siguenos", "sigueme", "dale like"].iter().any(|x| p.starts_with(x)) || p.starts_with("palabra clave") || p.contains("parte 2") || p.contains("segunda parte") {
             continue;
         }
         let tic = ["Casi nadie sabe que ", "Lo que casi nadie sabe es que ", "Pocos saben que "].iter().find_map(|t| s.strip_prefix(t));
@@ -400,6 +434,25 @@ mod tests {
         assert!(!out.contains("posible") && !out.contains("caja") && out.contains("drosera"), "{out}");
         // with little to tell nothing is taken out
         assert!(without_tics("¿Cómo es posible que se mueva?", &said).contains("posible"));
+    }
+
+    #[test]
+    fn the_same_words_are_not_heard_again_and_again() {
+        let long = "Los machos salen de noche y buscan un punto de encuentro entre los árboles más altos del jardín. ".repeat(1);
+        let mut v = vec![scene(1, "En la colonia todas actúan como una entidad única.".into(), "A", 1, "other", 1, 2)];
+        for i in 0..7 {
+            v.push(scene(i + 2, format!("{} {long}", ["Primero", "Segundo", "Tercero", "Cuarto", "Quinto", "Sexto", "Séptimo"][i]).replace("machos", ["machos", "gatos", "loros", "peces", "sapos", "monos", "zorros"][i]).replace("jardín", ["jardín", "bosque", "patio", "campo", "monte", "valle", "parque"][i]), "B", 2, "other", 2, 2));
+        }
+        v.push(scene(9, "Las hormigas actúan como una entidad única siempre.".into(), "B", 2, "other", 2, 2));
+        let mut same = v.clone();
+        drop_echoes(&mut same, 1_000);
+        assert_eq!(same.len(), v.len());
+        drop_echoes(&mut v, 0);
+        let all = v.iter().map(|s| s.narration.clone()).collect::<Vec<_>>().join(" ");
+        assert_eq!(all.matches("entidad única").count(), 1);
+        assert_eq!(v.last().unwrap().index, v.len());
+        // a chapter never ends up almost empty
+        assert!(v.iter().filter(|s| s.block_index == 2).map(|s| words(&s.narration)).sum::<usize>() >= 95);
     }
 
     #[test]
