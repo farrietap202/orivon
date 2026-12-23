@@ -359,7 +359,8 @@ async fn write(db: &DbPool, ws: &Path, topic: &str, notes: Option<&str>) -> Resu
     let unused: Vec<&Script> = b.guiones.iter().filter(|g| !t.houses.contains(&g.titulo)).collect();
     let house = unused.get(k % unused.len().max(1)).copied();
     if pool.is_empty() {
-        let g = house.or(b.guiones.get(k % b.guiones.len().max(1))).ok_or_else(|| anyhow::anyhow!("el guionista no entregó ningún sketch utilizable"))?;
+        // never one that was already performed: a repeated video is worse than one more attempt
+        let g = house.ok_or_else(|| anyhow::anyhow!("el guionista no entregó ningún sketch utilizable: se intentará de nuevo"))?;
         return Ok(Chosen { script: g.clone(), writer: "banco de la casa".into(), seed: String::new(), house: true, tried, wins: 0 });
     }
     crate::operation::stage("Guion", &format!("El público compara {} versiones", pool.len() + house.is_some() as usize));
@@ -983,7 +984,7 @@ mod tests {
     #[test]
     fn every_script_of_the_house_can_be_performed() {
         let b = bank();
-        assert!(b.guiones.len() >= 11 && b.semillas.len() >= 40);
+        assert!(b.guiones.len() >= 24 && b.semillas.len() >= 40);
         for g in &b.guiones {
             assert!(problems(g).is_empty(), "{}: {:?}", g.titulo, problems(g));
             assert!(g.lineas.iter().all(|l| l.quien < g.personajes.len() && toon::MOODS.contains(&l.cara.as_str()) && toon::POSES.contains(&l.gesto.as_str())), "{}", g.titulo);

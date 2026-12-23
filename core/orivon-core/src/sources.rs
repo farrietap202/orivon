@@ -127,7 +127,7 @@ pub async fn read_about(db: &DbPool, ws: &Path, subject: &str) {
         "fact_checker",
         TaskKind::Light,
         "Eres documentalista. Dices en qué artículos de una enciclopedia en español están los datos para un video.".into(),
-        format!("Video: {subject}\narticulos: de 2 a 4 títulos de artículos de enciclopedia, de 1 a 4 palabras cada uno, del más directo al más general. Nombres de cosas (animales, lugares, inventos, conceptos), no preguntas."),
+        format!("Video: {subject}\narticulos: de 2 a 4 títulos de artículos de enciclopedia, de 1 a 4 palabras cada uno, del más directo al más general. Nombres de cosas (animales, lugares, inventos, conceptos, personas), no preguntas ni ciencias enteras como «Biología» o «Historia»."),
         json!({ "type": "object", "required": ["articulos"], "properties": { "articulos": { "type": "array", "minItems": 2, "maxItems": 4, "items": { "type": "string", "minLength": 3, "maxLength": 50 } } } }),
     )
     .await;
