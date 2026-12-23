@@ -108,6 +108,32 @@ pub(crate) fn tidy_line(s: &str) -> String {
     crate::skill_check::fix_articles(&t)
 }
 
+/// "Libre o lejos de mí?" → "¿Libre o lejos de mí?": Spanish opens what it closes, and the voice
+/// reads it better.
+pub(crate) fn open_marks(t: &str) -> String {
+    let mut out = String::new();
+    let mut part = String::new();
+    let mut it = t.chars().peekable();
+    while let Some(c) = it.next() {
+        part.push(c);
+        let ends = matches!(c, '.' | '?' | '!' | '…') && it.peek().map(|n| n.is_whitespace()).unwrap_or(true);
+        if ends || it.peek().is_none() {
+            let body = part.trim_start();
+            let lead = part.len() - body.len();
+            let need = match c {
+                '?' if !part.contains('¿') => "¿",
+                '!' if !part.contains('¡') => "¡",
+                _ => "",
+            };
+            out.push_str(&part[..lead]);
+            out.push_str(need);
+            out.push_str(body);
+            part.clear();
+        }
+    }
+    out
+}
+
 /// Takes out a speaker's name that slipped into his line ("Beto: hola").
 fn without_name(t: String, names: &[String]) -> String {
     match t.split_once(':') {
@@ -178,7 +204,7 @@ pub(crate) fn read_lines(v: &Value, names: &[String]) -> Vec<Said> {
         .map(|a| {
             a.iter()
                 .filter_map(|l| {
-                    let texto = without_name(tidy_line(l["texto"].as_str()?), names);
+                    let texto = open_marks(&without_name(tidy_line(l["texto"].as_str()?), names));
                     let s = |k: &str| l[k].as_str().unwrap_or("").to_string();
                     (words(&texto) > 0).then_some(())?;
                     Some(Said { quien: find(l["quien"].as_str()?)?, texto, cara: s("cara"), gesto: s("gesto"), golpe: l["golpe"].as_bool().unwrap_or(false), reaccion: s("reaccion") })
@@ -930,6 +956,8 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
         }
     };
     out.retain(|l| !is_direction(&l.texto, &b.what, &b.ends, b.here));
+    // nobody says the same thing twice in a row
+    out.dedup_by(|b, a| b.quien == a.quien && plain(&b.texto) == plain(&a.texto));
     if let Some(l) = out.last_mut() {
         l.golpe = true;
     }
@@ -939,6 +967,16 @@ pub(crate) async fn write_scene(db: &DbPool, ws: &Path, b: &SceneBrief<'_>, best
 #[cfg(test)]
 mod kind_tests {
     use super::true_kind;
+
+    #[test]
+    fn questions_are_opened_as_well_as_closed() {
+        use super::open_marks;
+        assert_eq!(open_marks("Libre o lejos de mí?"), "¿Libre o lejos de mí?");
+        assert_eq!(open_marks("No. A costa de Elena? Sí."), "No. ¿A costa de Elena? Sí.");
+        assert_eq!(open_marks("Pero, ¿qué pasó? ¡Nada!"), "Pero, ¿qué pasó? ¡Nada!");
+        assert_eq!(open_marks("Es un... ¿perro?"), "Es un... ¿perro?");
+        assert_eq!(open_marks("Hola"), "Hola");
+    }
 
     #[test]
     fn deep_sentences_that_say_nothing_are_noticed() {

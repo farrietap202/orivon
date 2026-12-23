@@ -397,6 +397,21 @@ fn act_line(l: &Said, who: usize) -> Line {
     Line { who, text: l.texto.clone(), mood: ok(&l.cara, &toon::MOODS, "normal"), pose, react: if l.golpe { "sorpresa".into() } else { "normal".into() }, object: String::new(), hit: l.golpe }
 }
 
+/// What the corner says when a scene opens: when it happens, or else where. The mood of the scene
+/// ("Tensión", "Clímax") is the team's business, never the viewer's.
+fn scene_caption(moment: &str, place: &str, new_place: bool) -> String {
+    const WHEN: [&str; 34] = ["noche", "manana", "tarde", "mediodia", "amanecer", "atardecer", "madrugada", "hora", "horas", "minutos", "minuto", "dia", "dias", "semana", "semanas", "mes", "meses", "ano", "anos", "despues", "antes", "luego", "ayer", "hoy", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "medianoche", "anochecer", "alba"];
+    let m = tidy_line(moment.split(['/', '(', ',']).next().unwrap_or(""));
+    let p = crate::comedy::plain(&m);
+    if p.split_whitespace().any(|w| WHEN.contains(&w)) || p.chars().any(|c| c.is_ascii_digit()) {
+        m
+    } else if new_place {
+        tidy_line(place)
+    } else {
+        String::new()
+    }
+}
+
 /// The chapter written and ready to be filmed, and how it ended (for the summary).
 async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<(Play, String, Outline)> {
     let novel_id = nov.id.as_str();
@@ -424,7 +439,7 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
             format!(
                 "{base}\n\nLO QUE YA PASÓ:\n{}\nCAPÍTULO {n} DE {CHAPTERS}: «{}». {}\nGancho final: {}\n{next}\n\n\
                  Divide el capítulo en {count} escenas. Alterna lugares y tonos (tensión, ternura, un respiro de humor). Cada escena tiene de 2 a 3 personajes con deseos que chocan. \
-                 La última termina exactamente en el gancho. resumen_anterior: 2 o 3 frases del narrador, con nombres y hechos, {}. miniatura: de 2 a 4 palabras con tensión.",
+                 La última termina exactamente en el gancho. momento: cuándo pasa, como lo leería el público («Esa misma noche», «Al día siguiente», «Una hora después»), nunca el tono. resumen_anterior: 2 o 3 frases del narrador, con nombres y hechos, {}. miniatura: de 2 a 4 palabras con tensión.",
                 if recaps.is_empty() { "Nada: es el primer capítulo.\n".to_string() } else { recaps.clone() },
                 o.title,
                 o.what,
@@ -482,7 +497,7 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
                 ),
                 ends: if i + 1 == escenas.len() { o.hook.clone() } else { e["termina"].as_str().unwrap_or("").into() },
                 here: &here,
-                rule: "Es drama: marca \"golpe\": true solo en las 2 o 3 frases que cambian la escena. Alguien quiere algo concreto de otro y se lo pide, se lo niega o se lo quita. Al terminar la escena, algo cambió y el público puede contarlo en una frase. Cosas y hechos, no reflexiones. No revelen la verdad completa antes de tiempo, pero sí una pista clara.",
+                rule: "Es drama: marca \"golpe\": true solo en las 2 o 3 frases que cambian la escena. Alguien quiere algo concreto de otro y se lo pide, se lo niega o se lo quita. Al terminar la escena, algo cambió y el público puede contarlo en una frase. Cosas y hechos, no reflexiones. Cada persona trata a cada persona siempre igual, de usted o de tú, sin mezclar. No revelen la verdad completa antes de tiempo, pero sí una pista clara.",
                 words: (105, 150),
             },
             false,
@@ -502,7 +517,7 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
         });
         scenes.push(Scene {
             set,
-            caption: tidy_line(e["momento"].as_str().unwrap_or("").split(['/', '(', ',']).next().unwrap_or("")),
+            caption: scene_caption(e["momento"].as_str().unwrap_or(""), &places[pi], scenes.last().map(|s: &Scene| s.set != set).unwrap_or(true)),
             music: e["musica"].as_str().unwrap_or("drama").into(),
             lines: lines.iter().map(|l| act_line(l, on[l.quien])).collect(),
             cast: on,
@@ -623,6 +638,14 @@ mod concept_tests {
             assert_eq!(cast.iter().map(old).collect::<Vec<_>>(), [false, true, true, false]);
             assert!(!["bigote", "barba"].contains(&cast[0].extra.as_str()) && cast[0].outfit != "traje" && cast[2].outfit == "traje");
         }
+    }
+
+    #[test]
+    fn the_corner_never_shows_the_mood_of_the_scene() {
+        assert_eq!(scene_caption("Tensión", "Oficina del puerto", true), "Oficina del puerto");
+        assert_eq!(scene_caption("Clímax", "Oficina del puerto", false), "");
+        assert_eq!(scene_caption("Esa misma noche", "Oficina del puerto", false), "Esa misma noche");
+        assert_eq!(scene_caption("Al día siguiente / tensión", "Muelle", true), "Al día siguiente");
     }
 
     #[test]
