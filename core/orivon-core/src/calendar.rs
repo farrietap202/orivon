@@ -386,6 +386,12 @@ fn known_titles(db: &DbPool) -> Vec<String> {
     v
 }
 
+/// Titles with a place in the calendar from the day before yesterday on.
+fn week_titles(db: &DbPool) -> Vec<String> {
+    let from = (now_local(db).date_naive() - Duration::days(2)).format("%Y-%m-%d").to_string();
+    query(db, "WHERE title <> '' AND kind = 'video' AND status <> 'quitado' AND day >= ?1", &[&from]).into_iter().map(|s| s.title).collect()
+}
+
 /// What the last week taught, for the planner.
 fn lessons(db: &DbPool) -> String {
     let conn = db.lock().unwrap();
@@ -537,7 +543,9 @@ async fn think_places(db: &DbPool, ws: &Path, day: &str, mut left: Vec<Slot>, co
             let t = tidy_line(v["titulo"].as_str().unwrap_or("")).trim_end_matches('.').to_string();
             let idea = if comedy { comedy_idea(&v) } else { clean_idea(v["idea"].as_str().unwrap_or("")) };
             let scares = !comedy && !crate::trends::is_health_claim(&c.niche) && crate::trends::is_health_claim(&format!("{t}. {idea}"));
-            if t.split_whitespace().count() < 3 || crate::topics::is_repeated(&t, &now_known) || crate::comedy::unfit(&t) || scares {
+            if t.split_whitespace().count() < 3 || crate::topics::is_repeated(&t, &now_known)
+                // the same subject does not come twice in a week, unless the owner wants a single niche
+                || (c.niche.is_empty() && week_titles(db).iter().any(|k| crate::topics::same_subject(&t, k))) || crate::comedy::unfit(&t) || scares {
                 again.push(s.clone());
                 continue;
             }

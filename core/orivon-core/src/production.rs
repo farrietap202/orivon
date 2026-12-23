@@ -1594,8 +1594,9 @@ async fn draft_with_skill(
     // the call to comment needs a word to write
     if let Some(b) = parsed.blocks.iter_mut().find(|b| crate::skill_check::kind_of(&b.name) == "cta") {
         if cta_word(&b.voz).is_none() {
-            b.voz = "Comenta GUÍA y te mando la lista completa para guardarla.".into();
+            b.voz = "Comenta GUÍA si quieres la segunda parte de esta lista.".into();
         }
+        b.voz = crate::skill_check::honest_call(&b.voz);
     }
     text = crate::skill_check::to_text(&parsed);
     let scenes = scenes_from_script(&parsed, title, engine);

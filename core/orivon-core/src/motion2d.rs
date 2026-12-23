@@ -1187,7 +1187,7 @@ fn stage(comp: &str, surface: &str, seed: u64) -> Stage {
     match comp {
         "poster" => Stage { pic: (0.0, 410.0, w, h - 410.0), tilt: 0.0, widget_bottom: 1370.0, widget_max_h: 620.0, headline: Some((170.0, 84.0)) },
         "split" => Stage { pic: (0.0, 0.0, w, 1230.0), tilt: 0.0, widget_bottom: 1680.0, widget_max_h: 410.0, headline: Some((1310.0, 88.0)) },
-        "frame" => Stage { pic: (80.0, 440.0, 920.0, 1050.0), tilt: [-1.6, 1.2, -1.0, 1.6][seed as usize % 4], widget_bottom: 1690.0, widget_max_h: 560.0, headline: Some((1520.0, 80.0)) },
+        "frame" => Stage { pic: (48.0, 400.0, 984.0, 1140.0), tilt: [-1.2, 1.0, -0.8, 1.2][seed as usize % 4], widget_bottom: 1700.0, widget_max_h: 560.0, headline: Some((1585.0, 76.0)) },
         _ => Stage { pic: (0.0, 0.0, w, h), tilt: 0.0, widget_bottom: 1670.0, widget_max_h: 540.0, headline: (surface == "none").then_some((1370.0, 96.0)) },
     }
 }
@@ -1277,6 +1277,43 @@ fn draw_picture(pix: &mut Pixmap, img: &Pixmap, st: &Stage, t: f32, seed: u64, z
     }
     let paint = tiny_skia::PixmapPaint { opacity: alpha.min(1.0), ..quality };
     pix.draw_pixmap(0, 0, sub.as_ref(), &paint, rot.pre_translate(x, y), None);
+}
+
+/// Behind a framed picture, the same picture large, soft and darker: no half screen left in black.
+/// Shrinking it to a handful of pixels and stretching them back is a blur that costs nothing.
+fn backdrop(pix: &mut Pixmap, img: &Pixmap, alpha: f32) {
+    let (w, h) = (pix.width() as f32, pix.height() as f32);
+    let (sw, sh) = (18u32, 32u32);
+    let Some(mut tiny) = Pixmap::new(sw, sh) else { return };
+    let (iw, ih) = (img.width(), img.height());
+    if iw < sw || ih < sh || alpha <= 0.004 {
+        return;
+    }
+    let src = img.pixels();
+    for y in 0..sh {
+        for x in 0..sw {
+            let (x0, y0, bw, bh) = (x * iw / sw, y * ih / sh, (iw / sw).max(1), (ih / sh).max(1));
+            let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
+            for yy in (y0..(y0 + bh).min(ih)).step_by(5) {
+                for xx in (x0..(x0 + bw).min(iw)).step_by(5) {
+                    let p = src[(yy * iw + xx) as usize];
+                    r += p.red() as u32;
+                    g += p.green() as u32;
+                    b += p.blue() as u32;
+                    n += 1;
+                }
+            }
+            let n = n.max(1);
+            // 45 % darker, so captions and frame stand out
+            let d = |v: u32| (v / n * 55 / 100) as u8;
+            if let Some(c) = tiny_skia::PremultipliedColorU8::from_rgba(d(r), d(g), d(b), 255) {
+                tiny.pixels_mut()[(y * sw + x) as usize] = c;
+            }
+        }
+    }
+    let k = (w / (sw as f32 - 2.0)).max(h / (sh as f32 - 2.0));
+    let paint = tiny_skia::PixmapPaint { opacity: alpha.min(1.0), quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+    pix.draw_pixmap(0, 0, tiny.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, (w - sw as f32 * k) / 2.0, (h - sh as f32 * k) / 2.0), None);
 }
 
 /// 0 → 1 with a soft start and end.
@@ -1410,6 +1447,13 @@ pub fn render_frame_after(scene: &CardScene, t: f32, dur: f32, seed: u64, shots:
         // the punchline pushes in a little more, in a quarter of a second and without a jolt
         let punch = if scene.crash_zoom { 1.0 + 0.07 * smooth(t / 0.28) } else { 1.0 };
         let k = if soft > 0.02 { smooth(inside / soft.min(each * 0.6)) } else { 1.0 };
+        if th.composition == "frame" {
+            let old = if k >= 1.0 { None } else if n > 0 { Some(&shots[n - 1]) } else { before.map(|b| b.img) };
+            if let Some(o) = old {
+                backdrop(&mut pix, o, 1.0);
+            }
+            backdrop(&mut pix, &shots[n], if old.is_some() { k } else { 1.0 });
+        }
         if k < 1.0 {
             if n > 0 {
                 draw_picture(&mut pix, &shots[n - 1], &st, t, seed, shot_zoom(n - 1, each, each, motion) * punch, 1.0);
@@ -2113,6 +2157,35 @@ mod margin_tests {
             let (w, h) = (p.width(), p.height());
             let t = trim_margin(p);
             println!("{} {w}x{h} -> {}x{}", f.file_name().to_string_lossy(), t.width(), t.height());
+        }
+    }
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::*;
+
+    /// A framed scene over a real drawing: ORIVON_PIC=<png> ORIVON_OUT=<png>.
+    #[test]
+    #[ignore]
+    fn framed_sample() {
+        let img = Pixmap::load_png(std::env::var("ORIVON_PIC").unwrap()).unwrap();
+        set_theme(Some(Theme { composition: "frame".into(), ..theme() }));
+        let sc = CardScene { layout: "stamp".into(), headline: "Cuatro secretos".into(), verdict: "good".into(), ..Default::default() };
+        render_frame_with(&sc, 1.5, 4.0, 3, &[img]).unwrap().save_png(std::env::var("ORIVON_OUT").unwrap()).unwrap();
+        set_theme(None);
+    }
+
+    #[test]
+    fn a_framed_picture_leaves_no_black_screen() {
+        let mut img = Pixmap::new(360, 640).unwrap();
+        img.fill(Color::from_rgba8(220, 180, 90, 255));
+        let mut pix = Pixmap::new(W, H).unwrap();
+        pix.fill(Color::BLACK);
+        backdrop(&mut pix, &img, 1.0);
+        for (x, y) in [(2, 2), (W - 3, 3), (W / 2, H - 3), (3, H / 2)] {
+            let p = pix.pixel(x, y).unwrap();
+            assert!(p.red() > 90 && p.red() < 150 && p.alpha() == 255, "{x},{y}: {p:?}");
         }
     }
 }

@@ -1200,6 +1200,18 @@ CHEQUEO: palabras=…";
     }
 }
 
+/// Nobody answers the comments one by one: the call says what is true. The word to write stays.
+/// "Comenta PLANTA y te mando la parte dos." -> "Comenta PLANTA si quieres la parte dos."
+pub fn honest_call(voz: &str) -> String {
+    for v in ["mando", "envío", "envio", "paso", "comparto", "regalo", "cuento", "doy", "dejo"] {
+        let promise = format!(" y te {v} ");
+        if let (true, Some(i)) = (voz.to_lowercase().contains("comenta"), voz.find(&promise)) {
+            return format!("{} si quieres {}", voz[..i].trim_end_matches(','), &voz[i + promise.len()..]);
+        }
+    }
+    voz.to_string()
+}
+
 /// Small models leave a word in capitals and go on shouting ("Comenta SUCCIÓN Y TE MANDO EL
 /// EXPERIMENTO"), or stop in the middle of a word ("Flota como bur."). Only the first capital word
 /// stays in capitals; a cut word is completed with the whole one used elsewhere in the script.
@@ -1254,5 +1266,15 @@ mod tidy_tests {
         assert_eq!(tidy_words("Comenta ATAJOS y te mando la lista.", all), "Comenta ATAJOS y te mando la lista.");
         assert_eq!(tidy_words("La IA lee tu ADN en segundos.", all), "La IA lee tu ADN en segundos.");
         assert_eq!(tidy_words("Brilla más que el sol.", "La solución está en el solar"), "Brilla más que el sol.");
+    }
+}
+
+#[cfg(test)]
+mod call_tests {
+    #[test]
+    fn the_call_to_comment_promises_nothing_nobody_will_do() {
+        let f = super::honest_call;
+        assert_eq!(f("Comenta PLANTA y te mando la parte dos de este dato."), "Comenta PLANTA si quieres la parte dos de este dato.");
+        assert_eq!(f("Guárdalo y sígueme para más."), "Guárdalo y sígueme para más.");
     }
 }
