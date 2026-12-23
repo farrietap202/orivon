@@ -40,6 +40,7 @@ const ENGINES: [(&str, &str); 10] = [
 pub struct Character {
     pub name: String,
     pub kind: String,
+    pub age: u32,
     /// protagonista | amor | villano | aliado | familia | humor
     pub role: String,
     pub wants: String,
@@ -200,7 +201,7 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
         logline: s(&c["logline"]),
         truth: s(&c["verdad"]),
         ending: s(&c["final"]),
-        cast: crate::comedy::new_cast(&characters.iter().map(|p| Person { nombre: p.name.clone(), tipo: p.kind.clone() }).collect::<Vec<_>>(), k as u64 >> 2, true),
+        cast: dressed(crate::comedy::new_cast(&characters.iter().map(|p| Person { nombre: p.name.clone(), tipo: p.kind.clone() }).collect::<Vec<_>>(), k as u64 >> 2, true), &characters),
         characters,
         places,
         outline: vec![],
@@ -261,6 +262,43 @@ pub async fn create(db: &DbPool, ws: &Path, idea: &str) -> Result<Novel> {
     }
     crate::security::record_audit(db, "scriptwriter", "novel_created", &id, true, &title)?;
     get(db, &id).ok_or_else(|| anyhow::anyhow!("la novela no se guardó"))
+}
+
+/// Everybody looks the age and the place in the story they have: a young dock worker does not wear
+/// a grey moustache and a tie next to a mother younger than him.
+fn dressed(mut cast: Vec<Actor>, who: &[Character]) -> Vec<Actor> {
+    let grey = |c: [u8; 3]| c[0] > 90 && c.iter().max().unwrap() - c.iter().min().unwrap() < 26;
+    for (i, (a, c)) in cast.iter_mut().zip(who).enumerate() {
+        let adult = matches!(a.kind.as_str(), "hombre" | "mujer");
+        if !adult || c.age == 0 {
+            continue;
+        }
+        if c.age >= 48 {
+            a.hair_color = [150, 150, 158];
+            a.extra = if a.kind == "hombre" { ["bigote", "barba"][i % 2].into() } else { a.extra.clone() };
+            a.hair = if a.kind == "mujer" { "mono".into() } else { "corto".into() };
+        } else {
+            if grey(a.hair_color) {
+                a.hair_color = toon::HAIR_COLORS[i % 4];
+            }
+            if a.kind == "hombre" && c.age < 38 && (a.extra == "bigote" || a.extra == "barba") {
+                a.extra = String::new();
+            }
+            if a.hair == "calvo" {
+                a.hair = "corto".into();
+            }
+        }
+        if a.kind == "mujer" && a.hair == "mono" && c.age < 38 {
+            a.hair = "largo".into();
+        }
+        // the suit belongs to whoever gives the orders
+        if a.outfit == "traje" && c.role != "villano" {
+            a.outfit = "camisa".into();
+        } else if a.kind == "hombre" && c.role == "villano" {
+            a.outfit = "traje".into();
+        }
+    }
+    cast
 }
 
 /// The end of a chapter as something that can be filmed. Writers sometimes note the technique
@@ -332,7 +370,7 @@ fn people(c: &Value) -> Vec<Character> {
         // only one of each of the three that hold the story
         let role = s(&p["papel"]);
         let role = if ["protagonista", "amor", "villano"].contains(&role.as_str()) && out.iter().any(|x| x.role == role) { "aliado".into() } else { role };
-        out.push(Character { kind: crate::comedy::true_kind(&name, kind).into(), name, role, wants: s(&p["quiere"]), secret: s(&p["oculta"]) });
+        out.push(Character { kind: crate::comedy::true_kind(&name, kind).into(), age: p["edad"].as_u64().unwrap_or(0) as u32, name, role, wants: s(&p["quiere"]), secret: s(&p["oculta"]) });
     }
     out
 }
@@ -464,7 +502,7 @@ async fn write_chapter(db: &DbPool, ws: &Path, nov: &Novel, n: usize) -> Result<
         });
         scenes.push(Scene {
             set,
-            caption: tidy_line(e["momento"].as_str().unwrap_or("")),
+            caption: tidy_line(e["momento"].as_str().unwrap_or("").split(['/', '(', ',']).next().unwrap_or("")),
             music: e["musica"].as_str().unwrap_or("drama").into(),
             lines: lines.iter().map(|l| act_line(l, on[l.quien])).collect(),
             cast: on,
@@ -573,6 +611,18 @@ mod concept_tests {
         let nov = current(&db).unwrap();
         let (p, _, o) = write_chapter(&db, &ws, &nov, 1).await.unwrap();
         println!("{} · {} >> {}\nNARRADOR: {}\n{}", nov.title, o.title, o.hook, p.title_voice, p.text());
+    }
+
+    #[test]
+    fn the_young_look_young_and_the_boss_wears_the_suit() {
+        let c = |name: &str, kind: &str, age: u32, role: &str| Character { name: name.into(), kind: kind.into(), age, role: role.into(), ..Default::default() };
+        let who = [c("Mateo", "hombre", 24, "protagonista"), c("Inés", "mujer", 52, "familia"), c("Julián", "hombre", 55, "villano"), c("Elena", "mujer", 23, "amor")];
+        let old = |a: &Actor| a.hair_color == [150, 150, 158];
+        for seed in 1..60u64 {
+            let cast = dressed(crate::comedy::new_cast(&who.iter().map(|p| Person { nombre: p.name.clone(), tipo: p.kind.clone() }).collect::<Vec<_>>(), seed * 7919, true), &who);
+            assert_eq!(cast.iter().map(old).collect::<Vec<_>>(), [false, true, true, false]);
+            assert!(!["bigote", "barba"].contains(&cast[0].extra.as_str()) && cast[0].outfit != "traje" && cast[2].outfit == "traje");
+        }
     }
 
     #[test]
